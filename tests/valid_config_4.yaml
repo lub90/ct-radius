@@ -18,3 +18,9 @@ vlans:
   assignments_if_requested:
     231: 110
     77: 120
+
+communication:
+    server_url: "https://chat.church.tools"
+    language: "en"
+    pwd_display_time: -1 # -1 for forever
+    reset_command: "Zurueck"
