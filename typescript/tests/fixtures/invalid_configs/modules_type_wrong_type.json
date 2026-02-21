@@ -1,0 +1,30 @@
+{
+  "allowRequestedVlan": true,
+  "vlanSeparator": "#",
+
+  "requestRoutes": {
+    "wifi": { "modules": ["ct-groups"] },
+    "vpn": { "modules": [] }
+  },
+
+  "ct-groups": {
+    "type": 123,
+
+    "wifiAccessGroups": [101],
+    "includeAssignmentGroupsInAccessGroups": true,
+
+    "pathToPrivateDecryptionKey": "/keys/key.pem",
+    "pathToCacheFile": "/cache/cache.json",
+
+    "backendConfig": {
+      "timeout": 5,
+      "usernameFieldName": "cmsUserId"
+    },
+
+    "vlanMapping": {
+      "defaultVlan": 10,
+      "assignments": {},
+      "assignmentsIfRequested": {}
+    }
+  }
+}

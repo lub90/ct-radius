@@ -1,16 +1,30 @@
 {
   "allowRequestedVlan": true,
   "vlanSeparator": "#",
-  "modules": ["ct-groups"],
-  "ct-groups": {
+
+  "requestRoutes": {
+    "wifi": {
+      "modules": ["ct-groups-a"]
+    },
+    "vpn": {
+      "modules": []
+    }
+  },
+
+  "ct-groups-a": {
+    "type": "ct-groups",
+
     "wifiAccessGroups": [101, 102],
     "includeAssignmentGroupsInAccessGroups": true,
+
     "pathToPrivateDecryptionKey": "/ct-radius/privateDecryptionKey2.pem",
     "pathToCacheFile": "/ct-radius/cache/personCache.json",
+
     "backendConfig": {
       "timeout": 5,
       "usernameFieldName": "cmsUserId"
     },
+
     "vlanMapping": {
       "defaultVlan": 10,
       "assignments": {
