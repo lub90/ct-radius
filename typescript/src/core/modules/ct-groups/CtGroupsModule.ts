@@ -4,12 +4,12 @@ import { ChallengeResponse, RadiusResponse, RejectResponse } from "../../../type
 import type { CtGroupsConfig } from "./CtGroupsConfigSchema.js";
 import { CtGroupsConfigSchema } from "./CtGroupsConfigSchema.js";
 import type pino from "pino";
-import { CT_GROUPS } from "./constants.js";
-import { ExtensionData } from "../../../ct-utils/lib/ExtensionData.js";
 import { CtPasswordService } from "./CtPasswordService.js";
 import { CtUserdataService } from "./CtUserdataService.js";
 import type { UserData } from "./UserData.js";
 import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
+import { CT_GROUPS } from "./constants.js";
+import { ExtensionData } from "../../../ct-utils/lib/ExtensionData.js";
 
 export class CtGroupsModule implements AuthModule {
   name = "ct-groups";
@@ -225,33 +225,16 @@ export class CtGroupsModule implements AuthModule {
       return this.passwordService;
     }
 
-    const serverUrl = await this.getPasswordServerUrl(churchtoolsClient);
+    const extensionData = new ExtensionData(churchtoolsClient, CT_GROUPS.CT_PASS_STORE_EXTENSION_KEY);
 
-    this.passwordService = new CtPasswordService(this.config.credentials.pathToPrivateDecryptionKey, this.config.credentials.privateDecryptionKeyPassword, this.config.credentials.apiToken, serverUrl);
+    this.passwordService = new CtPasswordService(
+      extensionData,
+      this.config.credentials.pathToPrivateDecryptionKey,
+      this.config.credentials.privateDecryptionKeyPassword,
+      this.logger
+    );
 
     return this.passwordService;
   }
 
-
-  private async getPasswordServerUrl(churchtoolsClient: ChurchToolsClientType): Promise<string> {
-
-    const extensionData = new ExtensionData(churchtoolsClient, CT_GROUPS.CT_PASS_STORE_EXTENSION_KEY);
-    const settingsRaw = await extensionData.getCategoryData(CT_GROUPS.CT_PASS_STORE_SETTINGS_CATEGORY_NAME, true);
-
-    let settings: any;
-    try {
-      settings = JSON.parse(settingsRaw["value"]);
-    } catch (err: any) {
-      throw new Error(`Invalid JSON in settingsRaw.value: ${err.message}`);
-    }
-
-
-    const serverUrl = settings[CT_GROUPS.CT_PASS_STORE_SERVER_URL_FIELD_NAME];
-    const revisedUrl = serverUrl.trim().replace(/\/$/, "").trim();
-
-    if (!revisedUrl || revisedUrl.trim() === "") throw new Error("serverUrl must be a non-empty string");
-    if (!revisedUrl.startsWith("https://")) throw new Error("serverUrl must start with https://");
-
-    return revisedUrl;
-  }
 }
