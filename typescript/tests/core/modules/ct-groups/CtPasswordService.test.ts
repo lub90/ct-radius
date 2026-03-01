@@ -115,6 +115,22 @@ describe("CtPasswordService", () => {
     expect(fakeLogger.warn).toHaveBeenCalled();
   });
 
+  it("getEncryptedPwd skips invalid JSON entries and logs a warning", async () => {
+    fakeExtensionData.getCategoryData.mockResolvedValueOnce([
+      { id: 1, value: "INVALID_JSON" },
+      { id: 2, value: JSON.stringify({ personId: 123, secondaryPwd: "secret" }) }
+    ]);
+
+    const instance = new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+
+    await expect(instance.getEncryptedPwd(123)).resolves.toBe("secret");
+
+    expect(fakeLogger.warn).toHaveBeenCalledWith(
+      expect.stringContaining("Skipping invalid password entry with id 1")
+    );
+  });
+
+
   it("getEncryptedPwd returns undefined when no entry matches the userId", async () => {
     fakeExtensionData.getCategoryData.mockResolvedValueOnce([
       { id: 1, value: JSON.stringify({ personId: 999, secondaryPwd: "abc" }) }
@@ -125,15 +141,18 @@ describe("CtPasswordService", () => {
     await expect(instance.getEncryptedPwd(123)).resolves.toBeUndefined();
   });
 
-  it("getEncryptedPwd returns undefined when entry exists but secondaryPwd is missing", async () => {
+  it("throws when entry matches userId but secondaryPwd is missing", async () => {
     fakeExtensionData.getCategoryData.mockResolvedValueOnce([
       { id: 1, value: JSON.stringify({ personId: 123 }) }
     ]);
 
     const instance = new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, fakeLogger);
 
-    await expect(instance.getEncryptedPwd(123)).resolves.toBeUndefined();
+    await expect(instance.getEncryptedPwd(123)).rejects.toThrow(
+      "secondaryPwd entry missing for userId 123"
+    );
   });
+
 
   it("getEncryptedPwd returns the secondaryPwd when entry matches userId", async () => {
     fakeExtensionData.getCategoryData.mockResolvedValueOnce([

@@ -65,6 +65,8 @@ export class CtPasswordService {
                 const pwd = parsed.secondaryPwd;
                 if (typeof pwd === "string" && pwd.trim() !== "") {
                     return pwd.trim();
+                } else {
+                    throw new Error(`secondaryPwd entry missing for userId ${userId}`);
                 }
             }
         }
