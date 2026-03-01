@@ -1,19 +1,22 @@
 import fs from "fs";
 import crypto from "crypto";
 import { isEncryptedPrivateKey } from "./isEncryptedPrivateKey.js";
+import { ExtensionData } from "../../../ct-utils/lib/ExtensionData.js";
+import { CT_GROUPS } from "./constants.js";
+import type pino from "pino";
 
 type KeyObject = crypto.KeyObject;
 
 export class CtPasswordService {
-    private pathToPrivateKey: string;
-    private privateKeyPwd: string;
-    private apiToken: string;
-    private serverUrl: string;
+    private readonly pathToPrivateKey: string;
+    private readonly privateKeyPwd: string;
+    private readonly extensionData: ExtensionData;
+    private readonly logger: pino.Logger
 
     // Cache for the private key once loaded
     private privateKeyCache: KeyObject | null = null;
 
-    constructor(pathToPrivateKey: string, privateKeyPwd: string, apiToken: string, serverUrl: string) {
+    constructor(extensionData: ExtensionData, pathToPrivateKey: string, privateKeyPwd: string, logger: pino.Logger) {
         // We want to prevent accidental use of unencrypted private keys
         if (!privateKeyPwd || privateKeyPwd.trim() === "") {
             throw new Error("Encrypted private key required. Passphrase must not be empty.");
@@ -21,19 +24,19 @@ export class CtPasswordService {
 
         // Parameter validation described in Module Description
         if (!pathToPrivateKey || pathToPrivateKey.trim() === ""
-            || !apiToken || apiToken.trim() === ""
-            || !serverUrl || serverUrl.trim() === ""
+            || !extensionData || typeof extensionData !== "object"
         ) {
             throw new Error("Missing constructor argument");
         }
 
-        // Server URL must start with https://
-        if (!serverUrl.startsWith("https://")) throw new Error("serverUrl must start with https://");
+        if (!logger || typeof logger !== "object") {
+            throw new Error("Invalid logger");
+        }
 
+        this.logger = logger;
         this.pathToPrivateKey = pathToPrivateKey.trim();
         this.privateKeyPwd = privateKeyPwd.trim();
-        this.apiToken = apiToken.trim();
-        this.serverUrl = serverUrl.trim();
+        this.extensionData = extensionData;
     }
 
     // Returns the cleartext password or undefined if not present
@@ -49,36 +52,24 @@ export class CtPasswordService {
             throw new Error("Invalid userId");
         }
 
-        const url = `${this.serverUrl.replace(/\/$/, "")}/entries/${userId}`;
-        const res = await globalThis.fetch(url, {
-            method: "GET",
-            headers: {
-                Authorization: `Login ${this.apiToken}`,
-            },
-        });
-
-        if (res.status === 200) {
-
-            let body: any;
+        const entries = await this.extensionData.getCategoryData(CT_GROUPS.CT_PASS_STORE_PASSWORD_CATEGORY_NAME);
+        for (const entry of entries) {
+            let parsed;
             try {
-                body = await res.json();
+                parsed = JSON.parse(entry.value);
             } catch (e) {
-                throw new Error("Failed to parse JSON response from backend");
+                this.logger.warn(`Skipping invalid password entry with id ${entry.id} for user ${userId}: value is not valid JSON`);
+                continue;
             }
-
-            const pwd = body.secondaryPwd;
-            if (!pwd || typeof pwd !== "string" || pwd.trim().length === 0) {
-                throw new Error("secondaryPwd is missing in response");
+            if (parsed.personId === userId) {
+                const pwd = parsed.secondaryPwd;
+                if (typeof pwd === "string" && pwd.trim() !== "") {
+                    return pwd.trim();
+                }
             }
-
-            return pwd.trim();
-
-        } else if (res.status === 404) {
-            return undefined;
-        } else {
-            const t = await (res.text ? res.text() : "");
-            throw new Error(`Unexpected response from backend: ${res.status} ${t}`);
         }
+
+        return undefined;
     }
 
     // Decrypts an encrypted password string and returns cleartext

@@ -14,8 +14,10 @@ describe("CtPasswordService", () => {
   const privateKeyPwd = fs.readFileSync(passphraseFile, "utf8").trim();
   const publicKey = path.join(fixturesDir, "publicKey1.pem");
 
-  const apiToken = "api-token";
-  const serverUrl = "https://example.com";
+  const fakeExtensionData = {
+    getCategoryData: vi.fn()
+  } as any;
+  const fakeLogger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any;
 
   beforeEach(async () => {
     vi.restoreAllMocks();
@@ -29,50 +31,44 @@ describe("CtPasswordService", () => {
    */
 
   it("constructor throws when any argument is undefined", () => {
-    expect(() => new CtPasswordService(undefined as any, passphraseFile, apiToken, serverUrl)).toThrow();
-    expect(() => new CtPasswordService(privateKeyEncrypted, undefined as any, apiToken, serverUrl)).toThrow();
-    expect(() => new CtPasswordService(privateKeyEncrypted, passphraseFile, undefined as any, serverUrl)).toThrow();
-    expect(() => new CtPasswordService(privateKeyEncrypted, passphraseFile, apiToken, undefined as any)).toThrow();
+    expect(() => new CtPasswordService(undefined as any, privateKeyEncrypted, privateKeyPwd, fakeLogger)).toThrow();
+    expect(() => new CtPasswordService(fakeExtensionData, undefined as any, privateKeyPwd, fakeLogger)).toThrow();
+    expect(() => new CtPasswordService(fakeExtensionData, privateKeyEncrypted, undefined as any, fakeLogger)).toThrow();
+    expect(() => new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, undefined as any)).toThrow();
   });
 
   it("constructor throws when any argument is null", () => {
-    expect(() => new CtPasswordService(null as any, passphraseFile, apiToken, serverUrl)).toThrow();
-    expect(() => new CtPasswordService(privateKeyEncrypted, null as any, apiToken, serverUrl)).toThrow();
-    expect(() => new CtPasswordService(privateKeyEncrypted, passphraseFile, null as any, serverUrl)).toThrow();
-    expect(() => new CtPasswordService(privateKeyEncrypted, passphraseFile, apiToken, null as any)).toThrow();
+    expect(() => new CtPasswordService(null as any, privateKeyEncrypted, privateKeyPwd, fakeLogger)).toThrow();
+    expect(() => new CtPasswordService(fakeExtensionData, null as any, privateKeyPwd, fakeLogger)).toThrow();
+    expect(() => new CtPasswordService(fakeExtensionData, privateKeyEncrypted, null as any, fakeLogger)).toThrow();
+    expect(() => new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, null as any)).toThrow();
   });
 
   it("constructor throws when any argument is an empty string", () => {
-    expect(() => new CtPasswordService("", privateKeyPwd, apiToken, serverUrl)).toThrow();
-    expect(() => new CtPasswordService(privateKeyEncrypted, "", apiToken, serverUrl)).toThrow();
-    expect(() => new CtPasswordService(privateKeyEncrypted, privateKeyPwd, "", serverUrl)).toThrow();
-    expect(() => new CtPasswordService(privateKeyEncrypted, privateKeyPwd, apiToken, "")).toThrow();
+    expect(() => new CtPasswordService(fakeExtensionData, "", privateKeyPwd, fakeLogger)).toThrow();
+    expect(() => new CtPasswordService(fakeExtensionData, privateKeyEncrypted, "", fakeLogger)).toThrow();
   });
 
 
   it("constructor throws when any argument is a whitespace-only string", () => {
-    expect(() => new CtPasswordService(" ", privateKeyPwd, apiToken, serverUrl)).toThrow();
-    expect(() => new CtPasswordService(privateKeyEncrypted, " ", apiToken, serverUrl)).toThrow();
-    expect(() => new CtPasswordService(privateKeyEncrypted, privateKeyPwd, " ", serverUrl)).toThrow();
-    expect(() => new CtPasswordService(privateKeyEncrypted, privateKeyPwd, apiToken, " ")).toThrow();
+    expect(() => new CtPasswordService(fakeExtensionData, " ", privateKeyPwd, fakeLogger)).toThrow();
+    expect(() => new CtPasswordService(fakeExtensionData, privateKeyEncrypted, " ", fakeLogger)).toThrow();
   });
 
 
   it("constructor checks that no unencrypted private keys are allowed", () => {
-    expect(() => new CtPasswordService(privateKeyPlain, "", apiToken, serverUrl)).toThrow();
-    expect(() => new CtPasswordService(privateKeyPlain, " ", apiToken, serverUrl)).toThrow();
+    expect(() => new CtPasswordService(fakeExtensionData, privateKeyPlain, "", fakeLogger)).toThrow();
+    expect(() => new CtPasswordService(fakeExtensionData, privateKeyPlain, " ", fakeLogger)).toThrow();
   });
 
-  it("constructor throws when serverUrl does not start with https", () => {
-    expect(() => new CtPasswordService(privateKeyEncrypted, privateKeyPwd, apiToken, "http://example.com"))
-      .toThrow();
-
-    expect(() => new CtPasswordService(privateKeyEncrypted, privateKeyPwd, apiToken, "ftp://example.com"))
-      .toThrow();
-
-    expect(() => new CtPasswordService(privateKeyEncrypted, privateKeyPwd, apiToken, "example.com"))
-      .toThrow();
+  it("constructor throws when extensionData is not an object", () => {
+    expect(() => new CtPasswordService("not-object" as any, privateKeyEncrypted, privateKeyPwd, fakeLogger)).toThrow();
   });
+
+  it("constructor throws when logger is not an object", () => {
+    expect(() => new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, "not-object" as any)).toThrow();
+  });
+
 
 
 
@@ -99,7 +95,7 @@ describe("CtPasswordService", () => {
   }
 
   it("getEncryptedPwd rejects for invalid userId values", async () => {
-    const instance = new CtPasswordService(privateKeyEncrypted, privateKeyPwd, apiToken, serverUrl);
+    const instance = new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, fakeLogger);
     await expect(instance.getEncryptedPwd(0 as any)).rejects.toThrow();
     await expect(instance.getEncryptedPwd(-5 as any)).rejects.toThrow();
     await expect(instance.getEncryptedPwd(NaN as any)).rejects.toThrow();
@@ -108,71 +104,83 @@ describe("CtPasswordService", () => {
     await expect(instance.getEncryptedPwd(null as any)).rejects.toThrow();
   });
 
-  it("getEncryptedPwd handles 200/404/other responses", async () => {
-    const instance = new CtPasswordService(privateKeyEncrypted, privateKeyPwd, apiToken, serverUrl);
+  it("getEncryptedPwd skips invalid JSON entries and logs a warning", async () => {
+    fakeExtensionData.getCategoryData.mockResolvedValueOnce([
+      { id: 1, value: "INVALID_JSON" }
+    ]);
 
-    const fake200 = { status: 200, json: async () => ({ secondaryPwd: "PAY" }) } as any;
-    vi.stubGlobal("fetch", vi.fn(async () => fake200));
-    await expect(instance.getEncryptedPwd(1)).resolves.toBe("PAY");
+    const instance = new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, fakeLogger);
 
-    const fake404 = { status: 404 } as any;
-    vi.stubGlobal("fetch", vi.fn(async () => fake404));
-    await expect(instance.getEncryptedPwd(2)).resolves.toBeUndefined();
-
-    const fake500 = { status: 500, text: async () => "err" } as any;
-    vi.stubGlobal("fetch", vi.fn(async () => fake500));
-    await expect(instance.getEncryptedPwd(3)).rejects.toThrow();
+    await expect(instance.getEncryptedPwd(123)).resolves.toBeUndefined();
+    expect(fakeLogger.warn).toHaveBeenCalled();
   });
 
-  it("getEncryptedPwd throws when JSON parsing fails", async () => {
-    const instance = new CtPasswordService(privateKeyEncrypted, privateKeyPwd, apiToken, serverUrl);
+  it("getEncryptedPwd returns undefined when no entry matches the userId", async () => {
+    fakeExtensionData.getCategoryData.mockResolvedValueOnce([
+      { id: 1, value: JSON.stringify({ personId: 999, secondaryPwd: "abc" }) }
+    ]);
 
-    const fakeBadJson = {
-      status: 200,
-      json: async () => { throw new Error("invalid json") }
-    } as any;
+    const instance = new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, fakeLogger);
 
-    vi.stubGlobal("fetch", vi.fn(async () => fakeBadJson));
-
-    await expect(instance.getEncryptedPwd(1)).rejects.toThrow();
+    await expect(instance.getEncryptedPwd(123)).resolves.toBeUndefined();
   });
 
-  it("getEncryptedPwd throws when secondaryPwd is missing", async () => {
-    const instance = new CtPasswordService(privateKeyEncrypted, privateKeyPwd, apiToken, serverUrl);
+  it("getEncryptedPwd returns undefined when entry exists but secondaryPwd is missing", async () => {
+    fakeExtensionData.getCategoryData.mockResolvedValueOnce([
+      { id: 1, value: JSON.stringify({ personId: 123 }) }
+    ]);
 
-    const fakeMissingField = {
-      status: 200,
-      json: async () => ({})
-    } as any;
+    const instance = new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, fakeLogger);
 
-    vi.stubGlobal("fetch", vi.fn(async () => fakeMissingField));
-
-    await expect(instance.getEncryptedPwd(1)).rejects.toThrow();
+    await expect(instance.getEncryptedPwd(123)).resolves.toBeUndefined();
   });
 
-  it("getEncryptedPwd sends correct request", async () => {
-    const instance = new CtPasswordService(privateKeyEncrypted, privateKeyPwd, apiToken, serverUrl);
+  it("getEncryptedPwd returns the secondaryPwd when entry matches userId", async () => {
+    fakeExtensionData.getCategoryData.mockResolvedValueOnce([
+      { id: 1, value: JSON.stringify({ personId: 123, secondaryPwd: "secret" }) }
+    ]);
 
-    const fake200 = { status: 200, json: async () => ({ secondaryPwd: "X" }) };
-    const fetchMock = vi.fn(async () => fake200);
-    vi.stubGlobal("fetch", fetchMock);
+    const instance = new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, fakeLogger);
 
-    await instance.getEncryptedPwd(123);
+    await expect(instance.getEncryptedPwd(123)).resolves.toBe("secret");
+  });
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      `${serverUrl}/entries/123`,
-      {
-        method: "GET",
-        headers: {
-          "Authorization": `Login ${apiToken}`
-        }
-      }
+  it("getEncryptedPwd trims whitespaces around the secondaryPwd", async () => {
+    fakeExtensionData.getCategoryData.mockResolvedValueOnce([
+      { id: 1, value: JSON.stringify({ personId: 123, secondaryPwd: "  secret  " }) }
+    ]);
+
+    const instance = new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+
+    await expect(instance.getEncryptedPwd(123)).resolves.toBe("secret");
+  });
+
+  it("getEncryptedPwd returns the first matching entry", async () => {
+    fakeExtensionData.getCategoryData.mockResolvedValueOnce([
+      { id: 1, value: JSON.stringify({ personId: 123, secondaryPwd: "first" }) },
+      { id: 2, value: JSON.stringify({ personId: 123, secondaryPwd: "second" }) }
+    ]);
+
+    const instance = new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+
+    await expect(instance.getEncryptedPwd(123)).resolves.toBe("first");
+  });
+
+
+  it("getEncryptedPwd throws when extensionData.getCategoryData throws", async () => {
+    const error = new Error("category failed");
+
+    fakeExtensionData.getCategoryData.mockRejectedValueOnce(error);
+
+    const instance = new CtPasswordService(
+      fakeExtensionData,
+      privateKeyEncrypted,
+      privateKeyPwd,
+      fakeLogger
     );
 
+    await expect(instance.getEncryptedPwd(123)).rejects.toThrow("category failed");
   });
-
-
-
 
 
 
@@ -182,7 +190,7 @@ describe("CtPasswordService", () => {
    */
 
   it("decryptPwd does not decrypt the payloads using a plain private key if a passphrase is provided", async () => {
-    const instance = new CtPasswordService(privateKeyPlain, "abc", apiToken, serverUrl);
+    const instance = new CtPasswordService(fakeExtensionData, privateKeyPlain, "abc", fakeLogger);
 
     const payloads = [
       "lowercaseletters",
@@ -201,7 +209,7 @@ describe("CtPasswordService", () => {
   });
 
   it("decryptPwd decrypts payloads using encrypted private key and passphrase", async () => {
-    const instance = new CtPasswordService(privateKeyEncrypted, privateKeyPwd, apiToken, serverUrl);
+    const instance = new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, fakeLogger);
 
     const payloads = [
       "lowercaseletters",
@@ -220,17 +228,17 @@ describe("CtPasswordService", () => {
   });
 
   it("decryptPwd throws when private key file is missing or passphrase wrong", async () => {
-    const instanceMissing = new CtPasswordService(path.join(fixturesDir, "no-such.pem"), privateKeyPwd, apiToken, serverUrl);
+    const instanceMissing = new CtPasswordService(fakeExtensionData, path.join(fixturesDir, "no-such.pem"), privateKeyPwd, fakeLogger);
     await expect(instanceMissing.decryptPwd("xxx")).rejects.toThrow();
 
     // wrong passphrase for encrypted key
-    const instanceWrong = new CtPasswordService(privateKeyEncrypted, "wrong-pass", apiToken, serverUrl);
+    const instanceWrong = new CtPasswordService(fakeExtensionData, privateKeyEncrypted, "wrong-pass", fakeLogger);
     const enc = encryptWithPublic("willfail");
     await expect(instanceWrong.decryptPwd(enc)).rejects.toThrow();
   });
 
   it("decryptPwd throws for invalid encryptedPwd inputs", async () => {
-    const instance = new CtPasswordService(privateKeyEncrypted, privateKeyPwd, apiToken, serverUrl);
+    const instance = new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, fakeLogger);
 
     await expect(instance.decryptPwd("")).rejects.toThrow();
     await expect(instance.decryptPwd("not-base64")).rejects.toThrow();
@@ -249,7 +257,7 @@ describe("CtPasswordService", () => {
    */
 
   it("getCleartextPwd integrates getEncryptedPwd and decryptPwd properly", async () => {
-    const instance = new CtPasswordService(privateKeyEncrypted, privateKeyPwd, apiToken, serverUrl);
+    const instance = new CtPasswordService(fakeExtensionData, privateKeyEncrypted, privateKeyPwd, fakeLogger);
     const getEncryptedSpy = vi.spyOn(instance as any, "getEncryptedPwd");
     const decryptSpy = vi.spyOn(instance as any, "decryptPwd");
 
