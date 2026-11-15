@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync, unlinkSync } from "fs";
+import { mkdtempSync, rmSync, writeFileSync, unlinkSync, existsSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import type pino from "pino";
 import { SnapshotCache, type SnapshotCacheOptions, type SnapshotLoad } from "../../../src/core/cache/SnapshotCache.js";
+import { startLoginBudget } from "../../../src/core/cache/LoginRefreshLimits.js";
 
 const SEC = 1000;
 
@@ -106,9 +107,12 @@ describe("SnapshotCache", () => {
     load.mockRejectedValue(new Error("ChurchTools unreachable"));
     t += 3601 * SEC;
     expect(await cache.lookup("anna")).toBe(1);
-    expect(logger.error).toHaveBeenCalled();
-    const logged = JSON.stringify(logger.error.mock.calls);
-    expect(logged).toContain("60");
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ snapshotAgeMinutes: 60 }),
+      "Refresh failed; using the old snapshot from 60 minutes ago"
+    );
+    // item 7: this process's own refresh failed, so no "another refresh is still running"
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain("Another refresh");
   });
 
   it("failed first refresh with no snapshot rethrows", async () => {
@@ -189,6 +193,265 @@ describe("SnapshotCache", () => {
     // not marked: once the lock is gone, the next lookup refreshes
     unlinkSync(lockPath);
     expect(await cache.lookup("bob")).toBeUndefined();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  const hasMark = async (cache: SnapshotCache<number>, name: string) =>
+    (await (cache as any).store.get("unknown:" + name)) !== undefined;
+  const never = () => new Promise<SnapshotLoad<number>>(() => {});
+
+  describe("failure backoff (item 1a)", () => {
+    it("after a failed refresh, logins don't refresh for 5 minutes but still log the stale age", async () => {
+      const load = anna();
+      const cache = make(load);
+      await cache.refresh();
+      load.mockRejectedValue(new Error("ChurchTools unreachable"));
+      t += 3601 * SEC;
+      expect(await cache.lookup("anna")).toBe(1);
+      expect(load).toHaveBeenCalledTimes(2);
+
+      logger.error.mockClear();
+      t += 240 * SEC;
+      expect(await cache.lookup("anna")).toBe(1);
+      expect(load).toHaveBeenCalledTimes(2); // in backoff: no refresh
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ snapshotAgeMinutes: 64 }),
+        "Refresh failed; using the old snapshot from 64 minutes ago"
+      );
+
+      t += 61 * SEC; // 301 s after the failure
+      expect(await cache.lookup("anna")).toBe(1);
+      expect(load).toHaveBeenCalledTimes(3);
+    });
+
+    it("the backoff is stored in the cache file (another process sees it)", async () => {
+      const load = anna();
+      const a = make(load);
+      await a.refresh();
+      load.mockRejectedValue(new Error("down"));
+      t += 3601 * SEC;
+      await a.lookup("anna");
+      const loadB = anna();
+      const b = make(loadB);
+      expect(await b.lookup("anna")).toBe(1);
+      expect(loadB).not.toHaveBeenCalled();
+    });
+
+    it("an unknown name during the backoff: no refresh, no mark", async () => {
+      const load = anna();
+      const cache = make(load);
+      await cache.refresh();
+      load.mockRejectedValueOnce(new Error("down"));
+      expect(await cache.lookup("bob")).toBeUndefined();
+      expect(await cache.lookup("carl")).toBeUndefined();
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(await hasMark(cache, "carl")).toBe(false);
+    });
+
+    it("the job ignores the backoff, and a successful refresh ends it", async () => {
+      const load = anna();
+      const cache = make(load);
+      await cache.refresh();
+      load.mockRejectedValueOnce(new Error("down"));
+      expect(await cache.lookup("bob")).toBeUndefined();
+      t += SEC;
+      await cache.refresh();
+      expect(load).toHaveBeenCalledTimes(3);
+      expect(await cache.lookup("dora")).toBeUndefined();
+      expect(load).toHaveBeenCalledTimes(4); // backoff cleared by the job's success
+    });
+
+    it("no snapshot during the backoff: throws without loading", async () => {
+      const load = vi.fn(async (): Promise<SnapshotLoad<number>> => { throw new Error("down"); });
+      const cache = make(load);
+      await expect(cache.lookup("anna")).rejects.toThrow("down");
+      await expect(cache.lookup("anna")).rejects.toThrow(/failed .* ago/);
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("login deadline (item 1b)", () => {
+    it("a login refresh that runs past the deadline counts as failed and releases the lock", async () => {
+      const load = anna();
+      const cache = make(load, { loginDeadlineMs: 50 });
+      await cache.refresh();
+      load.mockImplementation(never);
+      t += 3601 * SEC;
+      expect(await cache.lookup("anna")).toBe(1);
+      expect(existsSync(`${cachePath}.lock`)).toBe(false);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ snapshotAgeMinutes: 60 }),
+        expect.stringContaining("Refresh failed")
+      );
+      expect(logger.error.mock.calls[0][0].err.message).toContain("50 ms");
+      await cache.lookup("anna");
+      expect(load).toHaveBeenCalledTimes(2); // in backoff now
+    });
+
+    it("an unknown name whose refresh runs past the deadline: undefined, no mark", async () => {
+      const load = anna();
+      const cache = make(load, { loginDeadlineMs: 50 });
+      await cache.refresh();
+      load.mockImplementation(never);
+      expect(await cache.lookup("bob")).toBeUndefined();
+      expect(await hasMark(cache, "bob")).toBe(false);
+    });
+
+    it("all refreshes of one login share one budget (ct-groups and ct-guests together)", async () => {
+      const load = anna();
+      const cache = make(load);
+      await cache.refresh();
+      load.mockImplementation(never);
+      t += 3601 * SEC;
+      startLoginBudget(80);
+      try {
+        const started = Date.now();
+        expect(await cache.lookup("anna")).toBe(1);
+        expect(Date.now() - started).toBeLessThan(1000);
+        expect(logger.error.mock.calls[0][0].err.message).toMatch(/took longer than \d+ ms/);
+      } finally {
+        startLoginBudget(undefined);
+      }
+    });
+
+    it("an exhausted budget skips the refresh without recording a failure", async () => {
+      const load = anna();
+      const cache = make(load);
+      await cache.refresh();
+      startLoginBudget(0);
+      try {
+        expect(await cache.lookup("bob")).toBeUndefined();
+        expect(load).toHaveBeenCalledTimes(1);
+      } finally {
+        startLoginBudget(undefined);
+      }
+      expect(await cache.lookup("bob")).toBeUndefined();
+      expect(load).toHaveBeenCalledTimes(2); // no backoff was recorded
+    });
+
+    it("the job has no login deadline", async () => {
+      const cache = make(
+        () => new Promise(resolve => setTimeout(() => resolve({ entries: { anna: 1 } }), 120)),
+        { loginDeadlineMs: 50 }
+      );
+      await cache.refresh();
+      expect((await cache.readSnapshot())?.entries).toEqual({ anna: 1 });
+    });
+  });
+
+  describe("waiting for another refresh (item 2)", () => {
+    const lockPath = () => `${cachePath}.lock`;
+    const foreignLock = () => writeFileSync(lockPath(), JSON.stringify({ pid: 1, time: Date.now(), token: "x" }));
+
+    it("job: another refresh produced a newer snapshot -> success without its own load", async () => {
+      const slow = vi.fn(
+        () => new Promise<SnapshotLoad<number>>(resolve => setTimeout(() => resolve({ entries: { anna: 1, bob: 2 } }), 150))
+      );
+      const a = make(anna());
+      await a.refresh();
+      t += SEC;
+      const b = make(slow);
+      const c = make(anna());
+      const first = b.refresh();
+      while (!existsSync(lockPath())) await new Promise(r => setTimeout(r, 5));
+      await c.refresh();
+      await first;
+      expect(slow).toHaveBeenCalledTimes(1);
+      expect((await c.readSnapshot())?.entries).toEqual({ anna: 1, bob: 2 });
+    });
+
+    it("job: the other holder gave up without a newer snapshot -> runs its own refresh", async () => {
+      const load = anna();
+      const cache = make(load, { jobLockWaitMs: 2000 });
+      await cache.refresh();
+      t += SEC;
+      foreignLock();
+      setTimeout(() => unlinkSync(lockPath()), 100);
+      await cache.refresh();
+      expect(load).toHaveBeenCalledTimes(2);
+      expect((await cache.readSnapshot())?.createdAt).toBe(t);
+    });
+
+    it("job: the lock wait running out rejects", async () => {
+      const load = anna();
+      const cache = make(load, { jobLockWaitMs: 200 });
+      await cache.refresh();
+      foreignLock();
+      await expect(cache.refresh()).rejects.toThrow(/still running/);
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it("job uses a long lock wait by default (longer than the login's)", async () => {
+      const load = anna();
+      const cache = make(load, { lockWaitMs: 100 });
+      await cache.refresh();
+      t += SEC;
+      foreignLock();
+      setTimeout(() => unlinkSync(lockPath()), 400);
+      await cache.refresh();
+      expect(load).toHaveBeenCalledTimes(2);
+    });
+
+    it("login: the other holder gave up without a newer snapshot -> undefined, no mark, no load", async () => {
+      const load = anna();
+      const cache = make(load, { lockWaitMs: 2000 });
+      await cache.refresh();
+      foreignLock();
+      setTimeout(() => unlinkSync(lockPath()), 100);
+      expect(await cache.lookup("bob")).toBeUndefined();
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(await hasMark(cache, "bob")).toBe(false);
+      expect(await cache.lookup("bob")).toBeUndefined();
+      expect(load).toHaveBeenCalledTimes(2);
+    });
+
+    it("login on a stale snapshot: the other holder gave up -> old snapshot, error with the age", async () => {
+      const load = anna();
+      const cache = make(load, { lockWaitMs: 2000 });
+      await cache.refresh();
+      t += 3601 * SEC;
+      foreignLock();
+      setTimeout(() => unlinkSync(lockPath()), 100);
+      expect(await cache.lookup("anna")).toBe(1);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ snapshotAgeMinutes: 60 }),
+        "Refresh failed; using the old snapshot from 60 minutes ago"
+      );
+    });
+  });
+
+  describe("failed refreshes never mark (item 8)", () => {
+    it("miss refresh rejects -> undefined, error logged, no mark", async () => {
+      const load = anna();
+      const cache = make(load);
+      await cache.refresh();
+      load.mockRejectedValueOnce(new Error("boom"));
+      expect(await cache.lookup("bob")).toBeUndefined();
+      expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ err: expect.any(Error) }), 'Refresh for unknown name "bob" failed');
+      expect(await hasMark(cache, "bob")).toBe(false);
+    });
+
+    it("stale refresh failed, then a miss -> undefined, no mark", async () => {
+      const load = anna();
+      const cache = make(load);
+      await cache.refresh();
+      load.mockRejectedValueOnce(new Error("boom"));
+      t += 3601 * SEC;
+      expect(await cache.lookup("bob")).toBeUndefined();
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(await hasMark(cache, "bob")).toBe(false);
+    });
+  });
+
+  it("isCurrent false makes the snapshot count as stale (item 4)", async () => {
+    const load = vi.fn(async (): Promise<SnapshotLoad<number>> => ({ entries: { anna: 1 }, meta: { v: 1 } }));
+    await make(load).refresh();
+    const cache = make(load, { isCurrent: snap => snap.meta.v === 2 });
+    load.mockResolvedValue({ entries: { anna: 1 }, meta: { v: 2 } });
+    expect(await cache.lookup("anna")).toBe(1);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(await cache.lookup("anna")).toBe(1);
     expect(load).toHaveBeenCalledTimes(2);
   });
 });

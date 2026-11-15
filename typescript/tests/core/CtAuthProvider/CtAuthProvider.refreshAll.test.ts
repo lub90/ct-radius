@@ -56,4 +56,15 @@ describe("CtAuthProvider.refreshAll", () => {
     const p = provider({ a: () => ({ name: "a", authorize: vi.fn() }) }, new MockLogger());
     expect(await p.refreshAll()).toEqual([]);
   });
+
+  it("cachePaths lists the modules that have a cache file (item 10)", () => {
+    const p = provider(
+      {
+        a: () => ({ name: "a", authorize: vi.fn(), cachePath: "/ct-radius/cache/a.sqlite" }),
+        b: () => ({ name: "b", authorize: vi.fn() }),
+      },
+      new MockLogger(),
+    );
+    expect(p.cachePaths()).toEqual([{ module: "a", path: "/ct-radius/cache/a.sqlite" }]);
+  });
 });

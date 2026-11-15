@@ -33,4 +33,9 @@ describe("createChurchToolsClient", () => {
     expect(seen.some((c) => String(c.url).includes("whoami"))).toBe(false);
     expect(seen).toHaveLength(1);
   });
+
+  it("sets the request timeout when given (item 1b)", () => {
+    expect(createChurchToolsClient("https://ct.example.org", "tok", 5000).requestTimeout).toBe(5000);
+    expect(createChurchToolsClient("https://ct.example.org", "tok", 30000).requestTimeout).toBe(30000);
+  });
 });
