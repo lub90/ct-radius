@@ -34,44 +34,71 @@ function makeClient(r: Routes) {
   return { get } as any;
 }
 
+const noRules = { allowedVlans: [] as number[], vlansRequired: false };
 const makeLogger = () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn() }) as any;
 
 describe("loadGuestsSnapshot", () => {
   it("keys guests by trimmed lower-case username and parses dates", async () => {
-    const snap = await loadGuestsSnapshot(makeClient({ values: [guest("Alice"), guest("bob")] }), makeLogger());
+    const snap = await loadGuestsSnapshot(makeClient({ values: [guest("Alice"), guest("bob")] }), makeLogger(), noRules);
     expect(Object.keys(snap.entries).sort()).toEqual(["alice", "bob"]);
     expect(snap.entries["alice"]!.valid.to).toBeInstanceOf(Date);
   });
 
   it("accepts an empty guest list", async () => {
-    const snap = await loadGuestsSnapshot(makeClient({ values: [] }), makeLogger());
+    const snap = await loadGuestsSnapshot(makeClient({ values: [] }), makeLogger(), noRules);
     expect(snap.entries).toEqual({});
   });
 
   it("fails when an entry is invalid", async () => {
     const bad = { id: 2, value: JSON.stringify({ username: "x" }) };
-    await expect(loadGuestsSnapshot(makeClient({ values: [guest("a"), bad] }), makeLogger())).rejects.toThrow(/validation failed/);
+    await expect(loadGuestsSnapshot(makeClient({ values: [guest("a"), bad] }), makeLogger(), noRules)).rejects.toThrow(/validation failed/);
   });
 
   it("fails when an entry is not JSON", async () => {
-    await expect(loadGuestsSnapshot(makeClient({ values: [{ id: 1, value: "{nope" }] }), makeLogger())).rejects.toThrow(/Failed to parse/);
+    await expect(loadGuestsSnapshot(makeClient({ values: [{ id: 1, value: "{nope" }] }), makeLogger(), noRules)).rejects.toThrow(/Failed to parse/);
   });
 
   it("fails when the guests category is missing", async () => {
-    await expect(loadGuestsSnapshot(makeClient({ categories: [] }), makeLogger())).rejects.toThrow(/guest data/);
+    await expect(loadGuestsSnapshot(makeClient({ categories: [] }), makeLogger(), noRules)).rejects.toThrow(/guest data/);
   });
 
   it("fails when the extension is not installed", async () => {
-    await expect(loadGuestsSnapshot(makeClient({ module: new Error("HTTP 404") }), makeLogger())).rejects.toThrow(/guest data/);
+    await expect(loadGuestsSnapshot(makeClient({ module: new Error("HTTP 404") }), makeLogger(), noRules)).rejects.toThrow(/guest data/);
   });
 
   it("drops both guests of a duplicate username with a warning", async () => {
     const logger = makeLogger();
     const snap = await loadGuestsSnapshot(
       makeClient({ values: [guest("Dup"), guest("dup "), guest("ok")] }),
-      logger
+      logger,
+      noRules
     );
     expect(Object.keys(snap.entries)).toEqual(["ok"]);
     expect(logger.warn).toHaveBeenCalledWith({ username: "dup" }, expect.stringContaining("ignored"));
+  });
+});
+
+describe("loadGuestsSnapshot VLAN rule warnings", () => {
+  const guestWith = (username: string, extra: object) => ({
+    id: 1,
+    value: JSON.stringify({ username, password: "secret-pw", valid: { from: "2025-01-01T00:00:00Z", to: "2099-12-31T00:00:00Z" }, ...extra })
+  });
+
+  it("refresh warns about guests the VLAN rules would reject", async () => {
+    const logger = makeLogger();
+    const values = [
+      guestWith("novlan", {}),
+      guestWith("badvlan", { assignedVlan: 99 }),
+      guestWith("okvlan", { assignedVlan: 10 }),
+      guestWith("nullvlan", { assignedVlan: null })
+    ];
+    const snap = await loadGuestsSnapshot(makeClient({ values }), logger, { allowedVlans: [10], vlansRequired: true });
+    expect(Object.keys(snap.entries).sort()).toEqual(["badvlan", "novlan", "nullvlan", "okvlan"]);
+    const msgs = logger.warn.mock.calls.map((c: any[]) => c.join(" "));
+    expect(msgs.filter((m: string) => m.includes("novlan"))).toHaveLength(1);
+    expect(msgs.filter((m: string) => m.includes("nullvlan"))).toHaveLength(1);
+    expect(msgs.filter((m: string) => m.includes("badvlan") && m.includes("99"))).toHaveLength(1);
+    expect(msgs.some((m: string) => m.includes("okvlan"))).toBe(false);
+    expect(msgs.some((m: string) => m.includes("secret-pw"))).toBe(false);
   });
 });

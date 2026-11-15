@@ -30,6 +30,16 @@ export const CtGuestsConfigSchema = z.object({
     z.number().int().nonnegative()
   ).default([]),
 
+}).superRefine((config, ctx) => {
+  if (config.vlansRequired && config.allowedVlans.length === 0) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["vlansRequired"],
+      message:
+        "vlansRequired is true but allowedVlans is empty: no guest could ever log in. " +
+        "Add VLANs to allowedVlans or set vlansRequired to false."
+    });
+  }
 });
 
 export type CtGuestsConfig = z.infer<typeof CtGuestsConfigSchema>;

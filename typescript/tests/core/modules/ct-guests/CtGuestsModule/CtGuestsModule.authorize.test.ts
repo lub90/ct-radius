@@ -161,10 +161,11 @@ describe("CtGuestsModule.authorize()", () => {
   // ---------------------------------------------------------------------------
   // VLAN REQUIREMENT ENFORCEMENT
   // ---------------------------------------------------------------------------
-  it("thorws when vlansRequired=true and user has no VLAN", async () => {
+  it("rejects when vlansRequired=true and user has no VLAN", async () => {
     const moduleWithVlanRequired = makeModule({
       ...config,
       vlansRequired: true,
+      allowedVlans: [10],
     });
 
     mockGet.mockResolvedValue({
@@ -177,7 +178,7 @@ describe("CtGuestsModule.authorize()", () => {
     });
 
     const req: UserRequest = { username: "alice", requestedVlanId: undefined };
-    await expect(moduleWithVlanRequired.authorize(req)).rejects.toThrow();
+    expect(await moduleWithVlanRequired.authorize(req)).toBeInstanceOf(RejectResponse);
   });
 
   // ---------------------------------------------------------------------------
@@ -212,7 +213,7 @@ describe("CtGuestsModule.authorize()", () => {
   // ---------------------------------------------------------------------------
 
   describe("VLAN allowed list validation", () => {
-    it("throws when returned VLAN is not in allowedVlans (user requested VLAN)", async () => {
+    it("rejects when returned VLAN is not in allowedVlans (user requested VLAN)", async () => {
       const moduleWithAllowed = makeModule({
         ...config,
         allowedVlans: [10, 20, 30],
@@ -230,10 +231,10 @@ describe("CtGuestsModule.authorize()", () => {
 
       const req: UserRequest = { username: "alice", requestedVlanId: 99 };
 
-      await expect(moduleWithAllowed.authorize(req)).rejects.toThrow();
+      expect(await moduleWithAllowed.authorize(req)).toBeInstanceOf(RejectResponse);
     });
 
-    it("throws when returned VLAN is not in allowedVlans (vlansRequired=true, no requested VLAN)", async () => {
+    it("rejects when returned VLAN is not in allowedVlans (vlansRequired=true, no requested VLAN)", async () => {
       const moduleWithAllowed = makeModule({
         ...config,
         vlansRequired: true,
@@ -252,10 +253,10 @@ describe("CtGuestsModule.authorize()", () => {
 
       const req: UserRequest = { username: "alice", requestedVlanId: undefined };
 
-      await expect(moduleWithAllowed.authorize(req)).rejects.toThrow();
+      expect(await moduleWithAllowed.authorize(req)).toBeInstanceOf(RejectResponse);
     });
 
-    it("throw when returned VLAN is not in allowedVlans (vlansRequired=false)", async () => {
+    it("rejects when returned VLAN is not in allowedVlans (vlansRequired=false)", async () => {
       const moduleWithAllowed = makeModule({
         ...config,
         vlansRequired: false,
@@ -274,7 +275,7 @@ describe("CtGuestsModule.authorize()", () => {
 
       const req: UserRequest = { username: "alice", requestedVlanId: undefined };
 
-      await expect(moduleWithAllowed.authorize(req)).rejects.toThrow();
+      expect(await moduleWithAllowed.authorize(req)).toBeInstanceOf(RejectResponse);
     });
   });
 
@@ -306,10 +307,11 @@ describe("CtGuestsModule.authorize()", () => {
       expect(result).toBeInstanceOf(RejectResponse);
     });
 
-    it("throws when user requests VLAN X and vlansRequired=true but backend returns no VLAN -> backend should return a VLAN, thus we throw in this case", async () => {
+    it("rejects when user requests VLAN X and vlansRequired=true but backend returns no VLAN", async () => {
       const moduleWithRequired = makeModule({
         ...config,
         vlansRequired: true,
+        allowedVlans: [30],
       });
 
       mockGet.mockResolvedValue({
@@ -324,7 +326,7 @@ describe("CtGuestsModule.authorize()", () => {
 
       const req: UserRequest = { username: "alice", requestedVlanId: 30 };
 
-      await expect(moduleWithRequired.authorize(req)).rejects.toThrow();
+      expect(await moduleWithRequired.authorize(req)).toBeInstanceOf(RejectResponse);
     });
 
     it("rejects when user requests an allowed VLAN but backend returns no VLAN", async () => {
