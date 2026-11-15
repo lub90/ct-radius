@@ -57,11 +57,37 @@ Two things must be right for the backend to accept ct-radius:
 Earlier versions loaded group data on demand. Now a second service, `ct-radius-refresh`, loads usernames, group assignments and guests every 15 minutes (see [How long changes take](./ct-groups.md#how-long-changes-take)). To upgrade an existing installation:
 
 1. Pull the new version and rebuild the image (see "Building the docker container").
-2. Add the `ct-radius-refresh` service and the `ct-radius-cache` volume to your existing `docker-compose.yml`, including the `ct-radius-cache:/ct-radius/cache` mount in `ct-radius-server` (or copy the new `docker-compose.yml` from the repository). `generate-necessary-files.sh` never overwrites existing files.
-3. **Move the cache paths in your `config.json` to `/ct-radius/cache/...`** (e.g. `/ct-radius/cache/groups-cache.sqlite` for `pathToCacheFile` and `/ct-radius/cache/guest-cache.sqlite` for `cachePath`) and remove `cacheTimeout` from `ct-groups` and `ct-guests`. **If the paths stay at the old locations, the refresh service writes its lists where FreeRADIUS never reads them, and logins fall back to slow reloads.** Old cache files may be deleted; the first refresh rebuilds everything.
+2. Add the `ct-radius-refresh` service and the `ct-radius-cache` volume to your existing `docker-compose.yml`, including the `ct-radius-cache:/ct-radius/cache` mount in `ct-radius-server` (or copy the new `docker-compose.yml` from the repository). `generate-necessary-files.sh` never overwrites existing files. If you edit the file by hand, these are the parts to add (as in `setup/docker-compose.yml`; `$$` is compose's way of writing the shell's `$`):
+
+   ```yaml
+   services:
+     ct-radius-server:
+       # ... your existing settings ...
+       volumes:
+         # ... your existing mounts ...
+         - 'ct-radius-cache:/ct-radius/cache'
+
+     ct-radius-refresh:
+       container_name: ct-radius-refresh
+       image: ct-radius-server:latest
+       user: "998:998"
+       env_file:
+         - './var.env'
+       volumes:
+         - './config.json:/ct-radius/config.json'
+         - './machine-client.pem:/ct-radius/machine-client.pem'
+         - './var.env:/ct-radius/var.env'
+         - 'ct-radius-cache:/ct-radius/cache'
+       restart: unless-stopped
+       entrypoint: ["/bin/sh", "-c", "trap 'kill $$pid 2>/dev/null; exit 0' TERM INT; while true; do node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/var.env & pid=$$!; wait $$pid; sleep 900 & pid=$$!; wait $$pid; done"]
+
+   volumes:
+     ct-radius-cache: {}
+   ```
+3. **Move the cache paths in your `config.json` to `/ct-radius/cache/...`** (e.g. `/ct-radius/cache/groups-cache.sqlite` for `pathToCacheFile` and `/ct-radius/cache/guest-cache.sqlite` for `cachePath`) and remove `cacheTimeout` from `ct-groups` and `ct-guests`. **If the paths stay at the old locations, the refresh service writes its lists where FreeRADIUS never reads them, and logins fall back to slow reloads** (the refresh service logs a warning for a cache path outside `/ct-radius/cache/`). The two modules need different files; the refresh service refuses to run if both use the same one. Old cache files may be deleted; the first refresh rebuilds everything. As long as `cacheTimeout` is still in the config, every login and every refresh logs the warning `ct-groups: 'cacheTimeout' is no longer used and can be removed from the config` (and the same for `ct-guests`); it does no harm, but it fills the logs.
 4. Make sure the ct-radius ChurchTools account can read the configured groups and their members (see "Create API user in ChurchTools").
 5. Start everything: `docker compose up -d`.
-6. Check `docker compose logs ct-radius-refresh`: it should show successful refreshes. The authorize log should no longer show reloads for known users.
+6. Check `docker compose logs ct-radius-refresh`: every 15 minutes it should show one line per module with the message `Refresh of module ct-groups succeeded.` and `Refresh of module ct-guests succeeded.` (level `INFO`). A failure looks like `Refresh of module ct-groups failed: <reason>` (level `ERROR`), for example `Loading the members of group 71 failed: HTTP 403` when the account can't read a group; the old list stays in use until a refresh succeeds. The authorize log should no longer show reloads for known users.
 
 
 

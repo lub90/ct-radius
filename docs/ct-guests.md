@@ -34,6 +34,8 @@ The guest list is reloaded every 15 minutes by the refresh job, and a login with
 | Password set for the first time | immediately |
 | Password changed, new one used | immediately (FreeRADIUS' retry path) |
 | Old password after a change | up to 15 min, unless the new one is used first |
+| New guest whose username was already tried in the last 15 minutes | up to 15 min (the name is remembered as unknown) |
+| Guest deleted | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
 
 Guests past their end date can still connect for up to 15 minutes after their last successful login (FreeRADIUS' answer cache). See the [full table](ct-groups.md#how-long-changes-take).
 
