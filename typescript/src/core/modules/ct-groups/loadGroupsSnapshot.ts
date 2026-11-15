@@ -67,12 +67,11 @@ async function loadMembers(client: ChurchToolsClientType, groupId: number, logge
   return members;
 }
 
-function memberPersonId(member: any, groupId: number): number {
+/** The member's person ID, or undefined when the entry has no usable personId/groupMemberStatus. */
+function memberPersonId(member: any): number | undefined {
   const raw = member?.personId;
   const id = typeof raw === "number" ? raw : typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : NaN;
-  if (!Number.isInteger(id) || typeof member?.groupMemberStatus !== "string") {
-    throw new Error(`Unrecognized member entry in group ${groupId}`);
-  }
+  if (!Number.isInteger(id) || typeof member?.groupMemberStatus !== "string") return undefined;
   return id;
 }
 
@@ -150,13 +149,24 @@ export async function loadGroupsSnapshot(
   }
 
   for (const groupId of groupIds) {
-    for (const member of await loadMembers(client, groupId, logger)) {
-      const personId = memberPersonId(member, groupId);
+    const members = await loadMembers(client, groupId, logger);
+    let usable = 0;
+    for (const [entryIndex, member] of members.entries()) {
+      const personId = memberPersonId(member);
+      if (personId === undefined) {
+        logger.error({ groupId, entryIndex }, `Member entry ${entryIndex} of group ${groupId} is unrecognized and skipped`);
+        continue;
+      }
+      usable++;
       if (member.groupMemberStatus !== "active") continue;
       const name = idToName.get(personId);
       if (name === undefined) continue;
       const entry = entries[name]!;
       if (!entry.groups.includes(groupId)) entry.groups.push(groupId);
+    }
+    // Guards against a format change that would silently drop every member of the group.
+    if (members.length > 0 && usable === 0) {
+      throw new Error(`Unrecognized member entries in group ${groupId}: none of ${members.length} is usable`);
     }
   }
   for (const entry of Object.values(entries)) entry.groups.sort((a, b) => a - b);

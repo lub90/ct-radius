@@ -121,7 +121,15 @@ describe("loadGroupsSnapshot", () => {
     await expect(loadGroupsSnapshot(client, "cmsUserId", [71], makeLogger())).rejects.toThrow(/group 71/);
   });
 
-  it("unrecognized member entry fails the refresh", async () => {
+  it("invalid member entry is skipped, the group's other members load", async () => {
+    const logger = makeLogger();
+    const client = makeClient({ persons: [person(1, "anna"), person(2, "bob")], members: { 71: [member(1), { person: {} }, member(2)] } });
+    const res = await loadGroupsSnapshot(client, "cmsUserId", [71], logger);
+    expect(res.entries).toEqual({ anna: { id: 1, groups: [71] }, bob: { id: 2, groups: [71] } });
+    expect(logger.error).toHaveBeenCalledWith({ groupId: 71, entryIndex: 1 }, expect.stringContaining("71"));
+  });
+
+  it("all entries of a group invalid fails the refresh", async () => {
     const client = makeClient({ persons: [person(1, "anna")], members: { 71: [{ person: {} }] } });
     await expect(loadGroupsSnapshot(client, "cmsUserId", [71], makeLogger())).rejects.toThrow(/71/);
   });
