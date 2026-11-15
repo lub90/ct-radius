@@ -72,7 +72,23 @@ Below is a complete example configuration for the `ct-guests` module:
 
 -  **cacheTimeout** (deprecated): No longer used. It is still accepted so that old configs keep loading, but ct-radius logs a warning. Remove it.
 
--  **vlansRequired**: Determines whether every guest must have a VLAN assigned. If set to `true`: The ChurchTools extension will require you to assign every guest a VLAN ID out of the list of `allowedVlans`. Any guest without an assigned VLAN will **fail authentication**. This is useful in environments where VLAN separation is mandatory for security. If set to `false`: VLAN assignment is optional. Guest users may be assigned to a VLAN from the list of `allowedVlans` or not at all.
+-  **vlansRequired**: Determines whether every guest must have a VLAN assigned. If set to `true`: every guest needs a VLAN ID out of the list of `allowedVlans`; a guest without a VLAN is **rejected**. This is useful in environments where VLAN separation is mandatory for security. If set to `false`: VLAN assignment is optional. A guest may have a VLAN from the list of `allowedVlans` or none at all. Setting `true` together with an empty `allowedVlans` is a configuration error (see below).
 
--  **allowedVlans**: A list of VLAN IDs that guest users are permitted to use. If non‑empty, **any VLAN assigned to a guest must be included in this list**, otherwise authentication fails. This allows you to restrict guest users to a safe subset of your network (e.g., only VLAN 30 and 40).
+-  **allowedVlans**: A list of VLAN IDs that guest users are permitted to use. **Any VLAN assigned to a guest must be included in this list**, otherwise the guest is rejected. This restricts guests to a safe subset of your network (e.g., only VLAN 30 and 40). **An empty list means that no VLAN is allowed**: guests must then have no VLAN. It does not mean "no restriction". VLAN `0` is a valid VLAN and works like any other ID.
 
+## VLAN rules and checks
+
+- **Startup check:** if `vlansRequired` is `true` and `allowedVlans` is empty, ct-radius refuses the configuration with the message "vlansRequired is true but allowedVlans is empty: no guest could ever log in. Add VLANs to allowedVlans or set vlansRequired to false." (no guest could ever log in).
+- **Rejects:** a guest whose VLAN breaks a rule (no VLAN while `vlansRequired`, or a VLAN that is not in `allowedVlans`) gets a normal reject, like an expired guest. An `info` line in the log names the guest and the rule.
+- **`null` means no VLAN:** a guest saved with `assignedVlan: null` is treated like a guest without a VLAN.
+- **Warnings at refresh:** whenever the guest list is loaded, ct-radius logs a `warning` for each guest it would reject because of the VLAN rules (e.g. `Guest 'guest-anna' has VLAN 50, which is not in allowedVlans: this guest will be denied`). This shows a mismatch before the guest tries to log in.
+- **Faulty records:** a guest record that is invalid is skipped and logged as an `error` (naming the username, or the value ID if there is none); the other guests still load. The refresh fails (the old list is kept) only if the answer is not a list, or if the list has entries but none of them is usable. An empty list is valid.
+
+## The extension form
+
+The guest form in the ChurchTools extension follows the extension's own VLAN settings (`allowedVlans` and `vlanRequired`):
+
+- The VLAN field is shown only when its `allowedVlans` list is not empty, and is required only when `vlanRequired` is on. A guest without a VLAN is saved without `assignedVlan`.
+- The password may only contain the characters ct-radius accepts: letters, digits and the symbols `!@$%&*-_+=?.`. The form names the allowed characters, and generated passwords use only them.
+
+**Keep both places in sync:** the VLAN settings exist in ct-radius' `config.json` (`allowedVlans`, `vlansRequired`) and in the extension's settings (`allowedVlans`, `vlanRequired`). They must match. If they don't, the form can create a guest that ct-radius rejects; the refresh warnings above tell you when this happens.
