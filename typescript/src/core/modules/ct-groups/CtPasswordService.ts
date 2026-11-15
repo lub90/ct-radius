@@ -1,8 +1,7 @@
 import fs from "fs";
 import crypto from "crypto";
 import { isEncryptedPrivateKey } from "./isEncryptedPrivateKey.js";
-import { ExtensionData } from "../../../ct-utils/lib/ExtensionData.js";
-import { CT_GROUPS } from "./constants.js";
+import type { PassStoreBackendClient } from "./PassStoreBackendClient.js";
 import type pino from "pino";
 
 type KeyObject = crypto.KeyObject;
@@ -10,13 +9,13 @@ type KeyObject = crypto.KeyObject;
 export class CtPasswordService {
     private readonly pathToPrivateKey: string;
     private readonly privateKeyPwd: string;
-    private readonly extensionData: ExtensionData;
+    private readonly backend: Pick<PassStoreBackendClient, "getEncryptedPwd">;
     private readonly logger: pino.Logger
 
     // Cache for the private key once loaded
     private privateKeyCache: KeyObject | null = null;
 
-    constructor(extensionData: ExtensionData, pathToPrivateKey: string, privateKeyPwd: string, logger: pino.Logger) {
+    constructor(backend: Pick<PassStoreBackendClient, "getEncryptedPwd">, pathToPrivateKey: string, privateKeyPwd: string, logger: pino.Logger) {
         // We want to prevent accidental use of unencrypted private keys
         if (!privateKeyPwd || privateKeyPwd.trim() === "") {
             throw new Error("Encrypted private key required. Passphrase must not be empty.");
@@ -24,7 +23,7 @@ export class CtPasswordService {
 
         // Parameter validation described in Module Description
         if (!pathToPrivateKey || pathToPrivateKey.trim() === ""
-            || !extensionData || typeof extensionData !== "object"
+            || !backend || typeof backend !== "object"
         ) {
             throw new Error("Missing constructor argument");
         }
@@ -36,7 +35,7 @@ export class CtPasswordService {
         this.logger = logger;
         this.pathToPrivateKey = pathToPrivateKey.trim();
         this.privateKeyPwd = privateKeyPwd.trim();
-        this.extensionData = extensionData;
+        this.backend = backend;
     }
 
     // Returns the cleartext password or undefined if not present
@@ -46,32 +45,13 @@ export class CtPasswordService {
         return await this.decryptPwd(enc);
     }
 
-    // Returns the encrypted password string from backend or undefined if 404
+    // Returns the encrypted password string from backend or undefined if the backend has no entry
     async getEncryptedPwd(userId: number): Promise<string | undefined> {
         if (typeof userId !== "number" || !isFinite(userId) || userId <= 0) {
             throw new Error("Invalid userId");
         }
 
-        const entries = await this.extensionData.getCategoryData(CT_GROUPS.CT_PASS_STORE_PASSWORD_CATEGORY_NAME);
-        for (const entry of entries) {
-            let parsed;
-            try {
-                parsed = JSON.parse(entry.value);
-            } catch (e) {
-                this.logger.warn(`Skipping invalid password entry with id ${entry.id} for user ${userId}: value is not valid JSON`);
-                continue;
-            }
-            if (parsed.personId === userId) {
-                const pwd = parsed.secondaryPwd;
-                if (typeof pwd === "string" && pwd.trim() !== "") {
-                    return pwd.trim();
-                } else {
-                    throw new Error(`secondaryPwd entry missing for userId ${userId}`);
-                }
-            }
-        }
-
-        return undefined;
+        return await this.backend.getEncryptedPwd(userId);
     }
 
     // Decrypts an encrypted password string and returns cleartext

@@ -1,9 +1,12 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ChallengeResponse, RejectResponse } from "../../../../../src/types/RadiusResponse";
 import { CtGroupsModule } from "../../../../../src/core/modules/ct-groups/CtGroupsModule";
 import { tmpdir } from "os";
 import { join } from "path";
 import { randomUUID } from "crypto";
+import crypto from "crypto";
+import fs from "fs";
+import path from "path";
 
 function makeTempCachePath() {
     return join(tmpdir(), `ct-cache-${randomUUID()}.sqlite`);
@@ -19,6 +22,43 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
         process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD = "pwd";
         process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD = "mpwd";
         process.env.CT_API_TOKEN = "token";
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it("builds the password service from the backend config", async () => {
+        const keys = path.resolve(__dirname, "..", "fixtures", "keys");
+        const read = (f: string) => fs.readFileSync(path.join(keys, f), "utf8").trim();
+        process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD = read("privateKey1Passphrase");
+        process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD = read("machineKey1Passphrase");
+
+        const base = require("../authorize-fixtures/fullyDefined/config.json");
+        const cfg = {
+            ...base,
+            pathToCacheFile: makeTempCachePath(),
+            credentials: {
+                ...base.credentials,
+                pathToPrivateDecryptionKey: path.join(keys, "privateKey1Encrypted.pem"),
+                pathToMachineClientKey: path.join(keys, "machineKey1Encrypted.pem"),
+            },
+        };
+
+        const cipher = crypto.publicEncrypt(
+            { key: fs.readFileSync(path.join(keys, "publicKey1.pem"), "utf8"), oaepHash: "sha256", padding: crypto.constants.RSA_PKCS1_OAEP_PADDING },
+            Buffer.from("Test1234!pass", "utf8")
+        ).toString("base64");
+        const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ secondaryPwd: cipher }), { status: 200, headers: { "content-type": "application/json" } }));
+        vi.stubGlobal("fetch", fetchMock);
+
+        const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
+        vi.spyOn(mod as any, "getUserdataService").mockResolvedValue({ get: vi.fn().mockResolvedValue({ username: "ida", id: 42, groups: [1] }) } as any);
+
+        const res: any = await mod.authorize({ username: "ida" } as any);
+        expect(res).toBeInstanceOf(ChallengeResponse);
+        expect(res.cleartextPassword).toBe("Test1234!pass");
+        expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/v1\/entries\/42$/);
     });
 
     describe("fullyDefined config", () => {
