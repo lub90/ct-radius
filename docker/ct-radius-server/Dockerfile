@@ -71,6 +71,9 @@ RUN rm /etc/freeradius/3.0/clients.conf
 RUN rm -r -f /etc/freeradius/3.0/certs/*
 # No need to copy the new certificates over, we mount them in the compose file
 
+# Shared cache directory (a named volume is mounted here and inherits this ownership)
+RUN mkdir -p /ct-radius/cache
+
 # Make sure the whole folder is owned by freerad so that it can access everything
 RUN chown -R freerad:freerad /ct-radius
 

@@ -43,10 +43,15 @@
     // Path to an SQLite file, used for caching users and groups to lower backend load and speed up login process
     // No need to be changed for docker containers
     // REQUIRED (CtGroupsConfigSchema.pathToCacheFile)
-    "pathToCacheFile": "/ct-radius/groups-cache.sqlite",
-    // Cache timeout in seconds
-    // OPTIONAL (default: 60)
-    "cacheTimeout": 60,
+    "pathToCacheFile": "/ct-radius/cache/groups-cache.sqlite",
+    // How long (seconds) a name that is not in the snapshot is remembered as unknown,
+    // so it does not trigger a ChurchTools call on every login
+    // OPTIONAL (default: 900)
+    "unknownNameSeconds": 900,
+    // Maximum age (seconds) of the snapshot; an older one is refreshed during a login,
+    // and if that fails the old snapshot is still used and an error is logged
+    // OPTIONAL (default: 3600)
+    "maxSnapshotAgeSeconds": 3600,
     // Backend credentials and key paths for decryption
     // REQUIRED (CtGroupsConfigSchema.credentials)
     "credentials": {
@@ -114,12 +119,15 @@
     // Path to the SQLite cache file used to store guest user data.
     // Must end with ".sqlite".
     // REQUIRED
-    "cachePath": "/ct-radius/guest-cache.sqlite",
-    // Cache timeout in seconds.
-    // Determines how long guest data stays valid before being refreshed
-    // from the ChurchTools extension backend.
-    // REQUIRED
-    "cacheTimeout": 60,
+    "cachePath": "/ct-radius/cache/guest-cache.sqlite",
+    // How long (seconds) a name that is not in the snapshot is remembered as unknown,
+    // so it does not trigger a ChurchTools call on every login
+    // OPTIONAL (default: 900)
+    "unknownNameSeconds": 900,
+    // Maximum age (seconds) of the snapshot; an older one is refreshed during a login,
+    // and if that fails the old snapshot is still used and an error is logged
+    // OPTIONAL (default: 3600)
+    "maxSnapshotAgeSeconds": 3600,
     // Whether VLAN assignment is mandatory for guest users.
     // If true, every guest must have an assigned VLAN or authentication fails.
     // REQUIRED

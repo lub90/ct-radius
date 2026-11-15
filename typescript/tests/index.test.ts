@@ -4,10 +4,15 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { authenticateUser } from "../src/authenticateUser.js";
+import { runRefresh } from "../src/refresh.js";
 
 
 vi.mock("../src/authenticateUser.js", () => ({
   authenticateUser: vi.fn(),
+}));
+
+vi.mock("../src/refresh.js", () => ({
+  runRefresh: vi.fn(),
 }));
 
 describe("main", () => {
@@ -97,6 +102,22 @@ describe("main", () => {
     expect(authenticateUser).toHaveBeenCalledTimes(1);
     expect(process.exit).toHaveBeenCalledWith(1);
   });
+  it("refresh dispatches without --username", async () => {
+    (runRefresh as any).mockResolvedValue(0);
+    process.argv = ["node", "script.js", "refresh", "--config", "c.json"];
+
+    await expect(index.main()).rejects.toThrow("EXIT_0");
+
+    expect(runRefresh).toHaveBeenCalledWith(["--config", "c.json"]);
+    expect(authenticateUser).not.toHaveBeenCalled();
+  });
+
+  it("refresh exits with the code of runRefresh", async () => {
+    (runRefresh as any).mockResolvedValue(1);
+    process.argv = ["node", "script.js", "refresh", "--config", "c.json"];
+    await expect(index.main()).rejects.toThrow("EXIT_1");
+  });
+
   describe("keygen", () => {
     let dir: string;
     beforeEach(() => {
