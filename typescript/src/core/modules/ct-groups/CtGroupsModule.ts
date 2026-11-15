@@ -8,8 +8,8 @@ import { CtPasswordService } from "./CtPasswordService.js";
 import { CtUserdataService } from "./CtUserdataService.js";
 import type { UserData } from "./UserData.js";
 import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
-import { CT_GROUPS } from "./constants.js";
-import { ExtensionData } from "../../../ct-utils/lib/ExtensionData.js";
+import { PassStoreBackendClient } from "./PassStoreBackendClient.js";
+import { loadMachineKey } from "./MachineToken.js";
 
 export class CtGroupsModule implements AuthModule {
   name = "ct-groups";
@@ -240,10 +240,16 @@ export class CtGroupsModule implements AuthModule {
       return this.passwordService;
     }
 
-    const extensionData = new ExtensionData(churchtoolsClient, CT_GROUPS.CT_PASS_STORE_EXTENSION_KEY);
+    const credentials = this.config.credentials;
+    const backend = new PassStoreBackendClient(
+      credentials.backendUrl,
+      credentials.machineClientId,
+      loadMachineKey(credentials.pathToMachineClientKey, credentials.machineClientKeyPassword),
+      this.logger
+    );
 
     this.passwordService = new CtPasswordService(
-      extensionData,
+      backend,
       this.config.credentials.pathToPrivateDecryptionKey,
       this.config.credentials.privateDecryptionKeyPassword,
       this.logger
