@@ -142,6 +142,30 @@ describe("loadGroupsSnapshot", () => {
     expect(logger.warn).toHaveBeenCalled();
   });
 
+  it("settings category with no value gives empty prefix", async () => {
+    const logger = makeLogger();
+    const client = makeClient({ persons: [person(1, "anna")], settings: [] });
+    const res = await loadGroupsSnapshot(client, "cmsUserId", [], logger);
+    expect(res.meta?.[GUEST_PREFIX_META]).toBe("");
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it("settings category with several values gives empty prefix", async () => {
+    const logger = makeLogger();
+    const client = makeClient({ persons: [person(1, "anna")], settings: [{ id: 1, value: "{}" }, { id: 2, value: "{}" }] });
+    const res = await loadGroupsSnapshot(client, "cmsUserId", [], logger);
+    expect(res.meta?.[GUEST_PREFIX_META]).toBe("");
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it("persons without a valid id are skipped with a warning", async () => {
+    const logger = makeLogger();
+    const client = makeClient({ persons: [{ cmsUserId: "noid" }, { id: "x", cmsUserId: "bad" }, person(1, "anna")] });
+    const res = await loadGroupsSnapshot(client, "cmsUserId", [], logger);
+    expect(Object.keys(res.entries)).toEqual(["anna"]);
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
   it("unparsable or prefix-less settings give empty prefix with a warning", async () => {
     for (const value of ["not json", "{}", JSON.stringify({ usernamePrefix: 5 })]) {
       const logger = makeLogger();
