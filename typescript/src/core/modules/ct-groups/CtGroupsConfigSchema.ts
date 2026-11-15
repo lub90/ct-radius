@@ -20,7 +20,7 @@ const CredentialsConfigSchema = z.object({
   ),
 
   // Base URL of the ct-pass-store backend: https only, no query/fragment/userinfo, trailing slashes removed
-  backendUrl: z.string().superRefine((val, ctx) => {
+  backendUrl: z.string().trim().superRefine((val, ctx) => {
     let url: URL;
     try {
       url = new URL(val);

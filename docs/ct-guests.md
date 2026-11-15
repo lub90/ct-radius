@@ -22,6 +22,8 @@ The `ct-guests` module integrates this guest‑user workflow into ct-radius, ens
 
 *To be added, once the extension is implemented in a first version...*
 
+Note: FreeRADIUS caches a successful answer per username for 15 minutes (see the answer cache in [ct-groups](ct-groups.md)). A guest past their end date can therefore still connect for up to 15 minutes after their last successful login; restart the container to drop all cached answers immediately.
+
 ## Configuration
 
 Below is a complete example configuration for the `ct-guests` module:

@@ -33,9 +33,15 @@ This user needs no rights on the categories of the [ct-pass-store extension](htt
 ct-radius no longer reads passwords directly from ChurchTools and there is no fallback to the old way, so ct-pass-store and ct-radius must be switched together. Do it in this order:
 
 1. Deploy the new ct-pass-store backend and run the extension's migration.
-2. Run `keygen` and register the client in ct-pass-store (see below).
-3. Set `backendUrl`, `machineClientId` and `pathToMachineClientKey` in ct-radius' `config.json`.
-4. Deploy ct-radius and the new FreeRADIUS configs (rebuild the Docker image and restart the container).
+2. Update ct-radius: pull the new version and rebuild the Docker image (see "Building the docker container"). The new image is needed for `keygen`.
+3. Add `CT_GROUPS_MACHINE_CLIENT_KEY_PWD` (the passphrase for the new machine client key) to your existing `var.env`.
+4. Run `keygen` and register the client in ct-pass-store (see below).
+5. Add the new mount line `./machine-client.pem:/ct-radius/machine-client.pem` to the volumes of your existing `docker-compose.yml` (or copy the new `docker-compose.yml` from the repository). `generate-necessary-files.sh` never overwrites existing files, so an existing folder keeps its old `docker-compose.yml`. Without the mount, every login is rejected with "Machine key file ... cannot be read".
+6. Set `backendUrl`, `machineClientId` and `pathToMachineClientKey` in ct-radius' `config.json`.
+7. Run `set-permissions.sh` (from the `./setup` directory) so that the container can read `machine-client.pem`.
+8. Recreate the container with the new image and configs: `docker compose up -d --force-recreate`.
+
+For a fresh installation the normal flow below (generate the files, build the image, add the credentials including `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, run `keygen`, configure, set permissions, start) covers the same steps; the generated `docker-compose.yml` already contains the mount.
 
 An old `config.json` without the new fields makes ct-radius fail at startup with a message naming the missing fields.
 

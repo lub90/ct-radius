@@ -117,6 +117,14 @@ describe("CtGroupsModule constructor & config loading", () => {
         expect((mod as any).config.credentials.backendUrl).toBe("https://pass.example.org/backend");
     });
 
+    it("trims whitespace around backendUrl", () => {
+        setEnv();
+        const raw = { ...require(validConfigs[0]) };
+        raw.credentials = { ...raw.credentials, backendUrl: "  https://pass.example.org/  " };
+        const mod = new CtGroupsModule(fakeClient(), raw, fakeLogger());
+        expect((mod as any).config.credentials.backendUrl).toBe("https://pass.example.org");
+    });
+
     it("defaults machineClientId to ct-radius", () => {
         setEnv();
         const raw = { ...require(validConfigs[0]) };

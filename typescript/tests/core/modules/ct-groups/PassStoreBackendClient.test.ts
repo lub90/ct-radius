@@ -76,7 +76,9 @@ describe("PassStoreBackendClient", () => {
         headers: { "Content-Type": "application/problem+json" },
       }),
     );
-    await expect(make().getEncryptedPwd(1)).rejects.toBeInstanceOf(BackendError);
+    const err = await make().getEncryptedPwd(1).catch((e) => e);
+    expect(err).toBeInstanceOf(BackendError);
+    expect(err.message).toContain("https://evil.example/problems#entry-not-found");
   });
 
   it("404 without problem body is an error", async () => {
@@ -119,6 +121,43 @@ describe("PassStoreBackendClient", () => {
     const err = await make().getEncryptedPwd(1).catch((e) => e);
     expect(err).toBeInstanceOf(BackendError);
     expect(err.message).toContain(URL_);
+  });
+
+  it("network error includes the cause code and message", async () => {
+    const e = new TypeError("fetch failed", {
+      cause: Object.assign(new Error("certificate has expired"), { code: "CERT_HAS_EXPIRED" }),
+    });
+    fetchMock.mockRejectedValue(e);
+    const err = await make().getEncryptedPwd(1).catch((x) => x);
+    expect(err).toBeInstanceOf(BackendError);
+    expect(err.message).toContain("CERT_HAS_EXPIRED");
+    expect(err.message).toContain("certificate has expired");
+  });
+
+  it("does not follow redirects; a redirect rejection is a BackendError", async () => {
+    fetchMock.mockRejectedValue(new TypeError("fetch failed", { cause: new Error("unexpected redirect") }));
+    const err = await make().getEncryptedPwd(1).catch((x) => x);
+    expect(fetchMock.mock.calls[0][1].redirect).toBe("error");
+    expect(err).toBeInstanceOf(BackendError);
+    expect(err.message).toContain("unexpected redirect");
+  });
+
+  it("timeout while reading the body is reported as a timeout", async () => {
+    const res = ok({ secondaryPwd: "abc" });
+    vi.spyOn(res, "json").mockRejectedValue(new DOMException("timed out", "TimeoutError"));
+    fetchMock.mockResolvedValue(res);
+    const err = await make().getEncryptedPwd(1).catch((x) => x);
+    expect(err).toBeInstanceOf(BackendError);
+    expect(err.message).toContain("3000");
+    expect(err.message).not.toContain("invalid JSON");
+  });
+
+  it("timeout while reading a problem body is reported as a timeout", async () => {
+    const res = problem("internal-error", 500, "x");
+    vi.spyOn(res, "json").mockRejectedValue(new DOMException("timed out", "TimeoutError"));
+    fetchMock.mockResolvedValue(res);
+    const err = await make().getEncryptedPwd(1).catch((x) => x);
+    expect(err.message).toContain("3000");
   });
 
   it("timeout", async () => {

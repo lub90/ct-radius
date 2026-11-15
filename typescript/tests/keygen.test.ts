@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { generateMachineKey } from "../src/keygen.js";
+import { generateMachineKey, runKeygen } from "../src/keygen.js";
 import { loadMachineKey, publicKeyBase64Url } from "../src/core/modules/ct-groups/MachineToken.js";
 
 describe("generateMachineKey", () => {
@@ -40,5 +40,42 @@ describe("generateMachineKey", () => {
   it("throws on an empty passphrase and creates no file", () => {
     expect(() => generateMachineKey(keyPath, "")).toThrow();
     expect(fs.existsSync(keyPath)).toBe(false);
+  });
+});
+
+describe("runKeygen", () => {
+  let dir: string;
+  let saved: string | undefined;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "keygen-run-"));
+    saved = process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD;
+    delete process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD;
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD;
+    else process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD = saved;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("--env reads a quoted passphrase without the quotes", async () => {
+    const envFile = path.join(dir, "var.env");
+    const keyPath = path.join(dir, "machine.pem");
+    fs.writeFileSync(envFile, 'CT_GROUPS_MACHINE_CLIENT_KEY_PWD="quoted-pass"\n');
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await runKeygen(["--out", keyPath, "--env", envFile])).toBe(0);
+    } finally {
+      log.mockRestore();
+    }
+    expect(loadMachineKey(keyPath, "quoted-pass").asymmetricKeyType).toBe("ed25519");
+  });
+
+  it("--help exits 0", async () => {
+    const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      expect(await runKeygen(["--help"])).toBe(0);
+    } finally {
+      out.mockRestore();
+    }
   });
 });
