@@ -55,11 +55,24 @@
       "usernameFieldName": "cmsUserId",
       // Path to the private decryption key from the ct-pass-store plugin
       // REQUIRED (CredentialsConfigSchema.pathToPrivateDecryptionKey)
-      "pathToPrivateDecryptionKey": "/ct-radius/decryption.pem"
+      "pathToPrivateDecryptionKey": "/ct-radius/decryption.pem",
+      // URL of the ct-pass-store backend (https only, no query, fragment or credentials; a trailing slash is removed automatically)
+      // Must be exactly the backendUrl set in ct-pass-store's settings, otherwise the backend rejects ct-radius' tokens
+      // REQUIRED (CredentialsConfigSchema.backendUrl)
+      "backendUrl": "https://pass.example.org",
+      // Client id under which ct-radius is registered in ct-pass-store (3-40 characters: a-z, 0-9, "-")
+      // OPTIONAL (default: "ct-radius")
+      "machineClientId": "ct-radius",
+      // Path to the machine client's encrypted private key (created with the keygen command, see docs/setup.md)
+      // REQUIRED (CredentialsConfigSchema.pathToMachineClientKey)
+      "pathToMachineClientKey": "/ct-radius/machine-client.pem"
       // NOTE: privateDecryptionKeyPassword is REQUIRED
       // but intentionally omitted here because it must come from environment variables (see var.env)
       // REQUIRED (but not stored in JSON)
       // "privateDecryptionKeyPassword": "ENV ONLY"
+      // NOTE: machineClientKeyPassword is REQUIRED as well (environment variable CT_GROUPS_MACHINE_CLIENT_KEY_PWD)
+      // REQUIRED (but not stored in JSON)
+      // "machineClientKeyPassword": "ENV ONLY"
     },
     // VLAN mapping block - it defines which VLANs users are assigned to
     // OPTIONAL (CtGroupsConfigSchema.vlanMapping)

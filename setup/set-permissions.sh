@@ -18,6 +18,7 @@ READONLY_FILES=(
   "server.pem"
   "var.env"
   "decryption.pem"
+  "machine-client.pem"
 )
 
 # Ask user for target directory
