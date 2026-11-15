@@ -59,6 +59,8 @@ COPY ./freeradius-configs/default /etc/freeradius/3.0/sites-enabled/default
 COPY ./freeradius-configs/dictionary /etc/freeradius/3.0/dictionary
 # Override the eap file which contains the password to the certificates
 COPY ./freeradius-configs/eap /etc/freeradius/3.0/mods-enabled/eap
+# Answer cache: a successful ct-radius answer is reused for 15 minutes
+COPY ./freeradius-configs/ct_answer_cache /etc/freeradius/3.0/mods-enabled/ct_answer_cache
 # Copy the inner tunnel settings, where the node js script is invoked
 COPY ./freeradius-configs/inner-tunnel /etc/freeradius/3.0/sites-available/inner-tunnel
 # Remove the allowed clients, we mount the clients file in the compose file

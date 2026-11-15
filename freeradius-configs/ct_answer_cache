@@ -1,0 +1,14 @@
+# CtRADIUS: remembers a successful ct-radius answer for 15 minutes, so repeat logins and
+# handovers between access points need no ct-radius run. Only successful answers are stored.
+cache ct_answer_cache {
+    driver = "rlm_cache_rbtree"
+    key = "%{User-Name}"
+    ttl = 900
+    add_stats = no
+    update {
+        &control:Cleartext-Password := &control:Cleartext-Password
+        &control:Ct-Tunnel-Type := &control:Ct-Tunnel-Type
+        &control:Ct-Tunnel-Medium-Type := &control:Ct-Tunnel-Medium-Type
+        &control:Ct-Tunnel-Private-Group-Id := &control:Ct-Tunnel-Private-Group-Id
+    }
+}

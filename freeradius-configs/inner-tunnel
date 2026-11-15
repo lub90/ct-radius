@@ -14,18 +14,6 @@ server inner-tunnel {
         # Prevent spoofing between outer and inner identity
         filter_inner_identity
 
-        # CtRADIUS: Call external script to fetch password and VLAN info
-        update {
-	    control: += `/usr/bin/node /ct-radius/dist/index.js --log /ct-radius/authorize.log --config /ct-radius/config.json --env /ct-radius/var.env --username '%{User-Name}'`
-	}
-
-        # CtRADIUS: Copy VLAN attributes from control to reply
-        update reply {
-            Tunnel-Type := "%{control:Ct-Tunnel-Type}"
-            Tunnel-Medium-Type := "%{control:Ct-Tunnel-Medium-Type}"
-            Tunnel-Private-Group-Id := "%{control:Ct-Tunnel-Private-Group-Id}"
-        }
-
         # Enable CHAP and MSCHAP detection
         # Ct-radius disable chap because not secure
         # chap
@@ -63,7 +51,85 @@ server inner-tunnel {
         }
 
         # Allow EAP authentication
-        mschap
+        # CtRADIUS: EAP-MSCHAPv2 runs this section once per login (the MSCHAPv2 answer), not
+        # Auth-Type MS-CHAP and not for the identity or the success ack. ct-radius runs here only.
+        Auth-Type mschap {
+            # 1) Look up a cached answer (read only). Check "notfound" right after the module:
+            #    unlang tests the result of the last statement.
+            update control {
+                &Cache-Read-Only := yes
+            }
+            ct_answer_cache
+            if (notfound) {
+                # 2) Cache miss: ask ct-radius once
+                update control {
+                    &Cache-Read-Only !* ANY
+                    &Tmp-String-0 := "fresh"
+                }
+                update control {
+                    &control: += `/usr/bin/node /ct-radius/dist/index.js --log /ct-radius/authorize.log --config /ct-radius/config.json --env /ct-radius/var.env --username '%{User-Name}'`
+                }
+                if (&control:Auth-Type == Reject || !&control:Cleartext-Password) {
+                    reject
+                }
+            }
+            else {
+                update control {
+                    &Cache-Read-Only !* ANY
+                }
+            }
+
+            # 3) Check the password; on reject keep going so we can retry once
+            mschap {
+                reject = 1
+            }
+            if (reject) {
+                # A fresh answer failed: the password really is wrong
+                if (&control:Tmp-String-0 == "fresh") {
+                    reject
+                }
+                # 4) A cached answer failed: the password may have changed. Expire the entry and ask
+                #    once more. mschap left the old NT-Password hash behind; without removing it the
+                #    retry checks the old password again.
+                update control {
+                    &Cache-TTL := 0
+                }
+                ct_answer_cache
+                update control {
+                    &Cache-TTL !* ANY
+                    &Cleartext-Password !* ANY
+                    &NT-Password !* ANY
+                    &Ct-Tunnel-Type !* ANY
+                    &Ct-Tunnel-Medium-Type !* ANY
+                    &Ct-Tunnel-Private-Group-Id !* ANY
+                    &Tmp-String-0 := "fresh"
+                }
+                update reply {
+                    &MS-CHAP-Error !* ANY
+                }
+                update control {
+                    &control: += `/usr/bin/node /ct-radius/dist/index.js --log /ct-radius/authorize.log --config /ct-radius/config.json --env /ct-radius/var.env --username '%{User-Name}'`
+                }
+                if (&control:Auth-Type == Reject || !&control:Cleartext-Password) {
+                    reject
+                }
+                mschap
+            }
+
+            # 5) Success: store a fresh answer, hand the VLAN to the final accept. Set in "reply" here
+            #    it would only reach the intermediate Access-Challenge; the default server's post-auth
+            #    copies session-state into the final Access-Accept.
+            if (&control:Tmp-String-0 == "fresh") {
+                ct_answer_cache
+            }
+            if (&control:Ct-Tunnel-Private-Group-Id) {
+                update outer.session-state {
+                    Tunnel-Type := "%{control:Ct-Tunnel-Type}"
+                    Tunnel-Medium-Type := "%{control:Ct-Tunnel-Medium-Type}"
+                    Tunnel-Private-Group-Id := "%{control:Ct-Tunnel-Private-Group-Id}"
+                }
+            }
+        }
         eap
     }
 
