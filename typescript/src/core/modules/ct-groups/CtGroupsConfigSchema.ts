@@ -17,7 +17,42 @@ const CredentialsConfigSchema = z.object({
   pathToPrivateDecryptionKey: z.string().refine(
     (val) => val.endsWith(".pem"),
     "privateDecryptionKeyPath must end with .pem"
-  )
+  ),
+
+  // Base URL of the ct-pass-store backend: https only, no query/fragment/userinfo, trailing slashes removed
+  backendUrl: z.string().superRefine((val, ctx) => {
+    let url: URL;
+    try {
+      url = new URL(val);
+    } catch {
+      ctx.addIssue({ code: "custom", message: "backendUrl must be a valid URL" });
+      return;
+    }
+    if (url.protocol !== "https:") {
+      ctx.addIssue({ code: "custom", message: "backendUrl must use https" });
+    }
+    if (url.search !== "" || val.includes("?")) {
+      ctx.addIssue({ code: "custom", message: "backendUrl must not contain a query" });
+    }
+    if (url.hash !== "" || val.includes("#")) {
+      ctx.addIssue({ code: "custom", message: "backendUrl must not contain a fragment" });
+    }
+    if (url.username !== "" || url.password !== "") {
+      ctx.addIssue({ code: "custom", message: "backendUrl must not contain a username or password" });
+    }
+  }).transform((val) => val.replace(/\/+$/, "")),
+
+  // Client id of the machine client registered in the ct-pass-store backend
+  machineClientId: z.string().regex(/^[a-z0-9-]{3,40}$/, "machineClientId must match ^[a-z0-9-]{3,40}$").default("ct-radius"),
+
+  // Path to the machine client's (encrypted) private key
+  pathToMachineClientKey: z.string().refine(
+    (val) => val.endsWith(".pem"),
+    "pathToMachineClientKey must end with .pem"
+  ),
+
+  // passphrase of the machine client key - to be delivered as environment variable
+  machineClientKeyPassword: z.string().min(1)
 });
 
 

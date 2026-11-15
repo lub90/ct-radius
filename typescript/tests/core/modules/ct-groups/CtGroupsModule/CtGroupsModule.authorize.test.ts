@@ -17,6 +17,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
     beforeEach(() => {
         // Ensure envs required by constructor are set
         process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD = "pwd";
+        process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD = "mpwd";
         process.env.CT_API_TOKEN = "token";
     });
 

@@ -23,11 +23,14 @@ describe("CtGroupsModule constructor & config loading", () => {
         // ensure env cleared
         delete process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD;
         delete process.env.CT_API_TOKEN;
+        delete process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD;
+        delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
     });
 
     it("loads valid configs when env variables present", async () => {
         process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD = "pwd";
         process.env.CT_API_TOKEN = "token";
+        process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD = "mpwd";
 
         for (const cfg of validConfigs) {
             const raw = require(cfg);
@@ -38,6 +41,7 @@ describe("CtGroupsModule constructor & config loading", () => {
     it("throws for invalid configs", async () => {
         process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD = "pwd";
         process.env.CT_API_TOKEN = "token";
+        process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD = "mpwd";
 
         for (const cfg of invalidConfigs) {
             const raw = require(cfg);
@@ -49,6 +53,7 @@ describe("CtGroupsModule constructor & config loading", () => {
         for (const envPath of validEnvs) {
             delete process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD;
             delete process.env.CT_API_TOKEN;
+            delete process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD;
 
             const envContent = fs.readFileSync(envPath, "utf8");
             const parsed = dotenv.parse(envContent);
@@ -65,6 +70,7 @@ describe("CtGroupsModule constructor & config loading", () => {
         for (const envPath of invalidEnvs) {
             delete process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD;
             delete process.env.CT_API_TOKEN;
+            delete process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD;
 
             const envContent = fs.readFileSync(envPath, "utf8");
             const parsed = dotenv.parse(envContent);
@@ -81,6 +87,7 @@ describe("CtGroupsModule constructor & config loading", () => {
     it("constructor throws on invalid arguments and accepts valid ones", async () => {
         process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD = "pwd";
         process.env.CT_API_TOKEN = "token";
+        process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD = "mpwd";
 
         const raw = require(validConfigs[0]);
 
@@ -94,5 +101,47 @@ describe("CtGroupsModule constructor & config loading", () => {
         expect(() => new CtGroupsModule(fakeClient(), raw, null as any)).toThrow();
         expect(() => new CtGroupsModule(fakeClient(), raw, undefined as any)).toThrow();
         expect(() => new CtGroupsModule(fakeClient(), raw, "<LOGGER>" as any)).toThrow();
+    });
+
+    function setEnv() {
+        process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD = "pwd";
+        process.env.CT_API_TOKEN = "token";
+        process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD = "mpwd";
+    }
+
+    it("normalizes backendUrl by removing trailing slashes", () => {
+        setEnv();
+        const raw = { ...require(validConfigs[0]) };
+        raw.credentials = { ...raw.credentials, backendUrl: "https://pass.example.org/backend//" };
+        const mod = new CtGroupsModule(fakeClient(), raw, fakeLogger());
+        expect((mod as any).config.credentials.backendUrl).toBe("https://pass.example.org/backend");
+    });
+
+    it("defaults machineClientId to ct-radius", () => {
+        setEnv();
+        const raw = { ...require(validConfigs[0]) };
+        const { machineClientId, ...creds } = raw.credentials;
+        raw.credentials = creds;
+        expect((new CtGroupsModule(fakeClient(), raw, fakeLogger()) as any).config.credentials.machineClientId).toBe("ct-radius");
+    });
+
+    it("refuses to start when TLS certificate checks are disabled", () => {
+        setEnv();
+        process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+        expect(() => new CtGroupsModule(fakeClient(), require(validConfigs[0]), fakeLogger())).toThrow(/NODE_TLS_REJECT_UNAUTHORIZED/);
+    });
+
+    it("points to docs/setup.md when backendUrl is missing", () => {
+        setEnv();
+        const raw = { ...require(validConfigs[0]) };
+        const { backendUrl, ...creds } = raw.credentials;
+        raw.credentials = creds;
+        expect(() => new CtGroupsModule(fakeClient(), raw, fakeLogger())).toThrow(/docs\/setup\.md/);
+    });
+
+    it("points to docs/setup.md when the machine key password is missing", () => {
+        setEnv();
+        delete process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD;
+        expect(() => new CtGroupsModule(fakeClient(), require(validConfigs[0]), fakeLogger())).toThrow(/docs\/setup\.md/);
     });
 });
