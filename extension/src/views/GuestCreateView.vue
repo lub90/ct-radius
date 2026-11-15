@@ -28,7 +28,14 @@ import { ExtensionData } from "@/ct-utils/lib/ExtensionData";
 import { EXTENSION } from "@/constants";
 import { SettingsSchema } from "@/types/SettingsSchema";
 import type { Settings } from "@/types/SettingsSchema";
-import { SYMBOLS } from '@/../../typescript/src/types/isAllowedString';
+import {
+  allowedSpecialChars,
+  generatePassword,
+  generateUsername,
+  toSavedGuest,
+  vlanField,
+  type GuestFormValue
+} from "@/guests/guestRules";
 
 // Router + CT client
 const router = useRouter();
@@ -41,7 +48,7 @@ const extensionData = new ExtensionData(churchtoolsClient, EXTENSION.KEY);
 const settings = ref<Settings | null>(null);
 
 // Initial form state
-const form = ref({
+const form = ref<GuestFormValue>({
   username: "",
   password: "",
   assignedVlan: null,
@@ -61,66 +68,29 @@ const {
   settings.value = SettingsSchema.parse(JSON.parse(raw.value));
 
   // Pre-fill username prefix
-  form.value.username = generateRandomUsername(settings.value.usernameLength);
-  form.value.password = generateRandomPassword(
+  form.value.username = generateUsername(settings.value.usernameLength);
+  form.value.password = generatePassword(
     settings.value.passwordLength,
-    SYMBOLS
+    allowedSpecialChars(settings.value)
   );
   form.value.assignedVlan = settings.value.defaultVlan ?? null;
 });
 
-function generateRandomUsername(minLength: number): string {
-  const letters = "abcdefghijklmnopqrstuvwxyz";
-  let result = "";
-
-  for (let i = 0; i < minLength; i++) {
-    result += letters[Math.floor(Math.random() * letters.length)];
-  }
-
-  return result;
-}
-
-function generateRandomPassword(minLength: number, specialChars: string): string {
-  const letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
-  const digits = "0123456789";
-
-  // Ensure required components
-  const required = [
-    digits[Math.floor(Math.random() * digits.length)],
-    specialChars[Math.floor(Math.random() * specialChars.length)]
-  ];
-
-  // Fill the rest with allowed characters
-  const all = letters + digits + specialChars;
-  while (required.length < minLength) {
-    required.push(all[Math.floor(Math.random() * all.length)]);
-  }
-
-  // Shuffle for randomness
-  return required.sort(() => Math.random() - 0.5).join("");
-}
-
-
 // Update handler from GuestForm
-function updateGuest(updatedGuest: any) {
+function updateGuest(updatedGuest: GuestFormValue) {
   form.value = updatedGuest;
 }
 
 
 // Save handler
-async function saveGuest(guest: any) {
+async function saveGuest(guest: GuestFormValue) {
   if (!settings.value) return;
 
-  const entry = {
+  const entry = toSavedGuest({
+    ...guest,
     username: settings.value.usernamePrefix + guest.username,
-    password: guest.password,
-    assignedVlan: guest.assignedVlan,
-    valid: {
-      from: guest.valid.from.toISOString(),
-      to: guest.valid.to.toISOString()
-    },
-    comment: guest.comment ?? ""
-  };
+    assignedVlan: vlanField(settings.value).visible ? guest.assignedVlan : null
+  });
 
   await extensionData.createCategoryEntry("guests", entry);
 

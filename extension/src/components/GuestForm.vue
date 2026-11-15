@@ -9,7 +9,7 @@
 
             <!-- Password -->
             <v-text-field label="Password" type="text" class="mb-2" :model-value="guest.password"
-                :rules="[rules.required, rules.passwordLength, rules.passwordNumber, rules.passwordSpecial]"
+                :rules="[rules.required, rules.passwordLength, rules.passwordNumber, rules.passwordSpecial, rules.passwordChars]"
                 @update:model-value="val => updateField('password', val)" />
 
             <!-- Password criteria -->
@@ -43,8 +43,8 @@
             </v-list>
 
             <!-- VLAN -->
-            <v-select label="Assigned VLAN" :items="vlanItems" item-title="label" item-value="id"
-                :model-value="guest.assignedVlan" :rules="[rules.required]"
+            <v-select v-if="vlanFieldState.visible" label="Assigned VLAN" :items="vlanItems" item-title="label" item-value="id"
+                :model-value="guest.assignedVlan" :rules="vlanFieldState.required ? [rules.requiredVlan] : []"
                 @update:model-value="val => updateField('assignedVlan', val)" />
 
             <!-- Valid From -->
@@ -71,30 +71,40 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { SYMBOLS } from "@/../../typescript/src/types/isAllowedString";
-import type { GuestUser }  from '@/../../typescript/src/core/modules/ct-guests/GuestUser'
 import type { Settings } from '@/types/SettingsSchema'
+import {
+    allowedSpecialChars,
+    fromLocalInput,
+    passwordProblems,
+    toLocalInput,
+    vlanField,
+    type GuestFormValue
+} from "@/guests/guestRules";
+
+type FormGuest = GuestFormValue & { id?: number };
 
 const props = defineProps<{
-    guest: GuestUser;
+    guest: FormGuest;
     settings: Settings;
 }>();
 
 const emit = defineEmits<{
-    save: [typeof props.guest];
+    save: [FormGuest];
     cancel: [];
-    update: [typeof props.guest];
+    update: [FormGuest];
 }>();
 
 const isValid = ref(false);
 
+const vlanFieldState = computed(() => vlanField(props.settings));
+
 // Special chars
-const specialChars = computed(() => props.settings.specialChars ?? SYMBOLS);
+const specialChars = computed(() => allowedSpecialChars(props.settings));
 const specialCharsDisplay = computed(() => specialChars.value.split("").join(" "));
 
 // Local date strings
-const validFromLocal = computed(() => props.guest.valid.from.toISOString().slice(0, 16));
-const validToLocal = computed(() => props.guest.valid.to.toISOString().slice(0, 16));
+const validFromLocal = computed(() => toLocalInput(props.guest.valid.from));
+const validToLocal = computed(() => toLocalInput(props.guest.valid.to));
 
 // Update helpers
 function updateField(key: string, value: any) {
@@ -104,17 +114,20 @@ function updateField(key: string, value: any) {
 function updateDate(key: "from" | "to", value: string) {
     emit("update", {
         ...props.guest,
-        valid: { ...props.guest.valid, [key]: new Date(value) }
+        valid: { ...props.guest.valid, [key]: fromLocalInput(value) }
     });
 }
 
 // Checks
+const problems = computed(() => passwordProblems(props.guest.password, props.settings));
 const usernameLengthCheck = computed(() => props.guest.username.length >= props.settings.usernameLength);
-const passwordLengthCheck = computed(() => props.guest.password.length >= props.settings.passwordLength);
-const passwordNumberCheck = computed(() => /\d/.test(props.guest.password));
-const passwordSpecialCheck = computed(() =>
-    new RegExp("[" + specialChars.value.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&") + "]").test(props.guest.password)
-);
+const passwordLengthCheck = computed(() => !problems.value.includes("too-short"));
+const passwordNumberCheck = computed(() => !problems.value.includes("no-digit"));
+const passwordSpecialCheck = computed(() => !problems.value.includes("no-special"));
+const invalidChars = computed(() => {
+    const p = problems.value.find(x => x.startsWith("invalid-chars:"));
+    return p ? p.slice("invalid-chars:".length) : "";
+});
 
 // VLAN items
 const vlanItems = computed(() =>
@@ -124,10 +137,14 @@ const vlanItems = computed(() =>
 // Rules
 const rules = {
     required: (v: any) => !!v || "Required",
+    // VLAN 0 is a valid VLAN
+    requiredVlan: (v: any) => (v !== null && v !== undefined && v !== "") || "Required",
     usernameLength: () => usernameLengthCheck.value || `Must be at least ${props.settings.usernameLength} characters`,
     passwordLength: () => passwordLengthCheck.value || `Must be at least ${props.settings.passwordLength} characters`,
     passwordNumber: () => passwordNumberCheck.value || "Must contain at least one number",
-    passwordSpecial: () => passwordSpecialCheck.value || `Must contain a special character (${specialChars.value})`,
+    passwordSpecial: () => passwordSpecialCheck.value || `Must contain a special character (${specialCharsDisplay.value})`,
+    passwordChars: () => !invalidChars.value ||
+        `Not allowed: ${[...invalidChars.value].map(c => c === " " ? "space" : c).join(" ")}. Allowed: letters, digits and ${specialCharsDisplay.value}`,
     validRange: () => props.guest.valid.from < props.guest.valid.to || "Valid To must be after Valid From"
 };
 
