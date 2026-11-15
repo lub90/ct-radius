@@ -150,8 +150,11 @@ The password still comes from the backend (part one).
 
 The same pattern for the guest list (`ctradius` extension, category `guests`):
 
-- The job reloads the guest list **and the extension's `usernamePrefix`** every 15 minutes (replaces both only on
-  success). ct-groups reads the prefix from there (5.2 step 3); a guest refresh triggered by a login updates it too.
+- The job reloads the guest list every 15 minutes (replaces it only on success).
+- *(Designer's call, refined while planning:)* the guest prefix for 5.2 step 3 is loaded by the **ct-groups**
+  refresh itself from the `ctradius` extension's `settings` value and stored with the ct-groups snapshot, because
+  ct-groups doesn't know ct-guests' cache. If the extension or its `settings` category doesn't exist, the prefix is
+  empty (no guest rule) and a `warning` is logged; any other error fails the refresh.
 - A login with a guest name in the list → no ChurchTools call. A name not in the list and not marked unknown → reload
   the guest list once, then mark unknown for 15 minutes if still missing. So a freshly printed guest works at once.
 - Same 60-minute staleness rule, including "keep using the old list and log an error" when the refresh fails.
