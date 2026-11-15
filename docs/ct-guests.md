@@ -22,7 +22,20 @@ The `ct-guests` module integrates this guest‑user workflow into ct-radius, ens
 
 *To be added, once the extension is implemented in a first version...*
 
-Note: FreeRADIUS caches a successful answer per username for 15 minutes (see the answer cache in [ct-groups](ct-groups.md)). A guest past their end date can therefore still connect for up to 15 minutes after their last successful login; restart the container to drop all cached answers immediately.
+Note: FreeRADIUS caches a successful answer per username for 15 minutes (see the answer cache in [ct-groups](ct-groups.md)). A guest past their end date can therefore still connect for up to 15 minutes after their last successful login (see [How long changes take](ct-groups.md#how-long-changes-take)); restart the container to drop all cached answers immediately.
+
+## How long changes take
+
+The guest list is reloaded every 15 minutes by the refresh job, and a login with a name that isn't in the list reloads it once. Guest validity (`valid.from`/`valid.to`) is checked at every login. For guests this means:
+
+| Change | Takes effect |
+| --- | --- |
+| New guest | immediately (unknown name triggers a reload) |
+| Password set for the first time | immediately |
+| Password changed, new one used | immediately (FreeRADIUS' retry path) |
+| Old password after a change | up to 15 min, unless the new one is used first |
+
+Guests past their end date can still connect for up to 15 minutes after their last successful login (FreeRADIUS' answer cache). See the [full table](ct-groups.md#how-long-changes-take).
 
 ## Configuration
 
@@ -34,8 +47,9 @@ Below is a complete example configuration for the `ct-guests` module:
   ...
   // ct-guests definition starts here
   "ct-guests": {
-    "cachePath": "/ct-radius/guest-cache.sqlite",
-    "cacheTimeout": 60,
+    "cachePath": "/ct-radius/cache/guest-cache.sqlite",
+    "unknownNameSeconds": 900,
+    "maxSnapshotAgeSeconds": 3600,
     "vlansRequired": false,
     "allowedVlans": [
       30,
@@ -48,9 +62,13 @@ Below is a complete example configuration for the `ct-guests` module:
 
 ### Configuration Reference
 
--  **cachePath**: Path to the SQLite file used for caching guest user data retrieved from the ChurchTools extension. Caching ensures that authentication remains fast and reliable even if the ChurchTools backend is temporarily slow or unavailable. Do not change this variable if you are using the Docker container.
+-  **cachePath**: Path to the SQLite file that holds the snapshot of the guest list retrieved from the ChurchTools extension. The `refresh` job writes it and logins read it, so authentication stays fast and keeps working if ChurchTools is temporarily slow or unavailable. For the Docker container it lives on the shared volume under `/ct-radius/cache/`; do not change it, and make sure an existing config uses this path (see the [upgrade steps](./setup.md#upgrading-from-an-earlier-version)).
 
--  **cacheTimeout**: How long (in seconds) cached guest entries remain valid before ct-guests refreshes them from the ChurchTools extension. A typical value is **60 seconds**, balancing freshness with backend load.
+-  **unknownNameSeconds**: How long a name that is not a guest is remembered as unknown. Optional, default `900` (15 minutes).
+
+-  **maxSnapshotAgeSeconds**: A guest list older than this triggers a reload on the next login; if the reload fails, the old list is kept and an `error` is logged. Optional, default `3600` (60 minutes).
+
+-  **cacheTimeout** (deprecated): No longer used. It is still accepted so that old configs keep loading, but ct-radius logs a warning. Remove it.
 
 -  **vlansRequired**: Determines whether every guest must have a VLAN assigned. If set to `true`: The ChurchTools extension will require you to assign every guest a VLAN ID out of the list of `allowedVlans`. Any guest without an assigned VLAN will **fail authentication**. This is useful in environments where VLAN separation is mandatory for security. If set to `false`: VLAN assignment is optional. Guest users may be assigned to a VLAN from the list of `allowedVlans` or not at all.
 

@@ -22,7 +22,7 @@ ct-radius needs to look up persons and groups in ChurchTools. For this, you must
 
 Create a new ChurchTools user (the name is only for identification and will not be displayed to others). The new user must have the following rights:
 - See all persons and their usernames  
-- See all groups and their members  
+- See all groups and their members (at least the groups configured in `wifiAccessGroups` and `vlanMapping`: ct-radius reads these groups and their members every 15 minutes, and the refresh fails without this right)  
 
 This user needs no rights on the categories of the [ct-pass-store extension](https://github.com/lub90/ct-pass-store) any more (previously it had to be added as a `Read Access User`). ct-radius now gets the encrypted passwords from the ct-pass-store backend as its own registered machine client, see [Create the machine client key](#create-the-machine-client-key-and-register-it-in-ct-pass-store) below.
 
@@ -49,6 +49,19 @@ Two things must be right for the backend to accept ct-radius:
 
 - **`backendUrl`** in ct-radius' `config.json` must be exactly the `backendUrl` set in ct-pass-store's settings (a trailing slash is removed automatically).
 - **Clocks must be in sync** (NTP) on the ct-radius host and the backend host. The backend only accepts tokens whose timestamps are within about 30 seconds of its own clock.
+
+
+
+## Upgrading from an earlier version
+
+Earlier versions loaded group data on demand. Now a second service, `ct-radius-refresh`, loads usernames, group assignments and guests every 15 minutes (see [How long changes take](./ct-groups.md#how-long-changes-take)). To upgrade an existing installation:
+
+1. Pull the new version and rebuild the image (see "Building the docker container").
+2. Add the `ct-radius-refresh` service and the `ct-radius-cache` volume to your existing `docker-compose.yml`, including the `ct-radius-cache:/ct-radius/cache` mount in `ct-radius-server` (or copy the new `docker-compose.yml` from the repository). `generate-necessary-files.sh` never overwrites existing files.
+3. **Move the cache paths in your `config.json` to `/ct-radius/cache/...`** (e.g. `/ct-radius/cache/groups-cache.sqlite` for `pathToCacheFile` and `/ct-radius/cache/guest-cache.sqlite` for `cachePath`) and remove `cacheTimeout` from `ct-groups` and `ct-guests`. **If the paths stay at the old locations, the refresh service writes its lists where FreeRADIUS never reads them, and logins fall back to slow reloads.** Old cache files may be deleted; the first refresh rebuilds everything.
+4. Make sure the ct-radius ChurchTools account can read the configured groups and their members (see "Create API user in ChurchTools").
+5. Start everything: `docker compose up -d`.
+6. Check `docker compose logs ct-radius-refresh`: it should show successful refreshes. The authorize log should no longer show reloads for known users.
 
 
 
