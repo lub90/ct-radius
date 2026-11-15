@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { mkdtempSync, readFileSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 import { runRefresh } from "../src/refresh.js";
 import { CtAuthProvider } from "../src/core/CtAuthProvider.js";
 
@@ -6,12 +9,17 @@ vi.mock("../src/core/CtAuthProvider.js");
 
 describe("runRefresh", () => {
   const refreshAll = vi.fn();
+  const cachePaths = vi.fn();
 
   beforeEach(() => {
     refreshAll.mockReset();
+    cachePaths.mockReset().mockReturnValue([
+      { module: "ct-groups", path: "/ct-radius/cache/ct-groups.sqlite" },
+      { module: "ct-guests", path: "/ct-radius/cache/ct-guests.sqlite" },
+    ]);
     vi.mocked(CtAuthProvider).mockClear();
     vi.mocked(CtAuthProvider).mockImplementation(function () {
-      return { refreshAll } as unknown as CtAuthProvider;
+      return { refreshAll, cachePaths } as unknown as CtAuthProvider;
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(process.stdout, "write").mockImplementation(() => true);
@@ -26,7 +34,7 @@ describe("runRefresh", () => {
       { module: "ct-guests", ok: true },
     ]);
     expect(await runRefresh(["--config", "c.json", "--env", "e.env"])).toBe(0);
-    expect(CtAuthProvider).toHaveBeenCalledWith("c.json", "e.env", expect.any(Object));
+    expect(CtAuthProvider).toHaveBeenCalledWith("c.json", "e.env", expect.any(Object), { requestTimeoutMs: 30000 });
   });
 
   it("returns 1 when a module fails", async () => {
@@ -47,5 +55,38 @@ describe("runRefresh", () => {
   it("returns 1 when --config is missing", async () => {
     expect(await runRefresh([])).toBe(1);
     expect(CtAuthProvider).not.toHaveBeenCalled();
+  });
+
+  let logDir: string;
+  const logFile = () => join(logDir, "refresh.log");
+  const logged = () => readFileSync(logFile(), "utf8");
+  beforeEach(() => {
+    logDir = mkdtempSync(join(tmpdir(), "ct-refresh-log-"));
+  });
+  afterEach(() => {
+    rmSync(logDir, { recursive: true, force: true });
+  });
+
+  it("fails fast when two modules share one cache path (item 10)", async () => {
+    cachePaths.mockReturnValue([
+      { module: "ct-groups", path: "/ct-radius/cache/shared.sqlite" },
+      { module: "ct-guests", path: "/ct-radius/cache/../cache/shared.sqlite" },
+    ]);
+    expect(await runRefresh(["--config", "c.json", "--log", logFile()])).toBe(1);
+    expect(refreshAll).not.toHaveBeenCalled();
+    expect(logged()).toMatch(/ct-groups and ct-guests use the same cache file/);
+  });
+
+  it("warns when a cache path is not under /ct-radius/cache/ (item 10)", async () => {
+    cachePaths.mockReturnValue([{ module: "ct-groups", path: "/ct-radius/ct-groups.sqlite" }]);
+    refreshAll.mockResolvedValue([{ module: "ct-groups", ok: true }]);
+    expect(await runRefresh(["--config", "c.json", "--log", logFile()])).toBe(0);
+    expect(logged()).toMatch(/"level":"WARN".*ct-groups.*\/ct-radius\/cache\//);
+  });
+
+  it("no warning for cache paths under /ct-radius/cache/", async () => {
+    refreshAll.mockResolvedValue([{ module: "ct-groups", ok: true }]);
+    await runRefresh(["--config", "c.json", "--log", logFile()]);
+    expect(logged()).not.toContain('"level":"WARN"');
   });
 });

@@ -675,6 +675,45 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(client.getAllPages.mock.calls.length).toBe(calls);
         });
 
+        it("a change of the configured groups reloads the snapshot at the next login (item 4)", async () => {
+            const client = snapshotClient();
+            const pathToCacheFile = makeTempCachePath();
+            const first = new CtGroupsModule(client, { ...base, pathToCacheFile }, fakeLogger());
+            vi.spyOn(first as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn().mockResolvedValue("pw") } as any);
+            await first.authorize({ username: "anna" } as any);
+            const calls = client.getAllPages.mock.calls.length;
+
+            const same = new CtGroupsModule(client, { ...base, pathToCacheFile }, fakeLogger());
+            vi.spyOn(same as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn().mockResolvedValue("pw") } as any);
+            await same.authorize({ username: "anna" } as any);
+            expect(client.getAllPages.mock.calls.length).toBe(calls); // same config: no reload
+
+            const changed = new CtGroupsModule(client, { ...base, pathToCacheFile, wifiAccessGroups: [...base.wifiAccessGroups, 4242] }, fakeLogger());
+            vi.spyOn(changed as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn().mockResolvedValue("pw") } as any);
+            await changed.authorize({ username: "anna" } as any);
+            expect(client.getAllPages).toHaveBeenCalledWith("/groups/4242/members");
+        });
+
+        it("a change of usernameFieldName reloads the snapshot at the next login (item 4)", async () => {
+            const client = snapshotClient();
+            const pathToCacheFile = makeTempCachePath();
+            const first = new CtGroupsModule(client, { ...base, pathToCacheFile }, fakeLogger());
+            vi.spyOn(first as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn().mockResolvedValue("pw") } as any);
+            await first.authorize({ username: "anna" } as any);
+            const persons = () => client.getAllPages.mock.calls.filter((c: any[]) => c[0] === "/persons").length;
+            expect(persons()).toBe(1);
+
+            const changed = new CtGroupsModule(client, { ...base, pathToCacheFile, credentials: { ...base.credentials, usernameFieldName: "email" } }, fakeLogger());
+            vi.spyOn(changed as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn().mockResolvedValue("pw") } as any);
+            await changed.authorize({ username: "anna" } as any);
+            expect(persons()).toBe(2);
+        });
+
+        it("exposes its cache path (item 10)", () => {
+            const pathToCacheFile = makeTempCachePath();
+            expect(new CtGroupsModule(snapshotClient(), { ...base, pathToCacheFile }, fakeLogger()).cachePath).toBe(pathToCacheFile);
+        });
+
         it("refresh() loads the snapshot", async () => {
             const client = snapshotClient();
             const mod = build(client);

@@ -34,6 +34,10 @@ describe("CtGuestsModule constructor", () => {
     expect(module.name).toBe("ct-guests");
   });
 
+  it("exposes its cache path (item 10)", () => {
+    expect(new CtGuestsModule(mockClient, baseConfig, mockLogger).cachePath).toBe("/tmp/test_cache.sqlite");
+  });
+
   it("throws for invalid ChurchTools client", () => {
     expect(
       () => new CtGuestsModule(null as any, baseConfig, mockLogger),

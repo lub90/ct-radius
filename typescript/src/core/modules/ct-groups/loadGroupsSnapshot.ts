@@ -10,6 +10,9 @@ export interface GroupsEntry {
 }
 
 export const GUEST_PREFIX_META = "guestPrefix";
+/** The config a snapshot was built for; a login with another config reloads it (see `snapshotMatchesConfig`). */
+export const CONFIGURED_GROUPS_META = "configuredGroupIds";
+export const USERNAME_FIELD_META = "usernameFieldName";
 
 /** All groups ct-groups cares about: access groups plus both VLAN assignment lists, without duplicates. */
 export function configuredGroupIds(config: CtGroupsConfig): number[] {
@@ -19,7 +22,50 @@ export function configuredGroupIds(config: CtGroupsConfig): number[] {
   return [...ids];
 }
 
+/** True if the snapshot's meta was built for these (sorted) group IDs and this username field. */
+export function snapshotMatchesConfig(meta: Record<string, unknown>, groupIds: number[], usernameFieldName: string): boolean {
+  const stored = meta[CONFIGURED_GROUPS_META];
+  const wanted = sortedIds(groupIds);
+  return (
+    meta[USERNAME_FIELD_META] === usernameFieldName &&
+    Array.isArray(stored) &&
+    stored.length === wanted.length &&
+    stored.every((id, i) => id === wanted[i])
+  );
+}
+
+const sortedIds = (ids: number[]): number[] => [...ids].sort((a, b) => a - b);
+
 const normalize = (name: string): string => name.trim().toLowerCase();
+
+const httpStatus = (error: any): number | undefined => error?.response?.status ?? error?.status;
+
+/**
+ * One configured group's member list. A deleted group (404) counts as empty, so one stale group ID
+ * in the config doesn't break every refresh; its members lose access and an error names it. Any
+ * other failure (403, an answer that isn't a list) fails the refresh.
+ */
+async function loadMembers(client: ChurchToolsClientType, groupId: number, logger: pino.Logger): Promise<any[]> {
+  let members: unknown;
+  try {
+    members = await client.getAllPages(`/groups/${groupId}/members`);
+  } catch (error) {
+    const status = httpStatus(error);
+    if (status === 404) {
+      logger.error(
+        { groupId },
+        `Configured group ${groupId} was not found in ChurchTools (404); treating it as empty, its members lose access`
+      );
+      return [];
+    }
+    const reason = status !== undefined ? `HTTP ${status}` : error instanceof Error ? error.message : String(error);
+    throw new Error(`Loading the members of group ${groupId} failed: ${reason}`, { cause: error });
+  }
+  if (!Array.isArray(members)) {
+    throw new Error(`Unrecognized members answer for group ${groupId}`);
+  }
+  return members;
+}
 
 function memberPersonId(member: any, groupId: number): number {
   const raw = member?.personId;
@@ -104,8 +150,7 @@ export async function loadGroupsSnapshot(
   }
 
   for (const groupId of groupIds) {
-    const members: any[] = await client.getAllPages(`/groups/${groupId}/members`);
-    for (const member of members ?? []) {
+    for (const member of await loadMembers(client, groupId, logger)) {
       const personId = memberPersonId(member, groupId);
       if (member.groupMemberStatus !== "active") continue;
       const name = idToName.get(personId);
@@ -117,5 +162,12 @@ export async function loadGroupsSnapshot(
   for (const entry of Object.values(entries)) entry.groups.sort((a, b) => a - b);
 
   const guestPrefix = await loadGuestPrefix(client, logger);
-  return { entries, meta: { [GUEST_PREFIX_META]: guestPrefix } };
+  return {
+    entries,
+    meta: {
+      [GUEST_PREFIX_META]: guestPrefix,
+      [CONFIGURED_GROUPS_META]: sortedIds(groupIds),
+      [USERNAME_FIELD_META]: usernameFieldName
+    }
+  };
 }
