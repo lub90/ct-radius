@@ -17,15 +17,12 @@ vi.mock("../../../src/core/ModuleRegistry.js", () => ({
 vi.mock("../../../src/core/churchtoolsSetup.js", () => {
   const mockChurchtoolsClientInstance = {
     __isMockChurchToolsClient: true,
-    setCookieJar: vi.fn(),
   };
 
   return {
-    ChurchToolsClient: vi.fn().mockImplementation(function () {
+    createChurchToolsClient: vi.fn().mockImplementation(function () {
       return mockChurchtoolsClientInstance;
     }),
-    axiosCookieJarSupport: { wrapper: vi.fn() },
-    tough: { CookieJar: vi.fn() }
   };
 });
 
@@ -33,7 +30,7 @@ vi.mock("../../../src/core/churchtoolsSetup.js", () => {
 
 
 // Import after mocks!
-import { ChurchToolsClient } from "../../../src/core/churchtoolsSetup.js";
+import { createChurchToolsClient } from "../../../src/core/churchtoolsSetup.js";
 import { CtAuthProvider } from "../../../src/core/CtAuthProvider.js";
 import { moduleRegistry } from "../../../src/core/ModuleRegistry.js";
 import { Config } from "../../../src/core/Config.js";
@@ -318,7 +315,8 @@ describe("CtAuthProvider constructor", () => {
         expect(callArgsB[1]).toEqual({ b: 2 });
         expect(callArgsB[2]).toBe(fakeLogger);
 
-        expect(ChurchToolsClient).toHaveBeenCalledTimes(2);
+        expect(createChurchToolsClient).toHaveBeenCalledTimes(1);
+        expect(callArgsA[0]).toBe(callArgsB[0]);
     });
 
 
@@ -336,7 +334,7 @@ describe("CtAuthProvider constructor", () => {
 
         // Factory is called with (churchtoolsClient, moduleConfig, logger)
         const callArgs = (moduleRegistry["A"] as any).mock.calls[0];
-        expect(ChurchToolsClient).toHaveBeenCalledTimes(1);
+        expect(createChurchToolsClient).toHaveBeenCalledTimes(1);
         expect(callArgs[0].__isMockChurchToolsClient).toBe(true);
         expect(callArgs[1]).toEqual({});
         expect(callArgs[2]).toBe(fakeLogger);
@@ -370,7 +368,8 @@ describe("CtAuthProvider constructor", () => {
         const churchtoolsClientB = callArgsB[0];
         expect(churchtoolsClientB).toBeDefined();
 
-        expect(ChurchToolsClient).toHaveBeenCalledTimes(2);
+        expect(createChurchToolsClient).toHaveBeenCalledTimes(1);
+        expect(callArgsA[0]).toBe(callArgsB[0]);
     });
 
 });
