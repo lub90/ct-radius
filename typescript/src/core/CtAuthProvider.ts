@@ -7,9 +7,23 @@ import type { UserRequest } from "../types/UserRequest.js";
 import { moduleRegistry } from "./ModuleRegistry.js";
 import pino from "pino";
 import { createChurchToolsClient } from "./churchtoolsSetup.js";
+import { startLoginBudget } from "./cache/LoginRefreshLimits.js";
 
 
 
+
+/**
+ * ChurchTools request timeout of a login process. FreeRADIUS kills a login after 10 s, and a
+ * login's refresh has a 6 s deadline (SnapshotCache), so one hanging request must give up first.
+ */
+export const LOGIN_REQUEST_TIMEOUT_MS = 5000;
+/** All snapshot refreshes of one login together (ct-groups and ct-guests) must end within this. */
+export const LOGIN_REFRESH_BUDGET_MS = 6000;
+
+export interface CtAuthProviderOptions {
+    /** ChurchTools request timeout; default LOGIN_REQUEST_TIMEOUT_MS (the refresh job passes a longer one). */
+    requestTimeoutMs?: number;
+}
 
 export class CtAuthProvider {
 
@@ -17,18 +31,19 @@ export class CtAuthProvider {
     private readonly config: AppConfig;
     private readonly logger: pino.Logger;
 
-    constructor(configPath: string, envPath: string | undefined, logger: pino.Logger) {
+    constructor(configPath: string, envPath: string | undefined, logger: pino.Logger, options: CtAuthProviderOptions = {}) {
         this.logger = logger;
         this.config = new Config(configPath, envPath).get();
-        this.modules = this.loadModules(this.config);
+        this.modules = this.loadModules(this.config, options.requestTimeoutMs ?? LOGIN_REQUEST_TIMEOUT_MS);
     }
 
-    private loadModules(config: AppConfig): AuthModule[] {
+    private loadModules(config: AppConfig, requestTimeoutMs: number): AuthModule[] {
 
         // One ChurchTools client shared by all modules
         const churchtoolsClient = createChurchToolsClient(
             config.backendConfig.serverUrl,
-            config.backendConfig.apiToken
+            config.backendConfig.apiToken,
+            requestTimeoutMs
         );
 
         return config.modules.map((name) => {
@@ -50,6 +65,7 @@ export class CtAuthProvider {
     async authorize(username: string): Promise<RadiusResponse> {
         // Get the cleaned up username, if an error occurs it will be caught in the index.ts
         const cleaned: UserRequest = this.cleanUsername(username, this.config);
+        startLoginBudget(LOGIN_REFRESH_BUDGET_MS);
 
         for (const module of this.modules) {
             const result = await module.authorize(cleaned);
@@ -65,6 +81,11 @@ export class CtAuthProvider {
 
         this.logger.info(`User ${username} not known by any module - reject request.`);
         return new RejectResponse();
+    }
+
+    /** The cache file of every module that has one. */
+    cachePaths(): { module: string; path: string }[] {
+        return this.modules.flatMap((m) => (m.cachePath === undefined ? [] : [{ module: m.name, path: m.cachePath }]));
     }
 
     /** Runs refresh() of every module that has one, one after another; a failing module does not stop the others. */

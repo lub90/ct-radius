@@ -2,6 +2,7 @@ import Keyv from "keyv";
 import KeyvSqlite from "@keyv/sqlite";
 import type pino from "pino";
 import { withRefreshLock } from "./RefreshLock.js";
+import { RefreshFailureRecord, loginBudgetRemainingMs, withDeadline } from "./LoginRefreshLimits.js";
 
 export interface Snapshot<T> {
   createdAt: number;
@@ -20,7 +21,12 @@ export interface SnapshotCacheOptions<T> {
   unknownTtlMs: number;
   maxAgeMs: number;
   logger: pino.Logger;
-  lockWaitMs?: number; // default 5000
+  lockWaitMs?: number; // a login's wait for another refresh, default 5000
+  jobLockWaitMs?: number; // the refresh job's wait for another refresh, default 120000
+  loginDeadlineMs?: number; // a login's refresh must finish within this, default 6000
+  failureBackoffMs?: number; // no login refresh for this long after a failed one, default 300000
+  /** False: the snapshot was built for another config and counts as stale. */
+  isCurrent?: (snapshot: Snapshot<T>) => boolean;
   skipRefreshOnMiss?: (name: string, snapshot: Snapshot<T> | undefined) => boolean;
   now?: () => number; // default Date.now
 }
@@ -29,18 +35,27 @@ const SNAPSHOT_KEY = "snapshot";
 const UNKNOWN_PREFIX = "unknown:";
 const BUSY_TIMEOUT_MS = 5000;
 
-/** How a locked refresh ended: this process loaded, another one did, or the wait for it ran out. */
+/** How a locked refresh ended: this process loaded, another one held the lock, or the wait ran out. */
 type RefreshOutcome = "loaded" | "other" | "timedOut";
 
+/** A login's refresh attempt: a current snapshot, or why there is none ("busy": another one still runs). */
+type LoginRefresh<T> =
+  | { ok: true; snapshot: Snapshot<T> }
+  | { ok: false; reason: "failed" | "backoff" | "busy"; error: Error };
+
 const normalize = (name: string): string => name.trim().toLowerCase();
+const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)));
 
 /**
  * A whole-list cache in one SQLite file, shared by the login processes and the refresh job
  * (design 5.2-5.3). The snapshot is one key, so a refresh replaces it in a single write and only
  * after `load` succeeded. Names that aren't in it are marked unknown for `unknownTtlMs`.
+ * Logins bound their refresh (deadline, backoff after a failure); the job waits longer and must
+ * end with a newer snapshot or reject.
  */
 export class SnapshotCache<T> {
   private readonly store: Keyv;
+  private readonly failures: RefreshFailureRecord;
   private readonly cachePath: string;
   private readonly lockPath: string;
   private readonly load: () => Promise<SnapshotLoad<T>>;
@@ -48,6 +63,10 @@ export class SnapshotCache<T> {
   private readonly maxAgeMs: number;
   private readonly logger: pino.Logger;
   private readonly lockWaitMs: number;
+  private readonly jobLockWaitMs: number;
+  private readonly loginDeadlineMs: number;
+  private readonly failureBackoffMs: number;
+  private readonly isCurrent: ((snapshot: Snapshot<T>) => boolean) | undefined;
   private readonly skipRefreshOnMiss: ((name: string, snapshot: Snapshot<T> | undefined) => boolean) | undefined;
   private readonly now: () => number;
 
@@ -56,6 +75,7 @@ export class SnapshotCache<T> {
       store: new KeyvSqlite({ uri: "sqlite://" + opts.cachePath, busyTimeout: BUSY_TIMEOUT_MS }),
       throwOnErrors: true // errors reject the call instead of going to an "error" event
     });
+    this.failures = new RefreshFailureRecord(this.store, opts.logger);
     this.cachePath = opts.cachePath;
     this.lockPath = `${opts.cachePath}.lock`;
     this.load = opts.load;
@@ -63,6 +83,10 @@ export class SnapshotCache<T> {
     this.maxAgeMs = opts.maxAgeMs;
     this.logger = opts.logger;
     this.lockWaitMs = opts.lockWaitMs ?? 5000;
+    this.jobLockWaitMs = opts.jobLockWaitMs ?? 120_000;
+    this.loginDeadlineMs = opts.loginDeadlineMs ?? 6000;
+    this.failureBackoffMs = opts.failureBackoffMs ?? 300_000;
+    this.isCurrent = opts.isCurrent;
     this.skipRefreshOnMiss = opts.skipRefreshOnMiss;
     this.now = opts.now ?? Date.now;
   }
@@ -75,17 +99,19 @@ export class SnapshotCache<T> {
     let refreshTried = false;
     let current = false;
 
-    if (!snapshot || this.now() - snapshot.createdAt > this.maxAgeMs) {
+    if (!snapshot || this.isStale(snapshot)) {
       refreshTried = true;
-      try {
-        current = (await this.refreshUnderLock()) !== "timedOut";
-        snapshot = (await this.readSnapshot()) ?? snapshot;
-      } catch (error) {
-        if (!snapshot) throw error;
-        this.logStaleUse(snapshot, error);
+      const result = await this.loginRefresh(snapshot);
+      if (result.ok) {
+        snapshot = result.snapshot;
+        current = true;
+      } else if (!snapshot) {
+        throw result.error;
+      } else if (result.reason === "busy") {
+        this.logger.warn(`${result.error.message}; using the existing snapshot`);
+      } else {
+        this.logStaleUse(snapshot, result.error);
       }
-      if (!snapshot) throw new Error(`No snapshot in ${this.cachePath} after waiting for another process's refresh`);
-      if (!current) this.logger.warn(`Another refresh of ${this.cachePath} is still running; using the existing snapshot`);
     }
 
     if (Object.hasOwn(snapshot.entries, name)) return snapshot.entries[name];
@@ -93,14 +119,18 @@ export class SnapshotCache<T> {
     if (this.skipRefreshOnMiss?.(name, snapshot)) return undefined;
 
     if (!refreshTried) {
-      try {
-        current = (await this.refreshUnderLock()) !== "timedOut";
-      } catch (error) {
-        this.logger.error({ err: error }, `Refresh for unknown name "${name}" failed`);
+      const result = await this.loginRefresh(snapshot);
+      if (!result.ok) {
+        // No current list, so don't mark the name.
+        if (result.reason === "failed") {
+          this.logger.error({ err: result.error }, `Refresh for unknown name "${name}" failed`);
+        } else {
+          this.logger.info(`No refresh for unknown name "${name}": ${result.error.message}`);
+        }
         return undefined;
       }
-      if (!current) return undefined; // the wait for another refresh ran out: don't mark
-      snapshot = (await this.readSnapshot()) ?? snapshot;
+      snapshot = result.snapshot;
+      current = true;
       if (Object.hasOwn(snapshot.entries, name)) return snapshot.entries[name];
     }
 
@@ -111,11 +141,27 @@ export class SnapshotCache<T> {
     return undefined;
   }
 
-  /** Loads and replaces the snapshot. Throws if `load` fails (the old snapshot stays). */
+  /**
+   * The refresh job: loads and replaces the snapshot, ignoring the login backoff. If another
+   * process held the lock, its newer snapshot counts; if it ended without one, this one loads.
+   * Rejects when it neither wrote nor saw a newer snapshot (the old one stays).
+   */
   async refresh(): Promise<void> {
-    if ((await this.refreshUnderLock()) === "timedOut") {
-      this.logger.warn(`Another refresh of ${this.cachePath} is still running; skipped this one`);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const before = await this.readSnapshot();
+      const outcome = await this.refreshUnderLock(this.jobLockWaitMs);
+      if (outcome === "loaded") return;
+      if (outcome === "timedOut") {
+        throw new Error(
+          `Another refresh of ${this.cachePath} is still running after ${this.jobLockWaitMs / 1000} s; no newer snapshot`
+        );
+      }
+      if (this.isNewer(await this.readSnapshot(), before)) {
+        this.logger.info(`Another process refreshed ${this.cachePath} meanwhile`);
+        return;
+      }
     }
+    throw new Error(`Refreshes of ${this.cachePath} by other processes kept ending without a newer snapshot`);
   }
 
   async readSnapshot(): Promise<Snapshot<T> | undefined> {
@@ -127,16 +173,67 @@ export class SnapshotCache<T> {
     await this.store.disconnect();
   }
 
-  private async refreshUnderLock(): Promise<RefreshOutcome> {
-    const outcome = await withRefreshLock(this.lockPath, this.lockWaitMs, async () => {
-      const loaded = await this.load();
-      const entries: Record<string, T> = {};
-      for (const [key, value] of Object.entries(loaded.entries)) {
-        entries[normalize(key)] = value;
+  private isStale(snapshot: Snapshot<T>): boolean {
+    return this.now() - snapshot.createdAt > this.maxAgeMs || (this.isCurrent !== undefined && !this.isCurrent(snapshot));
+  }
+
+  private isNewer(after: Snapshot<T> | undefined, before: Snapshot<T> | undefined): after is Snapshot<T> {
+    return after !== undefined && after.createdAt !== before?.createdAt;
+  }
+
+  /** A login's bounded refresh: skipped during the backoff, limited by the deadline and the lock wait. */
+  private async loginRefresh(before: Snapshot<T> | undefined): Promise<LoginRefresh<T>> {
+    const sinceFailure = await this.failures.ageMs(this.now());
+    if (sinceFailure !== undefined && sinceFailure >= 0 && sinceFailure < this.failureBackoffMs) {
+      const seconds = Math.floor(sinceFailure / 1000);
+      const error = new Error(
+        `The last refresh of ${this.cachePath} failed ${seconds} s ago; logins retry after ${this.failureBackoffMs / 1000} s`
+      );
+      return { ok: false, reason: "backoff", error };
+    }
+    const budget = loginBudgetRemainingMs();
+    if (budget !== undefined && budget <= 0) {
+      const error = new Error(`No time left in this login for a refresh of ${this.cachePath}`);
+      return { ok: false, reason: "busy", error };
+    }
+    const limit = (ms: number) => (budget === undefined ? ms : Math.min(ms, budget));
+    try {
+      const outcome = await this.refreshUnderLock(limit(this.lockWaitMs), limit(this.loginDeadlineMs));
+      if (outcome === "timedOut") {
+        const error = new Error(`Another refresh of ${this.cachePath} is still running after ${limit(this.lockWaitMs)} ms`);
+        return { ok: false, reason: "busy", error };
       }
-      const snapshot: Snapshot<T> = { createdAt: this.now(), entries, meta: loaded.meta ?? {} };
-      await this.store.set(SNAPSHOT_KEY, snapshot);
-      const names = Object.keys(entries);
+      const after = await this.readSnapshot();
+      if (outcome === "loaded" ? after !== undefined : this.isNewer(after, before)) {
+        return { ok: true, snapshot: after! };
+      }
+      const error = new Error(`Another process's refresh of ${this.cachePath} ended without a newer snapshot`);
+      return { ok: false, reason: "failed", error };
+    } catch (error) {
+      return { ok: false, reason: "failed", error: asError(error) };
+    }
+  }
+
+  private async refreshUnderLock(waitMs: number, deadlineMs?: number): Promise<RefreshOutcome> {
+    const outcome = await withRefreshLock(this.lockPath, waitMs, async () => {
+      let names: string[];
+      try {
+        const loaded =
+          deadlineMs === undefined
+            ? await this.load()
+            : await withDeadline(this.load(), deadlineMs, `Refresh of ${this.cachePath} took longer than ${deadlineMs} ms`);
+        const entries: Record<string, T> = {};
+        for (const [key, value] of Object.entries(loaded.entries)) {
+          entries[normalize(key)] = value;
+        }
+        const snapshot: Snapshot<T> = { createdAt: this.now(), entries, meta: loaded.meta ?? {} };
+        await this.store.set(SNAPSHOT_KEY, snapshot);
+        names = Object.keys(entries);
+      } catch (error) {
+        await this.failures.record(this.now());
+        throw error;
+      }
+      await this.failures.clear();
       if (names.length > 0) {
         await this.store.delete(names.map(n => UNKNOWN_PREFIX + n));
       }

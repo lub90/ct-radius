@@ -320,6 +320,18 @@ describe("CtAuthProvider constructor", () => {
     });
 
 
+    it("login processes get a 5 s ChurchTools request timeout, others what they ask for (item 1b)", () => {
+        mockConfigInstance.get.mockReturnValue({
+            modules: [],
+            backendConfig: { serverUrl: "https://example.com", apiToken: "test-token" }
+        });
+        vi.mocked(createChurchToolsClient).mockClear();
+        new CtAuthProvider("config.json", undefined, fakeLogger);
+        expect(createChurchToolsClient).toHaveBeenLastCalledWith("https://example.com", "test-token", 5000);
+        new CtAuthProvider("config.json", undefined, fakeLogger, { requestTimeoutMs: 30000 });
+        expect(createChurchToolsClient).toHaveBeenLastCalledWith("https://example.com", "test-token", 30000);
+    });
+
     it("passes an empty object when module config is missing", () => {
         mockConfigInstance.get.mockReturnValue({
             modules: ["A"],

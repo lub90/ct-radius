@@ -30,6 +30,9 @@ vi.mock("../../../src/core/churchtoolsSetup.js", () => {
 
 import { createChurchToolsClient } from "../../../src/core/churchtoolsSetup.js";
 
+vi.mock("../../../src/core/cache/LoginRefreshLimits.js", () => ({ startLoginBudget: vi.fn() }));
+import { startLoginBudget } from "../../../src/core/cache/LoginRefreshLimits.js";
+
 
 const fakeLogger = pino({ level: "silent" });
 
@@ -65,6 +68,16 @@ describe("CtAuthProvider.authorize", () => {
     // ------------------------------------------------------------
     // 1. One module → must be called
     // ------------------------------------------------------------
+    it("starts the login's 6 s refresh budget before asking the modules (item 1b)", async () => {
+        const mod = { authorize: vi.fn(async () => {
+            expect(startLoginBudget).toHaveBeenCalledWith(6000);
+            return null;
+        }) };
+        const provider = createProviderWithModules({ A: () => mod });
+        await provider.authorize("alice");
+        expect(mod.authorize).toHaveBeenCalledTimes(1);
+    });
+
     it("calls the only module once", async () => {
         const mod = { authorize: vi.fn().mockResolvedValue(null) };
 
