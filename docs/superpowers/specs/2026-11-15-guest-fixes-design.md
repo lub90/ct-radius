@@ -25,10 +25,15 @@ create guests at all.
 
 1. **Startup error** when ct-guests has `vlansRequired: true` and an empty `allowedVlans`; the message names both
    settings.
-2. **`assignedVlan: null` means "no VLAN"** (the extension has saved guests that way). A guest record that is still
-   invalid is **skipped with an `error` log** naming the username (or the value ID if there is none) instead of failing
-   the whole guest refresh. *(Changes part two's "invalid entry fails the refresh" for guests only; ct-groups' rules
-   stay.)*
+2. **`assignedVlan: null` means "no VLAN"** (the extension has saved guests that way).
+2a. **Faulty single entries are skipped and logged, in both modules (owner's decision).** A guest record that is
+   still invalid, and in ct-groups a group-member entry without a usable `personId`/`groupMemberStatus`, is **skipped
+   with an `error` log** (guest: the username, or the value ID if there is none; member: the group ID and the entry's
+   position) instead of failing the whole refresh. Persons without username or valid ID are already skipped with a
+   warning (unchanged). *(Changes part two's "an invalid entry fails the refresh".)*
+   *Designer's call, so a changed ChurchTools format can't silently reject everyone:* the refresh still **fails**
+   (old snapshot kept, error logged) when an answer isn't a list at all, or when a non-empty list has **no** usable
+   entry (every guest record invalid; every member entry of a group invalid; zero persons, as today).
 3. **A VLAN rule violation is a normal reject** (`RejectResponse` plus an `info` log naming the guest and the rule),
    like an expired guest — not an exception logged as an internal error.
 4. **Consistency warning:** when the guest refresh loads the list, it logs a `warning` for each guest whose VLAN
@@ -67,6 +72,7 @@ one place for the VLAN settings (owner wants both).
 Local only.
 
 - ct-radius unit tests: startup error; `null` VLAN accepted as none; invalid guest skipped while the others load;
+  invalid member entry skipped while the group's other members load; all entries invalid → refresh fails;
   each VLAN rule gives a `RejectResponse` with an `info` log; consistency warning; VLAN 0 for a guest, for
   `defaultVlan`, for an assignment and for a requested VLAN, and in `formatVlan` output.
 - FreeRADIUS script (`freeradius-configs/tests/run-eap-tests.sh`): a scenario with VLAN 0 that expects
