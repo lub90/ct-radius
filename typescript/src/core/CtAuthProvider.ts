@@ -67,6 +67,24 @@ export class CtAuthProvider {
         return new RejectResponse();
     }
 
+    /** Runs refresh() of every module that has one, one after another; a failing module does not stop the others. */
+    async refreshAll(): Promise<{ module: string; ok: boolean; error?: string }[]> {
+        const results: { module: string; ok: boolean; error?: string }[] = [];
+        for (const module of this.modules) {
+            if (!module.refresh) continue;
+            try {
+                await module.refresh();
+                this.logger.info(`Refresh of module ${module.name} succeeded.`);
+                results.push({ module: module.name, ok: true });
+            } catch (e) {
+                const error = e instanceof Error ? e.message : String(e);
+                this.logger.error(`Refresh of module ${module.name} failed: ${error}`);
+                results.push({ module: module.name, ok: false, error });
+            }
+        }
+        return results;
+    }
+
     private cleanUsername(raw: string, config: AppConfig): UserRequest {
         const trimmed = (raw ?? "").trim();
 

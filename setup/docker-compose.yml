@@ -20,5 +20,25 @@ services:
       - './decryption.pem:/ct-radius/decryption.pem'
       - './machine-client.pem:/ct-radius/machine-client.pem'
       - './var.env:/ct-radius/var.env'
-      
+      # Shared cache (snapshots written by ct-radius-refresh)
+      - 'ct-radius-cache:/ct-radius/cache'
+
     restart: unless-stopped
+
+  # Loads the ChurchTools snapshots every 15 minutes so that logins find a fresh list
+  ct-radius-refresh:
+    container_name: ct-radius-refresh
+    image: ct-radius-server:latest
+    user: "998:998"
+    env_file:
+      - './var.env'
+    volumes:
+      - './config.json:/ct-radius/config.json'
+      - './machine-client.pem:/ct-radius/machine-client.pem'
+      - './var.env:/ct-radius/var.env'
+      - 'ct-radius-cache:/ct-radius/cache'
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c", "while true; do node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/var.env; sleep 900; done"]
+
+volumes:
+  ct-radius-cache: {}

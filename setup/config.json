@@ -10,8 +10,7 @@
       194
     ],
     "includeAssignmentGroupsInAccessGroups": true,
-    "pathToCacheFile": "/ct-radius/groups-cache.sqlite",
-    "cacheTimeout": 60,
+    "pathToCacheFile": "/ct-radius/cache/groups-cache.sqlite",
     "credentials": {
       "usernameFieldName": "cmsUserId",
       "pathToPrivateDecryptionKey": "/ct-radius/decryption.pem",
@@ -44,8 +43,7 @@
     }
   },
   "ct-guests": {
-    "cachePath": "/ct-radius/guest-cache.sqlite",
-    "cacheTimeout": 60,
+    "cachePath": "/ct-radius/cache/guest-cache.sqlite",
     "vlansRequired": false,
     "allowedVlans": [
       30,
