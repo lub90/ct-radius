@@ -166,6 +166,24 @@ describe("CtGuestsModule constructor", () => {
     expect(module).toBeInstanceOf(CtGuestsModule);
   });
 
+  it("works without cacheTimeout and warns when it is present", () => {
+    const { cacheTimeout, ...without } = baseConfig;
+    const quiet = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as any;
+    new CtGuestsModule(mockClient, without, quiet);
+    expect(quiet.warn).not.toHaveBeenCalled();
+
+    const noisy = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as any;
+    new CtGuestsModule(mockClient, baseConfig, noisy);
+    expect(noisy.warn).toHaveBeenCalledTimes(1);
+    expect(noisy.warn.mock.calls[0][0]).toContain("cacheTimeout");
+  });
+
+  it("defaults unknownNameSeconds to 900 and maxSnapshotAgeSeconds to 3600", () => {
+    const internal = new CtGuestsModule(mockClient, baseConfig, mockLogger) as any;
+    expect(internal.config.unknownNameSeconds).toBe(900);
+    expect(internal.config.maxSnapshotAgeSeconds).toBe(3600);
+  });
+
   it("accepts cacheTimeout=0", () => {
     const configWithZeroTimeout = {
       ...baseConfig,
@@ -283,8 +301,8 @@ describe("CtGuestsModule constructor", () => {
     expect(internal.config.vlansRequired).toBe(true);
     expect(internal.config.allowedVlans).toEqual([10, 20]);
 
-    // GuestDataService must not be created yet
-    expect(internal.guestDataService).toBeNull();
+    // the cache must not be created yet
+    expect(internal.directory).toBeNull();
   });
 
 

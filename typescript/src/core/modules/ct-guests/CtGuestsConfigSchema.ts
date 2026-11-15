@@ -13,8 +13,14 @@ export const CtGuestsConfigSchema = z.object({
       "cachePath must end with .sqlite"
     ),
 
-  // Cache timeout in seconds
-  cacheTimeout: z.number().int().nonnegative(), // default 1 minute
+  // no longer used; accepted so old configs keep loading (the module logs a warning)
+  cacheTimeout: z.number().int().nonnegative().optional(),
+
+  // how long a name that is not a guest is remembered as unknown
+  unknownNameSeconds: z.number().int().nonnegative().default(900),
+
+  // a snapshot older than this triggers a refresh on the next login
+  maxSnapshotAgeSeconds: z.number().int().nonnegative().default(3600),
 
   // Whether VLAN assignment is manadatory - must be explicitly boolean
   vlansRequired: z.boolean(),
