@@ -5,4 +5,7 @@ export interface AuthModule {
   name: string;
 
   authorize(username: UserRequest): Promise<RadiusResponse | null>;
+
+  /** Reloads the module's cached data from ChurchTools (called by the refresh job). */
+  refresh?(): Promise<void>;
 }
