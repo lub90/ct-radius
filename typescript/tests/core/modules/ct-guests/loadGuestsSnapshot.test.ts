@@ -122,3 +122,43 @@ describe("loadGuestsSnapshot VLAN rule warnings", () => {
     expect(msgs.some((m: string) => m.includes("secret-pw"))).toBe(false);
   });
 });
+
+describe("loadGuestsSnapshot refresh warnings, extra cases", () => {
+  const rec = (id: number, username: string, extra: object = {}) => ({
+    id,
+    value: JSON.stringify({ username, password: "secret-pw", valid: { from: "2025-01-01T00:00:00Z", to: "2099-12-31T00:00:00Z" }, ...extra })
+  });
+
+  it("no VLAN warning for an already expired guest", async () => {
+    const logger = makeLogger();
+    const values = [
+      rec(1, "old", { assignedVlan: 99, valid: { from: "2020-01-01T00:00:00Z", to: "2020-02-01T00:00:00Z" } }),
+      rec(2, "current", { assignedVlan: 98 })
+    ];
+    await loadGuestsSnapshot(makeClient({ values }), logger, { allowedVlans: [10], vlansRequired: true });
+    const msgs = logger.warn.mock.calls.map((c: any[]) => c.join(" "));
+    expect(msgs.some((m: string) => m.includes("old"))).toBe(false);
+    expect(msgs.some((m: string) => m.includes("current"))).toBe(true);
+  });
+
+  it("an invalid record with the same username still drops the valid one", async () => {
+    const logger = makeLogger();
+    const bad = { id: 5, value: JSON.stringify({ username: "Twin", password: "secret-pw" }) };
+    const snap = await loadGuestsSnapshot(makeClient({ values: [rec(1, "twin"), bad, rec(2, "ok")] }), logger, noRules);
+    expect(Object.keys(snap.entries)).toEqual(["ok"]);
+    expect(logger.warn).toHaveBeenCalledWith({ username: "twin" }, expect.stringContaining("ignored"));
+  });
+
+  it("warns about a password with characters ct-radius refuses, without logging it", async () => {
+    const logger = makeLogger();
+    const values = [
+      { id: 1, value: JSON.stringify({ username: "umlaut", password: "pässword-1", valid: { from: "2025-01-01T00:00:00Z", to: "2099-12-31T00:00:00Z" } }) },
+      rec(2, "fine")
+    ];
+    await loadGuestsSnapshot(makeClient({ values }), logger, noRules);
+    const msgs = logger.warn.mock.calls.map((c: any[]) => JSON.stringify(c));
+    expect(msgs.filter((m: string) => m.includes("umlaut"))).toHaveLength(1);
+    expect(msgs.some((m: string) => m.includes("fine"))).toBe(false);
+    expect(msgs.some((m: string) => m.includes("pässword"))).toBe(false);
+  });
+});

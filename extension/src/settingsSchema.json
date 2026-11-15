@@ -40,6 +40,10 @@
 
     "guestSSID": {
       "type": "string"
+    },
+
+    "specialChars": {
+      "type": "string"
     }
   },
 

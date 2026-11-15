@@ -33,6 +33,7 @@ import {
   generatePassword,
   generateUsername,
   toSavedGuest,
+  initialVlan,
   vlanField,
   type GuestFormValue
 } from "@/guests/guestRules";
@@ -73,7 +74,7 @@ const {
     settings.value.passwordLength,
     allowedSpecialChars(settings.value)
   );
-  form.value.assignedVlan = settings.value.defaultVlan ?? null;
+  form.value.assignedVlan = initialVlan(settings.value);
 });
 
 // Update handler from GuestForm

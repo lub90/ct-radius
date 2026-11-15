@@ -4,6 +4,7 @@ import type { SnapshotLoad } from "../../cache/SnapshotCache.js";
 import { ExtensionData } from "../../../ct-utils/lib/ExtensionData.js";
 import type { GuestUser } from "./GuestUser.js";
 import { GuestUserSchema } from "./GuestUser.js";
+import { isAllowedString } from "../../../types/isAllowedString.js";
 import { CT_GUESTS } from "./constants.js";
 
 export interface VlanRules {
@@ -14,14 +15,19 @@ export interface VlanRules {
 const normalize = (name: string): string => name.trim().toLowerCase();
 
 /** The username if the record's JSON is readable, else the KV value id. Never the value text (it holds the password). */
-function describeEntry(entry: any): string {
+function readableUsername(entry: any): string | undefined {
   try {
     const username = JSON.parse(entry?.value)?.username;
-    if (typeof username === "string") return `username '${username}'`;
+    if (typeof username === "string") return username;
   } catch {
-    // falls through to the id
+    // not readable
   }
-  return `id ${entry?.id}`;
+  return undefined;
+}
+
+function describeEntry(entry: any): string {
+  const username = readableUsername(entry);
+  return username !== undefined ? `username '${username}'` : `id ${entry?.id}`;
 }
 
 function parseEntry(entry: any): GuestUser {
@@ -47,6 +53,8 @@ function parseEntry(entry: any): GuestUser {
 
 /** Warns when the VLAN rules would make authorize reject this guest (never logs the password). */
 function warnAboutVlanRules(guest: GuestUser, rules: VlanRules, logger: pino.Logger): void {
+  // an expired guest is rejected anyway, a VLAN warning would only be noise
+  if (guest.valid.to.getTime() < Date.now()) return;
   if (guest.assignedVlan === undefined) {
     if (rules.vlansRequired) {
       logger.warn(`Guest '${guest.username}' has no VLAN, but vlansRequired is true: this guest will be denied`);
@@ -55,6 +63,13 @@ function warnAboutVlanRules(guest: GuestUser, rules: VlanRules, logger: pino.Log
     logger.warn(
       `Guest '${guest.username}' has VLAN ${guest.assignedVlan}, which is not in allowedVlans: this guest will be denied`
     );
+  }
+}
+
+/** Warns when ct-radius' password charset refuses the password (login would fail). Never logs the password. */
+function warnAboutPasswordChars(guest: GuestUser, logger: pino.Logger): void {
+  if (!isAllowedString(guest.password)) {
+    logger.warn(`Guest '${guest.username}' has a password with characters ct-radius does not accept: this guest cannot log in`);
   }
 }
 
@@ -80,6 +95,7 @@ export async function loadGuestsSnapshot(
   }
 
   const byName = new Map<string, GuestUser[]>();
+  const skippedNames = new Set<string>();
   let valid = 0;
   for (const raw of rawData) {
     let guest: GuestUser;
@@ -89,6 +105,8 @@ export async function loadGuestsSnapshot(
       logger.error(
         `Guest record ${describeEntry(raw)} is invalid and skipped: ${error instanceof Error ? error.message : String(error)}`
       );
+      const skippedName = readableUsername(raw);
+      if (skippedName !== undefined) skippedNames.add(normalize(skippedName));
       continue;
     }
     valid++;
@@ -105,13 +123,14 @@ export async function loadGuestsSnapshot(
 
   const entries: Record<string, GuestUser> = {};
   for (const [name, guests] of byName) {
-    if (guests.length > 1) {
+    if (guests.length > 1 || skippedNames.has(name)) {
       logger.warn({ username: name }, "Guest username is used by several guests and is ignored");
       continue;
     }
     const guest = guests[0]!;
     entries[name] = guest;
     warnAboutVlanRules(guest, rules, logger);
+    warnAboutPasswordChars(guest, logger);
   }
   return { entries };
 }

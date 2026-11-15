@@ -78,10 +78,10 @@ Below is a complete example configuration for the `ct-guests` module:
 
 ## VLAN rules and checks
 
-- **Startup check:** if `vlansRequired` is `true` and `allowedVlans` is empty, ct-radius refuses the configuration with the message "vlansRequired is true but allowedVlans is empty: no guest could ever log in. Add VLANs to allowedVlans or set vlansRequired to false." (no guest could ever log in).
+- **Startup check:** if `vlansRequired` is `true` and `allowedVlans` is empty, ct-radius refuses the configuration with the message "vlansRequired is true but allowedVlans is empty: no guest could ever log in. Add VLANs to allowedVlans or set vlansRequired to false." The error stops all of ct-radius, not only the guest module, so member logins fail too until it is fixed.
 - **Rejects:** a guest whose VLAN breaks a rule (no VLAN while `vlansRequired`, or a VLAN that is not in `allowedVlans`) gets a normal reject, like an expired guest. An `info` line in the log names the guest and the rule.
 - **`null` means no VLAN:** a guest saved with `assignedVlan: null` is treated like a guest without a VLAN.
-- **Warnings at refresh:** whenever the guest list is loaded, ct-radius logs a `warning` for each guest it would reject because of the VLAN rules (e.g. `Guest 'guest-anna' has VLAN 50, which is not in allowedVlans: this guest will be denied`). This shows a mismatch before the guest tries to log in.
+- **Warnings at refresh:** whenever the guest list is loaded, ct-radius logs a `warning` for each guest it would reject because of the VLAN rules (e.g. `Guest 'guest-anna' has VLAN 50, which is not in allowedVlans: this guest will be denied`). Expired guests are not warned about. A guest whose password contains characters ct-radius does not accept also gets a warning (naming the guest, never the password), since that guest could not log in.
 - **Faulty records:** a guest record that is invalid is skipped and logged as an `error` (naming the username, or the value ID if there is none); the other guests still load. The refresh fails (the old list is kept) only if the answer is not a list, or if the list has entries but none of them is usable. An empty list is valid.
 
 ## The extension form
