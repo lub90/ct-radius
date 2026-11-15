@@ -34,7 +34,10 @@ function isNotFound(error: any): boolean {
   return (
     error?.response?.status === 404 ||
     error?.status === 404 ||
-    (typeof error?.message === "string" && /Category ".*" not found\./.test(error.message))
+    (typeof error?.message === "string" &&
+      (/Category ".*" not found\./.test(error.message) ||
+        // zero values (never saved) or several (corrupt): ExtensionData's single-entry check
+        /^Expected exactly one entry in category/.test(error.message)))
   );
 }
 
@@ -76,6 +79,10 @@ export async function loadGroupsSnapshot(
     const raw = p?.[usernameFieldName];
     if (typeof raw !== "string" || raw.trim() === "") continue;
     const name = normalize(raw);
+    if (!Number.isInteger(p.id) || p.id <= 0) {
+      logger.warn({ username: name }, "Person without a valid id is ignored");
+      continue;
+    }
     let ids = idsByName.get(name);
     if (!ids) idsByName.set(name, (ids = new Set()));
     ids.add(p.id);
