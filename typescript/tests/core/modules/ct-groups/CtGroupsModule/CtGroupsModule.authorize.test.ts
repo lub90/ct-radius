@@ -226,6 +226,41 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
         });
     });
 
+    describe("VLAN 0", () => {
+        const base = require("../authorize-fixtures/fullyDefined/config.json");
+
+        async function run(vlanMapping: any, req: any, groups: number[]) {
+            const cfg = { ...base, pathToCacheFile: makeTempCachePath(), vlanMapping };
+            const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
+            const userdata = { lookup: vi.fn().mockResolvedValue({ username: req.username, id: 9, groups }) };
+            const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("Test1234!pass") };
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
+            return mod.authorize(req) as any;
+        }
+
+        it("defaultVlan 0 is assigned", async () => {
+            const res = await run({ defaultVlan: 0 }, { username: "zed" }, [1]);
+            expect(res).toBeInstanceOf(ChallengeResponse);
+            expect(res.vlan?.tunnelPrivateGroupId).toBe(0);
+            expect(res.toString()).toContain("Ct-Tunnel-Private-Group-Id := 0");
+        });
+
+        it("assignment to VLAN 0 is assigned", async () => {
+            const res = await run({ assignments: [{ group: 2, vlan: 0 }] }, { username: "zed" }, [2]);
+            expect(res).toBeInstanceOf(ChallengeResponse);
+            expect(res.vlan?.tunnelPrivateGroupId).toBe(0);
+            expect(res.toString()).toContain("Ct-Tunnel-Private-Group-Id := 0");
+        });
+
+        it("requested VLAN 0 is honored", async () => {
+            const res = await run({ assignments: [{ group: 2, vlan: 0 }] }, { username: "zed", requestedVlanId: 0 }, [2]);
+            expect(res).toBeInstanceOf(ChallengeResponse);
+            expect(res.vlan?.tunnelPrivateGroupId).toBe(0);
+            expect(res.toString()).toContain("Ct-Tunnel-Private-Group-Id := 0");
+        });
+    });
+
     describe("defaultOnly config", () => {
         const cfg = require("../authorize-fixtures/defaultOnly/config.json");
         cfg.pathToCacheFile = makeTempCachePath();

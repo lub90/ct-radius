@@ -22,13 +22,13 @@ export abstract class RadiusResponse {
 
     const lines: string[] = [];
 
-    if (vlan.tunnelType) {
+    if (vlan.tunnelType !== undefined) {
       lines.push(`Ct-Tunnel-Type := ${vlan.tunnelType}`);
     }
-    if (vlan.tunnelMediumType) {
+    if (vlan.tunnelMediumType !== undefined) {
       lines.push(`Ct-Tunnel-Medium-Type := ${vlan.tunnelMediumType}`);
     }
-    if (vlan.tunnelPrivateGroupId) {
+    if (vlan.tunnelPrivateGroupId !== undefined) {
       lines.push(`Ct-Tunnel-Private-Group-Id := ${vlan.tunnelPrivateGroupId}`);
     }
 

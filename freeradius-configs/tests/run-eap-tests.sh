@@ -132,4 +132,7 @@ scenario 8  reject  "$P2" "$P2"              FAILURE 1 -
 scenario 9  error   "$P2" "$P2"              FAILURE 1 -
 scenario 10 novlan  "$P2" "$P2"              SUCCESS 1 -  7
 scenario 11 ok      "$P2" "$P2"              SUCCESS 0 -
-echo "All 11 scenarios passed."
+# VLAN 0 must reach the Access-Accept; a new password forces a cache miss, value "0" is hex 30
+P3='Vlan0Pass9012!z'
+scenario 12 vlan0   "$P3" "$P3"              SUCCESS 1 30
+echo "All 12 scenarios passed."

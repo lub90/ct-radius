@@ -507,6 +507,22 @@ describe("CtGuestsModule.authorize()", () => {
       expect(result.vlan.tunnelPrivateGroupId).toBe(0);
     });
 
+    it("guest with VLAN 0 in allowedVlans gets VLAN 0", async () => {
+      const moduleWithAllowed = makeModule({ ...config, allowedVlans: [0] });
+      mockGet.mockResolvedValue({
+        username: "alice",
+        password: "pw123",
+        assignedVlan: 0,
+        valid: { from: new Date("2025-01-01"), to: new Date("2099-12-31") },
+      });
+
+      const result = await moduleWithAllowed.authorize({ username: "alice", requestedVlanId: undefined });
+
+      expect(result).toBeInstanceOf(ChallengeResponse);
+      expect(result.vlan.tunnelPrivateGroupId).toBe(0);
+      expect(result.toString()).toContain("Ct-Tunnel-Private-Group-Id := 0");
+    });
+
     it("handles maximum VLAN ID 4094", async () => {
       const moduleWithAllowed = makeModule({
         ...config,
