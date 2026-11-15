@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { loadGroupsSnapshot, configuredGroupIds, GUEST_PREFIX_META } from "../../../../src/core/modules/ct-groups/loadGroupsSnapshot.js";
+import { loadGroupsSnapshot, configuredGroupIds, GUEST_PREFIX_META, CONFIGURED_GROUPS_META, USERNAME_FIELD_META } from "../../../../src/core/modules/ct-groups/loadGroupsSnapshot.js";
 
 const fx = (name: string) =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`./fixtures/churchtools/${name}`, import.meta.url)), "utf8"));
@@ -66,7 +66,7 @@ describe("loadGroupsSnapshot", () => {
       bob: { id: 2, groups: [194] },
       carla: { id: 3, groups: [] },
     });
-    expect(res.meta).toEqual({ [GUEST_PREFIX_META]: "gast-" });
+    expect(res.meta).toEqual({ [GUEST_PREFIX_META]: "gast-", [CONFIGURED_GROUPS_META]: [71, 194], [USERNAME_FIELD_META]: "cmsUserId" });
   });
 
   it("waiting members are ignored", async () => {
@@ -85,6 +85,40 @@ describe("loadGroupsSnapshot", () => {
     });
     const res = await loadGroupsSnapshot(client, "cmsUserId", [194, 71], makeLogger());
     expect(res.entries.anna.groups).toEqual([71, 194]);
+  });
+
+  it("stores the sorted configured group IDs and the username field in meta (item 4)", async () => {
+    const client = makeClient({ persons: [person(1, "anna")] });
+    const res = await loadGroupsSnapshot(client, "cmsUserId", [194, 5, 71], makeLogger());
+    expect(res.meta?.[CONFIGURED_GROUPS_META]).toEqual([5, 71, 194]);
+    expect(res.meta?.[USERNAME_FIELD_META]).toBe("cmsUserId");
+  });
+
+  it("a deleted group (404) counts as empty and logs an error naming it (item 3)", async () => {
+    const logger = makeLogger();
+    const client = makeClient({ persons: [person(1, "anna"), person(2, "bob")], members: { 194: [member(2)] } });
+    const plain = client.getAllPages.getMockImplementation();
+    client.getAllPages.mockImplementation(async (url: string) => {
+      if (url === "/groups/71/members") throw httpError(404);
+      return plain(url);
+    });
+    const res = await loadGroupsSnapshot(client, "cmsUserId", [71, 194], logger);
+    expect(res.entries).toEqual({ anna: { id: 1, groups: [] }, bob: { id: 2, groups: [194] } });
+    expect(logger.error).toHaveBeenCalledWith({ groupId: 71 }, expect.stringContaining("71"));
+  });
+
+  it("403 on a group's members fails the refresh, naming the group (item 3)", async () => {
+    const client = makeClient({ persons: [person(1, "anna")] });
+    client.getAllPages.mockImplementation(async (url: string) => {
+      if (url === "/persons") return [person(1, "anna")];
+      throw httpError(403);
+    });
+    await expect(loadGroupsSnapshot(client, "cmsUserId", [71], makeLogger())).rejects.toThrow(/group 71.*403/);
+  });
+
+  it("a members answer that isn't a list fails the refresh, naming the group (item 3)", async () => {
+    const client = makeClient({ persons: [person(1, "anna")], members: { 71: { data: [] } as any } });
+    await expect(loadGroupsSnapshot(client, "cmsUserId", [71], makeLogger())).rejects.toThrow(/group 71/);
   });
 
   it("unrecognized member entry fails the refresh", async () => {

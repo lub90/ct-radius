@@ -37,6 +37,10 @@ export class CtGuestsModule implements AuthModule {
     }
   }
 
+  get cachePath(): string {
+    return this.config.cachePath;
+  }
+
   /**
    * Load and validate configuration
    */
