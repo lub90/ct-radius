@@ -14,8 +14,9 @@ Below is a complete example configuration for the `ct-groups` module:
       194
     ],
     "includeAssignmentGroupsInAccessGroups": true,
-    "pathToCacheFile": "/ct-radius/groups-cache.sqlite",
-    "cacheTimeout": 60,
+    "pathToCacheFile": "/ct-radius/cache/groups-cache.sqlite",
+    "unknownNameSeconds": 900,
+    "maxSnapshotAgeSeconds": 3600,
     "credentials": {
       "usernameFieldName": "cmsUserId",
       "pathToPrivateDecryptionKey": "/ct-radius/decryption.pem",
@@ -56,9 +57,38 @@ Below is a complete example configuration for the `ct-groups` module:
 
 -  **includeAssignmentGroupsInAccessGroups**: If enabled, all groups used in VLAN assignments (`assignments` and `assignmentsIfRequested` variables) are automatically treated as WiFi access groups. This ensures that anyone who is assigned to a VLAN group is also allowed to authenticate, even if they are not explicitly listed in `wifiAccessGroups`.
 
--  **pathToCacheFile**: Path to the SQLite file used for caching ChurchTools user and group data. Caching reduces backend load and speeds up authentication, especially during peak times (e.g., Sunday morning). For the container environment, this variable doesn't need to be changed.
+-  **pathToCacheFile**: Path to the SQLite file that holds the snapshot of ChurchTools usernames, group assignments and the guest prefix. The `refresh` job writes it and logins read it (see [How the data is loaded](#how-the-data-is-loaded)). For the container environment it lives on the shared volume under `/ct-radius/cache/` and doesn't need to be changed. **It must point there**, otherwise the refresh service and FreeRADIUS use different files (see the [upgrade steps](./setup.md#upgrading-from-an-earlier-version)).
 
--  **cacheTimeout**: How long cached entries remain valid before ct-groups refreshes them from ChurchTools.
+-  **unknownNameSeconds**: How long a name that is not in ChurchTools is remembered as unknown, so that retries don't load ChurchTools again. Optional, default `900` (15 minutes).
+
+-  **maxSnapshotAgeSeconds**: A snapshot older than this triggers a reload on the next login. Optional, default `3600` (60 minutes).
+
+-  **cacheTimeout** (deprecated): No longer used. It is still accepted so that old configs keep loading, but ct-radius logs a warning. Remove it.
+
+## How long changes take
+
+Changes in ChurchTools reach the WiFi with these delays:
+
+| Change | Takes effect |
+| --- | --- |
+| Password set for the first time | immediately |
+| Password changed, new one used | immediately (FreeRADIUS' retry path, see [Answer cache in FreeRADIUS](#answer-cache-in-freeradius)) |
+| Old password after a change | up to 15 min, unless the new one is used first |
+| New person in ChurchTools / new guest | immediately (unknown name triggers a reload) |
+| Removed from a WiFi or VLAN group | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
+| Person deleted or archived | up to ~25 min (backend check 10 + FreeRADIUS 15) |
+
+## How the data is loaded
+
+- A `refresh` job (the compose service `ct-radius-refresh`) reloads the usernames, the group assignments of the configured groups, the guest prefix and the guest list **every 15 minutes**. Logins read this list, so a login of a known name makes **no ChurchTools call**.
+- A login with a name that is not in the list reloads it once. A name that still isn't found (typo, unknown guest) is remembered as unknown for `unknownNameSeconds` (15 minutes), so retries don't load ChurchTools again.
+- **Guest prefix:** a name that starts with the guest prefix (the `usernamePrefix` in the settings of the `ctradius` extension, compared in lower case) never triggers a reload in ct-groups. It counts as not found for ct-groups, and the next module (ct-guests) handles it. A real person whose username happens to start with the prefix (rare, accidental) waits up to 15 minutes for their first login. If the extension or its settings don't exist, there is no prefix rule and a warning is logged.
+- **Old list and outages:** if the list is older than `maxSnapshotAgeSeconds` (60 minutes), the next login tries a reload. If that fails (e.g. ChurchTools is unreachable), the old list is kept, so WiFi keeps working, and an `error` naming the age of the list is logged on every such login. People removed during the outage keep access until a refresh succeeds.
+- **Known residual risk:** names without the guest prefix that aren't in the list (typos, a scanner trying random usernames) each trigger one reload, once per name per 15 minutes. Attempts come only through your access points, and each reject waits FreeRADIUS' `reject_delay` (about 1 second).
+- Usernames are compared trimmed and in lower case.
+- Only the configured groups (`wifiAccessGroups` and the groups in `vlanMapping`) are read, and only their active members.
+
+The ct-radius ChurchTools account must be able to read the configured groups and their members (see [Create API user in ChurchTools](./setup.md#create-api-user-in-churchtools)); otherwise the refresh fails.
 
 ### Credentials Section
 
@@ -91,8 +121,8 @@ An unclear answer is never treated as "no password" silently; check the log if a
 
 ct-radius runs once per login. To make handovers between access points fast, FreeRADIUS keeps the answer (the cleartext password and the VLAN attributes) in memory for **15 minutes** per username. ct-radius itself caches no passwords (no file or database). Consequences:
 
-- A person removed from the WiFi groups or from ChurchTools, or a guest past their end date, can still connect for about 15 minutes after their last successful login (plus ct-radius' own group cache, `cacheTimeout`, default 60 s).
-- After a password change (e.g. after a leak or an admin reset) the old password keeps working for up to 15 minutes, unless someone logs in with the new one. Restart the container (FreeRADIUS) to drop all cached answers immediately.
+- A person removed from the WiFi groups or from ChurchTools, or a guest past their end date, can still connect for some time after their last successful login (plus the delay of the refresh job, see [How long changes take](#how-long-changes-take)).
+- After a password change (e.g. after a leak or an admin reset) the old password keeps working for a while (see [How long changes take](#how-long-changes-take)), unless someone logs in with the new one. Restart the container (FreeRADIUS) to drop all cached answers immediately.
 - A wrong password clears that user's cache entry and costs one ct-radius run. Anyone who knows a username can force such runs (each reject still waits for the `reject_delay`).
 - The cache is empty after a restart of FreeRADIUS (the container).
 - The cleartext password stays in FreeRADIUS' memory for up to 15 minutes (FreeRADIUS already holds it during each login).

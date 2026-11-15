@@ -17,7 +17,7 @@ Additionally, we are currently working on another extension to ChurchTools that 
 
 - 🔐 **Personal WiFi/LAN credentials with ChurchTools login:** Each user authenticates with their own ChurchTools account, not a shared password. Through the [ct-pass-store extension](https://github.com/lub90/ct-pass-store), users create and manage a dedicated secondary password for third‑party systems like RADIUS - keeping their main ChurchTools password safe while enabling secure network access.
 
-- 👥 **Deep ChurchTools integration:** Changes to roles, groups, or users (additions, removals, updates) take effect within about 15 minutes. Once ct-radius is set up, access is automatically granted or revoked based on the user’s current ChurchTools groups - no manual syncing required.
+- 👥 **Deep ChurchTools integration:** Changes to roles, groups, or users (additions, removals, updates) take effect after a short delay (see [how long changes take](./docs/ct-groups.md#how-long-changes-take)). Once ct-radius is set up, access is automatically granted or revoked based on the user’s current ChurchTools groups - no manual syncing required.
 
 - 🧩 **Default and group-based VLAN assignment:** Administrators define a set of groups for users that should have WiFi access. Furthermore, they can define default VLAN for general access or map specific ChurchTools groups to specialized VLANs if necessary. Users are placed into the right segment seamlessly, aligning network privileges with ministry, staff, or guest roles.
 
