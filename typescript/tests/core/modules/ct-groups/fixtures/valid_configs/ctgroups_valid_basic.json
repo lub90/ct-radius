@@ -5,6 +5,9 @@
   "cacheTimeout": 60,
   "credentials": {
     "usernameFieldName": "cmsUserId",
-    "pathToPrivateDecryptionKey": "private.pem"
+    "pathToPrivateDecryptionKey": "private.pem",
+    "backendUrl": "https://pass.example.org",
+    "machineClientId": "ct-radius",
+    "pathToMachineClientKey": "machine-client.pem"
   }
 }

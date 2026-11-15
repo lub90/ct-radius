@@ -23,6 +23,10 @@ export class CtGroupsModule implements AuthModule {
 
   constructor(churchtoolsClient: ChurchToolsClientType, config: any, logger: pino.Logger) {
 
+    if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") {
+      throw new Error("NODE_TLS_REJECT_UNAUTHORIZED=0 disables certificate checks for the ct-pass-store backend; remove it.");
+    }
+
     if (!churchtoolsClient || typeof churchtoolsClient !== "object") {
       throw new Error("Invalid ChurchTools client");
     }
@@ -47,6 +51,10 @@ export class CtGroupsModule implements AuthModule {
       throw new Error("apiToken must not be defined in the JSON config file. Use environment variables instead.");
     }
 
+    if (rawConfig.credentials?.machineClientKeyPassword !== undefined) {
+      throw new Error("machineClientKeyPassword must not be defined in the JSON config file. Use environment variables instead.");
+    }
+
     // Merge environment variables into the raw config
     const merged = {
       ...rawConfig,
@@ -56,6 +64,9 @@ export class CtGroupsModule implements AuthModule {
 
         privateDecryptionKeyPassword:
           process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD,
+
+        machineClientKeyPassword:
+          process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD,
 
         apiToken:
           process.env.CT_API_TOKEN
@@ -68,7 +79,11 @@ export class CtGroupsModule implements AuthModule {
       const errors = parsed.error.issues
         .map(e => `- ${e.path.join(".")}: ${e.message}`)
         .join("\n");
-      throw new Error(`Invalid configuration:\n${errors}`);
+      const backendFields = ["backendUrl", "machineClientId", "pathToMachineClientKey", "machineClientKeyPassword"];
+      const hint = parsed.error.issues.some(e => backendFields.includes(String(e.path[1])))
+        ? "\nSee docs/setup.md (ct-pass-store machine client)."
+        : "";
+      throw new Error(`Invalid configuration:\n${errors}${hint}`);
     }
     return parsed.data;
   }
