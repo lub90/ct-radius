@@ -19,19 +19,16 @@ vi.mock("../../../src/core/ModuleRegistry.js", () => ({
 vi.mock("../../../src/core/churchtoolsSetup.js", () => {
   const mockChurchtoolsClientInstance = {
     __isMockChurchToolsClient: true,
-    setCookieJar: vi.fn(),
   };
 
   return {
-    ChurchToolsClient: vi.fn().mockImplementation(function () {
+    createChurchToolsClient: vi.fn().mockImplementation(function () {
       return mockChurchtoolsClientInstance;
     }),
-    axiosCookieJarSupport: { wrapper: vi.fn() },
-    tough: { CookieJar: vi.fn() }
   };
 });
 
-import { ChurchToolsClient } from "../../../src/core/churchtoolsSetup.js";
+import { createChurchToolsClient } from "../../../src/core/churchtoolsSetup.js";
 
 
 const fakeLogger = pino({ level: "silent" });
@@ -234,7 +231,8 @@ describe("CtAuthProvider.authorize", () => {
             return {
                 get: vi.fn().mockReturnValue({
                     allowRequestedVlan: false,
-                    modules: [] // no modules at all
+                    modules: [], // no modules at all
+                    backendConfig: { serverUrl: "https://example.com", apiToken: "t" }
                 })
             };
         });

@@ -6,7 +6,7 @@ import { AuthenticationError } from "../errors/AuthenticationError.js";
 import type { UserRequest } from "../types/UserRequest.js";
 import { moduleRegistry } from "./ModuleRegistry.js";
 import pino from "pino";
-import { ChurchToolsClient, axiosCookieJarSupport, tough } from "./churchtoolsSetup.js";
+import { createChurchToolsClient } from "./churchtoolsSetup.js";
 
 
 
@@ -25,6 +25,12 @@ export class CtAuthProvider {
 
     private loadModules(config: AppConfig): AuthModule[] {
 
+        // One ChurchTools client shared by all modules
+        const churchtoolsClient = createChurchToolsClient(
+            config.backendConfig.serverUrl,
+            config.backendConfig.apiToken
+        );
+
         return config.modules.map((name) => {
             // Get the module-specific config
             const moduleConfig = config[name] ?? {};
@@ -34,14 +40,6 @@ export class CtAuthProvider {
             if (!factory) {
                 throw new Error(`Unknown authorization module '${name}' in config!`);
             }
-
-            // Generate a churchtools client for this module
-            const churchtoolsClient = new ChurchToolsClient(
-                    this.config.backendConfig.serverUrl,
-                    this.config.backendConfig.apiToken
-                );
-            // Set the cookie jar for the client
-            churchtoolsClient.setCookieJar(axiosCookieJarSupport.wrapper, new tough.CookieJar());
 
             // Create the module and return it
             return factory(churchtoolsClient, moduleConfig, this.logger);

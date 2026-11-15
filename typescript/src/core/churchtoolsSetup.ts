@@ -18,15 +18,18 @@ console.warn = (...args) => {
 };
 */
 
-// Cookie jar support
-const axiosCookieJarSupport = require("axios-cookiejar-support");
-const tough = require("tough-cookie");
-
-// Export everything you need
-export {
-  ChurchToolsClient,
-  axiosCookieJarSupport,
-  tough,
-};
-
 export type ChurchToolsClientType = InstanceType<typeof ChurchToolsClient>;
+
+/**
+ * Creates a ChurchTools client that authenticates every request with the
+ * "Login <token>" header. Built without a login token on purpose, so the client
+ * does not run the 401 -> whoami?login_token re-login.
+ */
+export function createChurchToolsClient(serverUrl: string, loginToken: string): ChurchToolsClientType {
+  const client = new ChurchToolsClient(serverUrl);
+  client.ax.defaults.headers.common["Authorization"] = "Login " + loginToken;
+  client.setNeedsAuthentication(true);
+  return client;
+}
+
+export { ChurchToolsClient };
