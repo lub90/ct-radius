@@ -152,4 +152,20 @@ describe("CtGroupsModule constructor & config loading", () => {
         delete process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD;
         expect(() => new CtGroupsModule(fakeClient(), require(validConfigs[0]), fakeLogger())).toThrow(/docs\/setup\.md/);
     });
+
+    it("cacheTimeout present gives a warning, not an error", () => {
+        setEnv();
+        const logger = fakeLogger();
+        const raw = { ...require(validConfigs[0]), cacheTimeout: 60 };
+        expect(() => new CtGroupsModule(fakeClient(), raw, logger)).not.toThrow();
+        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("cacheTimeout"));
+    });
+
+    it("defaults unknownNameSeconds 900 and maxSnapshotAgeSeconds 3600", () => {
+        setEnv();
+        const { cacheTimeout, ...raw } = require(validConfigs[0]);
+        const cfg = (new CtGroupsModule(fakeClient(), raw, fakeLogger()) as any).config;
+        expect(cfg.unknownNameSeconds).toBe(900);
+        expect(cfg.maxSnapshotAgeSeconds).toBe(3600);
+    });
 });

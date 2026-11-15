@@ -5,7 +5,9 @@ import type { CtGroupsConfig } from "./CtGroupsConfigSchema.js";
 import { CtGroupsConfigSchema } from "./CtGroupsConfigSchema.js";
 import type pino from "pino";
 import { CtPasswordService } from "./CtPasswordService.js";
-import { CtUserdataService } from "./CtUserdataService.js";
+import { SnapshotCache } from "../../cache/SnapshotCache.js";
+import { GUEST_PREFIX_META, configuredGroupIds, loadGroupsSnapshot } from "./loadGroupsSnapshot.js";
+import type { GroupsEntry } from "./loadGroupsSnapshot.js";
 import type { UserData } from "./UserData.js";
 import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
 import { PassStoreBackendClient } from "./PassStoreBackendClient.js";
@@ -18,7 +20,7 @@ export class CtGroupsModule implements AuthModule {
   private readonly logger: pino.Logger
   private readonly churchtoolsClient: ChurchToolsClientType;
   private passwordService: CtPasswordService | null;
-  private userdataService: CtUserdataService | null;
+  private directory: SnapshotCache<GroupsEntry> | null;
 
 
   constructor(churchtoolsClient: ChurchToolsClientType, config: any, logger: pino.Logger) {
@@ -39,7 +41,11 @@ export class CtGroupsModule implements AuthModule {
     this.logger = logger;
     this.config = this.loadConfig(config);
     this.passwordService = null;
-    this.userdataService = null;
+    this.directory = null;
+
+    if (this.config.cacheTimeout !== undefined) {
+      this.logger.warn("ct-groups: 'cacheTimeout' is no longer used and can be removed from the config");
+    }
   }
 
   private loadConfig(rawConfig: any): CtGroupsConfig {
@@ -92,8 +98,14 @@ export class CtGroupsModule implements AuthModule {
   async authorize(req: UserRequest): Promise<RadiusResponse | null> {
 
     // Resolve user and check if he has wifi access
-    const userdataService = await this.getUserdataService();
-    const userData = await userdataService.get(req.username);
+    if (typeof req.username !== "string" || req.username.trim() === "") {
+      throw new Error("Invalid username");
+    }
+    const directory = await this.getDirectory();
+    const entry = await directory.lookup(req.username);
+    const userData: UserData | undefined = entry === undefined
+      ? undefined
+      : { username: req.username.trim().toLowerCase(), id: entry.id, groups: entry.groups };
 
     if (userData === undefined) {
       this.logger.info(`User '${req.username}' not found in ChurchTools - forwarding to next module`);
@@ -220,19 +232,31 @@ export class CtGroupsModule implements AuthModule {
 
 
 
-  private async getUserdataService(): Promise<CtUserdataService> {
-    if (this.userdataService !== null) {
-      return this.userdataService;
+  /** Reloads the snapshot from ChurchTools (used by the refresh job). */
+  async refresh(): Promise<void> {
+    const directory = await this.getDirectory();
+    await directory.refresh();
+  }
+
+  private async getDirectory(): Promise<SnapshotCache<GroupsEntry>> {
+    if (this.directory !== null) {
+      return this.directory;
     }
 
-    this.userdataService = new CtUserdataService(
-      this.churchtoolsClient,
-      this.config.credentials.usernameFieldName,
-      this.config.pathToCacheFile,
-      this.config.cacheTimeout
-    );
+    const groupIds = configuredGroupIds(this.config);
+    this.directory = new SnapshotCache<GroupsEntry>({
+      cachePath: this.config.pathToCacheFile,
+      load: () => loadGroupsSnapshot(this.churchtoolsClient, this.config.credentials.usernameFieldName, groupIds, this.logger),
+      unknownTtlMs: this.config.unknownNameSeconds * 1000,
+      maxAgeMs: this.config.maxSnapshotAgeSeconds * 1000,
+      logger: this.logger,
+      skipRefreshOnMiss: (name, snap) => {
+        const p = snap?.meta[GUEST_PREFIX_META];
+        return typeof p === "string" && p !== "" && name.startsWith(p);
+      }
+    });
 
-    return this.userdataService;
+    return this.directory;
   }
 
   private async getPasswordService(churchtoolsClient: ChurchToolsClientType): Promise<CtPasswordService> {

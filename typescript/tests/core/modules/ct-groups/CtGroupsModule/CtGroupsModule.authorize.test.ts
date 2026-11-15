@@ -53,7 +53,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
         vi.stubGlobal("fetch", fetchMock);
 
         const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
-        vi.spyOn(mod as any, "getUserdataService").mockResolvedValue({ get: vi.fn().mockResolvedValue({ username: "ida", id: 42, groups: [1] }) } as any);
+        vi.spyOn(mod as any, "getDirectory").mockResolvedValue({ lookup: vi.fn().mockResolvedValue({ username: "ida", id: 42, groups: [1] }) } as any);
 
         const res: any = await mod.authorize({ username: "ida" } as any);
         expect(res).toBeInstanceOf(ChallengeResponse);
@@ -65,18 +65,18 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
         const cfg = require("../authorize-fixtures/fullyDefined/config.json");
         cfg.pathToCacheFile = makeTempCachePath();
 
-        it("returns null for unknown user (userdataService.get returns undefined)", async () => {
+        it("returns null for unknown user (directory.lookup returns undefined)", async () => {
             const req = { username: "alice", requestedVlanId: undefined } as any;
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(undefined) };
-            const spyUD = vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            const userdata = { lookup: vi.fn().mockResolvedValue(undefined) };
+            const spyUD = vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             const spyPwd = vi.spyOn(mod as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn() } as any);
 
             const res = await mod.authorize(req);
             expect(res).toBeNull();
-            expect(userdata.get).toHaveBeenCalledWith("alice");
+            expect(userdata.lookup).toHaveBeenCalledWith("alice");
             expect(spyUD).toHaveBeenCalled();
             expect(spyPwd).not.toHaveBeenCalled();
         });
@@ -87,13 +87,13 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             const user = { username: "bob", id: 2, groups: [99] };
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
-            const spyUD = vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
+            const spyUD = vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             const spyPwd = vi.spyOn(mod as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn() } as any);
 
             const res = await mod.authorize(req);
             expect(res).toBeInstanceOf(RejectResponse);
-            expect(userdata.get).toHaveBeenCalledWith("bob");
+            expect(userdata.lookup).toHaveBeenCalledWith("bob");
             expect(spyUD).toHaveBeenCalled();
             expect(spyPwd).not.toHaveBeenCalled();
         });
@@ -103,15 +103,15 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             const user = { username: "charlie", id: 3, groups: [1] };
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue(undefined) };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             const spyPwd = vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
             expect(res).toBeInstanceOf(RejectResponse);
-            expect(userdata.get).toHaveBeenCalledWith("charlie");
+            expect(userdata.lookup).toHaveBeenCalledWith("charlie");
             expect(spyPwd).toHaveBeenCalled();
             expect(pwd.getCleartextPwd).toHaveBeenCalledWith(3);
         });
@@ -120,10 +120,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
             const user = { username: "gina", id: 7, groups: [3] };
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             // allowed via assignmentsIfRequested (group 3 -> vlan 30)
@@ -135,7 +135,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(crAllowed.vlan?.tunnelPrivateGroupId).toBe(30);
             expect(crAllowed.vlan?.tunnelType).toBe(13);
             expect(crAllowed.vlan?.tunnelMediumType).toBe(6);
-            expect(userdata.get).toHaveBeenCalledWith("gina");
+            expect(userdata.lookup).toHaveBeenCalledWith("gina");
             expect(pwd.getCleartextPwd).toHaveBeenCalledWith(7);
 
             // denied requested VLAN
@@ -151,18 +151,18 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            const spyUD = vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            const spyUD = vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             const spyPwd = vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
-            expect(userdata.get).toHaveBeenCalledWith("hank");
+            expect(userdata.lookup).toHaveBeenCalledWith("hank");
             expect(pwd.getCleartextPwd).toHaveBeenCalledWith(8);
 
             // propagate errors from userdata
-            spyUD.mockResolvedValue({ get: vi.fn().mockRejectedValue(new Error("boom")) } as any);
+            spyUD.mockResolvedValue({ lookup: vi.fn().mockRejectedValue(new Error("boom")) } as any);
             await expect(mod.authorize(req)).rejects.toThrow("boom");
 
             // propagate errors from password service
@@ -180,7 +180,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             // unknown user -> null
             const mod2 = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
-            vi.spyOn(mod2 as any, "getUserdataService").mockResolvedValue({ get: vi.fn().mockResolvedValue(undefined) });
+            vi.spyOn(mod2 as any, "getDirectory").mockResolvedValue({ lookup: vi.fn().mockResolvedValue(undefined) });
             const res = await mod2.authorize({ username: "noone" } as any);
             expect(res).toBeNull();
         });
@@ -196,10 +196,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("secret") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -208,7 +208,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             const cr: any = res;
             expect(cr.cleartextPassword).toBe("secret");
             expect(cr.vlan).toBeUndefined();
-            expect(userdata.get).toHaveBeenCalledWith("dave");
+            expect(userdata.lookup).toHaveBeenCalledWith("dave");
             expect(pwd.getCleartextPwd).toHaveBeenCalledWith(4);
         });
 
@@ -218,7 +218,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue({ get: vi.fn().mockResolvedValue(user) } as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue({ lookup: vi.fn().mockResolvedValue(user) } as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn().mockResolvedValue("secret") } as any);
 
             const res = await mod.authorize(req);
@@ -236,10 +236,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -249,7 +249,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(10);
             expect(cr.vlan?.tunnelType).toBe(13);
             expect(cr.vlan?.tunnelMediumType).toBe(6);
-            expect(userdata.get).toHaveBeenCalledWith("erin");
+            expect(userdata.lookup).toHaveBeenCalledWith("erin");
             expect(pwd.getCleartextPwd).toHaveBeenCalledWith(5);
         });
 
@@ -259,7 +259,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue({ get: vi.fn().mockResolvedValue(user) } as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue({ lookup: vi.fn().mockResolvedValue(user) } as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn().mockResolvedValue("pwd") } as any);
 
             const res = await mod.authorize(req);
@@ -272,10 +272,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -297,10 +297,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -310,7 +310,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(20);
             expect(cr.vlan?.tunnelType).toBe(13);
             expect(cr.vlan?.tunnelMediumType).toBe(6);
-            expect(userdata.get).toHaveBeenCalledWith("frank");
+            expect(userdata.lookup).toHaveBeenCalledWith("frank");
             expect(pwd.getCleartextPwd).toHaveBeenCalledWith(6);
         });
 
@@ -320,10 +320,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -341,7 +341,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue({ get: vi.fn().mockResolvedValue(user) } as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue({ lookup: vi.fn().mockResolvedValue(user) } as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn().mockResolvedValue("pwd") } as any);
 
             const res = await mod.authorize(req);
@@ -354,10 +354,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -381,10 +381,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -402,10 +402,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -423,10 +423,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -444,10 +444,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -465,7 +465,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue({ get: vi.fn().mockResolvedValue(user) } as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue({ lookup: vi.fn().mockResolvedValue(user) } as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn().mockResolvedValue("pwd") } as any);
 
             const res = await mod.authorize(req);
@@ -478,7 +478,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue({ get: vi.fn().mockResolvedValue(user) } as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue({ lookup: vi.fn().mockResolvedValue(user) } as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn().mockResolvedValue("pwd") } as any);
 
             const res = await mod.authorize(req);
@@ -496,10 +496,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -515,10 +515,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -534,10 +534,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -553,7 +553,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue({ get: vi.fn().mockResolvedValue(user) } as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue({ lookup: vi.fn().mockResolvedValue(user) } as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn().mockResolvedValue("pwd") } as any);
 
             const res = await mod.authorize(req);
@@ -571,10 +571,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -590,10 +590,10 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            const userdata = { get: vi.fn().mockResolvedValue(user) };
+            const userdata = { lookup: vi.fn().mockResolvedValue(user) };
             const pwd = { getCleartextPwd: vi.fn().mockResolvedValue("pwd") };
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue(userdata as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
             const res = await mod.authorize(req);
@@ -609,7 +609,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue({ get: vi.fn().mockResolvedValue(user) } as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue({ lookup: vi.fn().mockResolvedValue(user) } as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn().mockResolvedValue("pwd") } as any);
 
             const res = await mod.authorize(req);
@@ -622,11 +622,64 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const mod = new CtGroupsModule(fakeClient(), cfg, fakeLogger());
 
-            vi.spyOn(mod as any, "getUserdataService").mockResolvedValue({ get: vi.fn().mockResolvedValue(user) } as any);
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue({ lookup: vi.fn().mockResolvedValue(user) } as any);
             vi.spyOn(mod as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn().mockResolvedValue("pwd") } as any);
 
             const res = await mod.authorize(req);
             expect(res).toBeInstanceOf(RejectResponse);
+        });
+    });
+
+
+    describe("snapshot cache (fake ChurchTools client)", () => {
+        const base = require("../authorize-fixtures/fullyDefined/config.json");
+
+        function snapshotClient(guestPrefix = "guest-") {
+            const getAllPages = vi.fn(async (url: string) => {
+                if (url === "/persons") return [{ id: 7, cmsUserId: "Anna" }];
+                if (/^\/groups\/\d+\/members$/.test(url)) return [{ personId: 7, groupMemberStatus: "active" }];
+                throw new Error("unexpected " + url);
+            });
+            const get = vi.fn(async (url: string) => {
+                if (url === "/custommodules/ctradius") return { id: 9 };
+                if (url === "/custommodules/9/customdatacategories") return [{ id: 3, customModuleId: 9, name: "settings" }];
+                if (url === "/custommodules/9/customdatacategories/3/customdatavalues")
+                    return [{ id: 1, value: JSON.stringify({ usernamePrefix: guestPrefix }) }];
+                throw new Error("unexpected " + url);
+            });
+            return { getAllPages, get } as any;
+        }
+
+        function build(client: any) {
+            const mod = new CtGroupsModule(client, { ...base, pathToCacheFile: makeTempCachePath() }, fakeLogger());
+            vi.spyOn(mod as any, "getPasswordService").mockResolvedValue({ getCleartextPwd: vi.fn().mockResolvedValue("pw") } as any);
+            return mod;
+        }
+
+        it("known user makes no ChurchTools call on the second login", async () => {
+            const client = snapshotClient();
+            const mod = build(client);
+            expect(await mod.authorize({ username: "anna" } as any)).toBeInstanceOf(ChallengeResponse);
+            const calls = client.getAllPages.mock.calls.length;
+            expect(calls).toBeGreaterThan(0);
+            expect(await mod.authorize({ username: " ANNA " } as any)).toBeInstanceOf(ChallengeResponse);
+            expect(client.getAllPages.mock.calls.length).toBe(calls);
+        });
+
+        it("guest-prefixed unknown name returns null without a person refresh", async () => {
+            const client = snapshotClient();
+            const mod = build(client);
+            await mod.authorize({ username: "anna" } as any);
+            const calls = client.getAllPages.mock.calls.length;
+            expect(await mod.authorize({ username: "Guest-4711" } as any)).toBeNull();
+            expect(client.getAllPages.mock.calls.length).toBe(calls);
+        });
+
+        it("refresh() loads the snapshot", async () => {
+            const client = snapshotClient();
+            const mod = build(client);
+            await mod.refresh();
+            expect(client.getAllPages).toHaveBeenCalledWith("/persons");
         });
     });
 

@@ -99,7 +99,14 @@ export const CtGroupsConfigSchema = z.object({
     "cachePath must end with .sqlite"
   ),
 
-  cacheTimeout: z.number().int().nonnegative().default(60), // in seconds, default 1 min
+  // no longer used; accepted so old configs keep loading (the module logs a warning)
+  cacheTimeout: z.number().int().nonnegative().optional(),
+
+  // how long a name that is not in ChurchTools is remembered as unknown
+  unknownNameSeconds: z.number().int().nonnegative().default(900),
+
+  // a snapshot older than this triggers a refresh on the next login
+  maxSnapshotAgeSeconds: z.number().int().nonnegative().default(3600),
 
   // new subobject
   credentials: CredentialsConfigSchema,
