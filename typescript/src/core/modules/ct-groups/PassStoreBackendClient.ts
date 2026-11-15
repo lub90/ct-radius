@@ -31,6 +31,15 @@ export class PassStoreBackendClient {
     this.backendUrl = backendUrl.replace(/\/+$/, "");
   }
 
+  private isTimeout(e: unknown): boolean {
+    const name = (e as { name?: string } | null)?.name;
+    return name === "TimeoutError" || name === "AbortError";
+  }
+
+  private timeoutError(): BackendError {
+    return new BackendError(`Backend ${this.backendUrl} did not answer within ${this.timeoutMs} ms`);
+  }
+
   /**
    * Returns the trimmed encrypted secondary password, or undefined when the
    * backend reports entry-not-found / person-not-found. Everything else throws.
@@ -47,13 +56,14 @@ export class PassStoreBackendClient {
         method: "GET",
         headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
         signal: AbortSignal.timeout(this.timeoutMs),
+        redirect: "error",
       });
     } catch (e) {
-      const name = (e as { name?: string })?.name;
-      if (name === "TimeoutError" || name === "AbortError") {
-        throw new BackendError(`Backend ${this.backendUrl} did not answer within ${this.timeoutMs} ms`);
-      }
-      throw new BackendError(`Backend ${this.backendUrl} is not reachable: ${(e as Error)?.message ?? "unknown error"}`);
+      if (this.isTimeout(e)) throw this.timeoutError();
+      const cause = (e as { cause?: { code?: unknown; message?: unknown } })?.cause;
+      const details = [cause?.code, cause?.message].filter((x): x is string => typeof x === "string" && x !== "");
+      const suffix = details.length > 0 ? ` (${details.join(": ")})` : "";
+      throw new BackendError(`Backend ${this.backendUrl} is not reachable: ${(e as Error)?.message ?? "unknown error"}${suffix}`);
     }
 
     const contentType = response.headers.get("Content-Type") ?? "";
@@ -65,7 +75,8 @@ export class PassStoreBackendClient {
       let body: unknown;
       try {
         body = await response.json();
-      } catch {
+      } catch (e) {
+        if (this.isTimeout(e)) throw this.timeoutError();
         throw new BackendError(`Backend ${this.backendUrl} answered 200 with an invalid JSON body`, 200);
       }
       const pwd = (body as { secondaryPwd?: unknown } | null)?.secondaryPwd;
@@ -82,7 +93,8 @@ export class PassStoreBackendClient {
     let problem: { type?: unknown; title?: unknown; detail?: unknown } | null;
     try {
       problem = await response.json();
-    } catch {
+    } catch (e) {
+      if (this.isTimeout(e)) throw this.timeoutError();
       throw new BackendError(`Backend ${this.backendUrl} answered ${response.status} with an invalid problem body`, response.status);
     }
 
@@ -96,6 +108,7 @@ export class PassStoreBackendClient {
 
     const parts = [`Backend ${this.backendUrl} answered ${response.status}`];
     if (slug) parts.push(slug);
+    else if (type !== undefined) parts.push(`unexpected problem type ${JSON.stringify(type.slice(0, 200))}`);
     if (typeof problem?.title === "string") parts.push(problem.title);
     if (typeof problem?.detail === "string") parts.push(problem.detail);
     throw new BackendError(parts.join(": "), response.status, slug);

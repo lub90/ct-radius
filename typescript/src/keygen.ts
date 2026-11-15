@@ -38,8 +38,9 @@ export async function runKeygen(argv: string[]): Promise<number> {
 
   try {
     program.parse(argv, { from: "user" });
-  } catch {
-    return 1;
+  } catch (e) {
+    // commander reports --help as exit code 0
+    return (e as { exitCode?: number })?.exitCode ?? 1;
   }
   const opts = program.opts<{ out: string; env?: string; clientId: string }>();
 
