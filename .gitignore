@@ -4,3 +4,4 @@ env.list
 envs
 notes
 __pycache__
+freeradius-configs/tests/.cache/
