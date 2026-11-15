@@ -18,13 +18,31 @@
 
 ## Create API user in ChurchTools
 
-ct-radius needs to access the [ct-pass-store extension](https://github.com/lub90/ct-pass-store) in ChurchTools. For this, you must create a valid ChurchTools user with read access rights.
+ct-radius needs to look up persons and groups in ChurchTools. For this, you must create a valid ChurchTools user with read access rights.
 
 Create a new ChurchTools user (the name is only for identification and will not be displayed to others). The new user must have the following rights:
 - See all persons and their usernames  
 - See all groups and their members  
 
-Add this user as a `Read Access User` in the [ct-pass-store extension](https://github.com/lub90/ct-pass-store)'s settings panel.
+This user needs no rights on the categories of the [ct-pass-store extension](https://github.com/lub90/ct-pass-store) any more (previously it had to be added as a `Read Access User`). ct-radius now gets the encrypted passwords from the ct-pass-store backend as its own registered machine client, see [Create the machine client key](#create-the-machine-client-key-and-register-it-in-ct-pass-store) below.
+
+
+
+## Rollout order
+
+ct-radius no longer reads passwords directly from ChurchTools and there is no fallback to the old way, so ct-pass-store and ct-radius must be switched together. Do it in this order:
+
+1. Deploy the new ct-pass-store backend and run the extension's migration.
+2. Run `keygen` and register the client in ct-pass-store (see below).
+3. Set `backendUrl`, `machineClientId` and `pathToMachineClientKey` in ct-radius' `config.json`.
+4. Deploy ct-radius and the new FreeRADIUS configs (rebuild the Docker image and restart the container).
+
+An old `config.json` without the new fields makes ct-radius fail at startup with a message naming the missing fields.
+
+Two things must be right for the backend to accept ct-radius:
+
+- **`backendUrl`** in ct-radius' `config.json` must be exactly the `backendUrl` set in ct-pass-store's settings (a trailing slash is removed automatically).
+- **Clocks must be in sync** (NTP) on the ct-radius host and the backend host. The backend only accepts tokens whose timestamps are within about 30 seconds of its own clock.
 
 
 
@@ -80,6 +98,29 @@ If you do not already have certificates for your current WiFi setup, you need to
 Your [ct-pass-store extension](https://github.com/lub90/ct-pass-store) provides a private key used to encrypt secondary passwords in the ChurchTools database. ct-radius requires this file to obtain cleartext passwords for the MSCHAPv2 challenge-response process.
 
 Copy the private key file that you obtained during your [ct-pass-store extension](https://github.com/lub90/ct-pass-store) installation into the folder you created for your Docker container and rename it to `decryption.pem`.
+
+ct-radius fetches the encrypted password from the ct-pass-store backend and decrypts it locally with this key.
+
+
+## Create the machine client key and register it in ct-pass-store
+
+ct-radius identifies itself to the ct-pass-store backend with an Ed25519 key. This key is separate from the decryption key. Create it once with the `keygen` command, before the first start of the container. Run this in the folder you created for your Docker container (it must contain `var.env`, in which you have set `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, the passphrase of the new key):
+
+```bash
+docker run --rm -v "$PWD:/out" --env-file ./var.env ct-radius-server:latest node /ct-radius/dist/index.js keygen --out /out/machine-client.pem
+```
+
+Options: `--out <path>` (required), `--env <path>` (read the passphrase from this env file instead of the environment) and `--client-id <id>` (default `ct-radius`; 3-40 characters of `a-z`, `0-9`, `-`). `keygen` refuses to overwrite an existing file and writes the key with mode `600`.
+
+The command prints the client id and the public key. Then a member of ct-pass-store's admin group adds the client on the extension's access page with:
+
+- the **id** (as printed, default `ct-radius`; must equal `machineClientId` in `config.json`),
+- a **name** (for identification only),
+- the printed **public key**,
+- the permission **`entries:read`**.
+
+See the [ct-pass-store documentation](https://github.com/lub90/ct-pass-store) for details on the access page and the backend setup. Afterwards run `set-permissions.sh` (see below), so that the container can read `machine-client.pem`.
+
 
 
 ## Configure ct-radius
@@ -191,13 +232,15 @@ CT_SERVER_URL="https://your.church.tools"
 CT_API_TOKEN="secure-api-token-for-your-churchtools-ct-radius-user"
 
 CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD="password-for-your-private-decryption-key-from-ct-pass-store-extension"
+CT_GROUPS_MACHINE_CLIENT_KEY_PWD="password-for-your-machine-client-key-created-by-keygen"
 ```
 
 Explanation of each variable:
 - **CT_RADIUS_PRIVATE_SERVER_KEY_PWD** → Password protecting your server’s certificate file (`server.pem`).  
 - **CT_SERVER_URL** → URL of your ChurchTools instance.  
 - **CT_API_TOKEN** → [Login token](https://forum.church.tools/topic/9496/wie-kann-ich-einen-login-token-erstellen) of your previously created ct-radius user in ChurchTools.  
-- **CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD** → Password for the `decryption.pem` file from ct-pass-store, used to decrypt secondary passwords.
+- **CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD** → Password for the `decryption.pem` file from ct-pass-store, used to decrypt secondary passwords.  
+- **CT_GROUPS_MACHINE_CLIENT_KEY_PWD** → Passphrase of the `machine-client.pem` file created by `keygen`, used to sign requests to the ct-pass-store backend.
 
 
 

@@ -15,9 +15,10 @@ services:
       # Mount the logging part
       - './radius.log:/var/log/freeradius/radius.log'
       - './authorize.log:/ct-radius/authorize.log'
-      # Mount the config file and the enxryption key for the ChurchTools database
+      # Mount the config file and the decryption key and the machine client key for the ct-pass-store backend
       - './config.json:/ct-radius/config.json'
       - './decryption.pem:/ct-radius/decryption.pem'
+      - './machine-client.pem:/ct-radius/machine-client.pem'
       - './var.env:/ct-radius/var.env'
       
     restart: unless-stopped
