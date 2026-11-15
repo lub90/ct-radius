@@ -36,4 +36,11 @@ describe("ChallengeResponse", () => {
   it("accepts a typical safe password", () => {
     expect(() => new ChallengeResponse("GoodPass123!")).not.toThrow();
   });
+
+  it("ChallengeResponse with VLAN 0 prints the group id line", () => {
+    const out = new ChallengeResponse("Test1234!pass", { tunnelType: 13, tunnelMediumType: 6, tunnelPrivateGroupId: 0 }).toString();
+    expect(out).toContain("Ct-Tunnel-Private-Group-Id := 0");
+    expect(out).toContain("Ct-Tunnel-Type := 13");
+    expect(out).toContain("Ct-Tunnel-Medium-Type := 6");
+  });
 });
