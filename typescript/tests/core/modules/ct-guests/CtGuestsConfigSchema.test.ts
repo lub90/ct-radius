@@ -97,12 +97,12 @@ describe("CtGuestsConfigSchema", () => {
   // INVALID cacheTimeout
   // ---------------------------------------------------------------------------
   describe("Invalid cacheTimeout", () => {
-    it("rejects missing cacheTimeout", () => {
+    it("accepts a missing cacheTimeout", () => {
       const config = {
         cachePath: "/path/to/cache.sqlite",
         vlansRequired: false,
       };
-      expect(CtGuestsConfigSchema.safeParse(config).success).toBe(false);
+      expect(CtGuestsConfigSchema.safeParse(config).success).toBe(true);
     });
 
     it("rejects negative values", () => {

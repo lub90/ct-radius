@@ -5,23 +5,13 @@ import type { UserRequest } from "../../../../../src/types/UserRequest";
 import type { ChurchToolsClientType } from "../../../../../src/core/churchtoolsSetup";
 import pino from "pino";
 
-// ------------------------------
-// Mock GuestDataService
-// ------------------------------
-const mockGet = vi.fn();
-
-vi.mock("../../../../../src/core/modules/ct-guests/CtGuestDataService", () => {
-  return {
-    CtGuestDataService: vi.fn().mockImplementation(function () {
-      this.get = mockGet;
-    }),
-  };
-});
 
 
 // ------------------------------
 // Test Suite
 // ------------------------------
+const mockGet = vi.fn();
+
 describe("CtGuestsModule.authorize()", () => {
   let mockClient: ChurchToolsClientType;
   let mockLogger: pino.Logger;
@@ -45,8 +35,15 @@ describe("CtGuestsModule.authorize()", () => {
 
     mockLogger = pino({ level: "silent" });
 
-    module = new CtGuestsModule(mockClient, config, mockLogger);
+    module = makeModule(config);
   });
+
+  // the cache is replaced by a lookup stub; the snapshot itself is tested in loadGuestsSnapshot/cache tests
+  function makeModule(cfg: any): CtGuestsModule {
+    const m = new CtGuestsModule(mockClient, cfg, mockLogger);
+    (m as any).getDirectory = async () => ({ lookup: mockGet });
+    return m;
+  }
 
   // ---------------------------------------------------------------------------
   // USER NOT FOUND
@@ -119,10 +116,10 @@ describe("CtGuestsModule.authorize()", () => {
   // VLAN HANDLING
   // ---------------------------------------------------------------------------
   it("includes VLAN attributes when user has assignedVlan", async () => {
-    const moduleWithAllowedVlans = new CtGuestsModule(mockClient, {
+    const moduleWithAllowedVlans = makeModule({
       ...config,
       allowedVlans: [20]
-    }, mockLogger);
+    });
 
     mockGet.mockResolvedValue({
       username: "alice",
@@ -165,10 +162,10 @@ describe("CtGuestsModule.authorize()", () => {
   // VLAN REQUIREMENT ENFORCEMENT
   // ---------------------------------------------------------------------------
   it("thorws when vlansRequired=true and user has no VLAN", async () => {
-    const moduleWithVlanRequired = new CtGuestsModule(mockClient, {
+    const moduleWithVlanRequired = makeModule({
       ...config,
       vlansRequired: true,
-    }, mockLogger);
+    });
 
     mockGet.mockResolvedValue({
       username: "alice",
@@ -216,10 +213,10 @@ describe("CtGuestsModule.authorize()", () => {
 
   describe("VLAN allowed list validation", () => {
     it("throws when returned VLAN is not in allowedVlans (user requested VLAN)", async () => {
-      const moduleWithAllowed = new CtGuestsModule(mockClient, {
+      const moduleWithAllowed = makeModule({
         ...config,
         allowedVlans: [10, 20, 30],
-      }, mockLogger);
+      });
 
       mockGet.mockResolvedValue({
         username: "alice",
@@ -237,11 +234,11 @@ describe("CtGuestsModule.authorize()", () => {
     });
 
     it("throws when returned VLAN is not in allowedVlans (vlansRequired=true, no requested VLAN)", async () => {
-      const moduleWithAllowed = new CtGuestsModule(mockClient, {
+      const moduleWithAllowed = makeModule({
         ...config,
         vlansRequired: true,
         allowedVlans: [10, 20, 30],
-      }, mockLogger);
+      });
 
       mockGet.mockResolvedValue({
         username: "alice",
@@ -259,11 +256,11 @@ describe("CtGuestsModule.authorize()", () => {
     });
 
     it("throw when returned VLAN is not in allowedVlans (vlansRequired=false)", async () => {
-      const moduleWithAllowed = new CtGuestsModule(mockClient, {
+      const moduleWithAllowed = makeModule({
         ...config,
         vlansRequired: false,
         allowedVlans: [10, 20, 30],
-      }, mockLogger);
+      });
 
       mockGet.mockResolvedValue({
         username: "alice",
@@ -287,11 +284,11 @@ describe("CtGuestsModule.authorize()", () => {
 
   describe("User requests specific VLAN but wrong VLAN is returned", () => {
     it("rejects when user requests VLAN X but backend returns VLAN Y (vlansRequired=true)", async () => {
-      const moduleWithRequired = new CtGuestsModule(mockClient, {
+      const moduleWithRequired = makeModule({
         ...config,
         vlansRequired: true,
         allowedVlans: [55, 101, 20]
-      }, mockLogger);
+      });
 
       mockGet.mockResolvedValue({
         username: "alice",
@@ -310,10 +307,10 @@ describe("CtGuestsModule.authorize()", () => {
     });
 
     it("throws when user requests VLAN X and vlansRequired=true but backend returns no VLAN -> backend should return a VLAN, thus we throw in this case", async () => {
-      const moduleWithRequired = new CtGuestsModule(mockClient, {
+      const moduleWithRequired = makeModule({
         ...config,
         vlansRequired: true,
-      }, mockLogger);
+      });
 
       mockGet.mockResolvedValue({
         username: "alice",
@@ -331,11 +328,11 @@ describe("CtGuestsModule.authorize()", () => {
     });
 
     it("rejects when user requests an allowed VLAN but backend returns no VLAN", async () => {
-      const moduleWithAllowed = new CtGuestsModule(mockClient, {
+      const moduleWithAllowed = makeModule({
         ...config,
         vlansRequired: false,
         allowedVlans: [10, 20, 30],
-      }, mockLogger);
+      });
 
       mockGet.mockResolvedValue({
         username: "alice",
@@ -355,11 +352,11 @@ describe("CtGuestsModule.authorize()", () => {
 
 
     it("rejects when user requests an allowed VLAN but backend returns a different VLAN", async () => {
-      const moduleWithAllowed = new CtGuestsModule(mockClient, {
+      const moduleWithAllowed = makeModule({
         ...config,
         vlansRequired: true,
         allowedVlans: [10, 20, 30],
-      }, mockLogger);
+      });
 
       mockGet.mockResolvedValue({
         username: "alice",
@@ -379,11 +376,11 @@ describe("CtGuestsModule.authorize()", () => {
 
 
     it("allows user when requested VLAN matches backend VLAN (vlansRequired=true)", async () => {
-      const moduleWithRequired = new CtGuestsModule(mockClient, {
+      const moduleWithRequired = makeModule({
         ...config,
         vlansRequired: true,
         allowedVlans: [30, 44, 50]
-      }, mockLogger);
+      });
 
       mockGet.mockResolvedValue({
         username: "alice",
@@ -450,40 +447,18 @@ describe("CtGuestsModule.authorize()", () => {
 
 
   describe("Username edge cases", () => {
-    it("handles usernames with different cases distinctly", async () => {
-      mockGet.mockImplementation(async (username: string) => {
-        if (username === "TestUser") {
-          return {
-            username,
-            password: "pw1",
-            valid: {
-              from: new Date("2025-01-01"),
-              to: new Date("2099-12-31"),
-            },
-          };
-        }
-        if (username === "testuser") {
-          return {
-            username,
-            password: "pw2",
-            valid: {
-              from: new Date("2025-01-01"),
-              to: new Date("2099-12-31"),
-            },
-          };
-        }
-        return undefined;
+    it("hands the requested name to the cache, which ignores case", async () => {
+      mockGet.mockResolvedValue({
+        username: "TestUser",
+        password: "pw1",
+        valid: { from: new Date("2025-01-01"), to: new Date("2099-12-31") },
       });
 
-      const req1: UserRequest = { username: "TestUser", requestedVlanId: undefined };
-      const res1 = await module.authorize(req1);
-      const req2: UserRequest = { username: "testuser", requestedVlanId: undefined };
-      const res2 = await module.authorize(req2);
+      const res = await module.authorize({ username: "testUSER", requestedVlanId: undefined });
 
-      expect(res1).toBeInstanceOf(ChallengeResponse);
-      expect(res2).toBeInstanceOf(ChallengeResponse);
-      expect((res1 as ChallengeResponse).cleartextPassword).toBe("pw1");
-      expect((res2 as ChallengeResponse).cleartextPassword).toBe("pw2");
+      expect(mockGet).toHaveBeenCalledWith("testUSER");
+      expect(res).toBeInstanceOf(ChallengeResponse);
+      expect((res as ChallengeResponse).cleartextPassword).toBe("pw1");
     });
 
     it("handles very long usernames", async () => {
@@ -509,10 +484,10 @@ describe("CtGuestsModule.authorize()", () => {
 
   describe("VLAN edge values", () => {
     it("handles VLAN ID 0", async () => {
-      const moduleWithAllowed = new CtGuestsModule(mockClient, {
+      const moduleWithAllowed = makeModule({
         ...config,
         allowedVlans: [0],
-      }, mockLogger);
+      });
 
       mockGet.mockResolvedValue({
         username: "alice",
@@ -533,10 +508,10 @@ describe("CtGuestsModule.authorize()", () => {
     });
 
     it("handles maximum VLAN ID 4094", async () => {
-      const moduleWithAllowed = new CtGuestsModule(mockClient, {
+      const moduleWithAllowed = makeModule({
         ...config,
         allowedVlans: [4094],
-      }, mockLogger);
+      });
 
       mockGet.mockResolvedValue({
         username: "alice",
