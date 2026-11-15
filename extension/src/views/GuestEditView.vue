@@ -33,6 +33,7 @@ import { EXTENSION } from "@/constants";
 import { GuestUserSchema } from "@/../../typescript/src/core/modules/ct-guests/GuestUser";
 import { SettingsSchema } from "@/types/SettingsSchema";
 import type { Settings } from "@/types/SettingsSchema";
+import { toSavedGuest, vlanField } from "@/guests/guestRules";
 
 // Router + CT client
 const route = useRoute();
@@ -91,16 +92,11 @@ function updateGuest(updatedGuest: any) {
 async function saveGuest(updatedGuest: any) {
   if (!settings.value || !guest.value) return;
 
-  const entry = {
+  const entry = toSavedGuest({
+    ...updatedGuest,
     username: (settings.value.usernamePrefix ?? "") + updatedGuest.username,
-    password: updatedGuest.password,
-    assignedVlan: updatedGuest.assignedVlan,
-    valid: {
-      from: updatedGuest.valid.from.toISOString(),
-      to: updatedGuest.valid.to.toISOString()
-    },
-    comment: updatedGuest.comment ?? ""
-  };
+    assignedVlan: vlanField(settings.value).visible ? updatedGuest.assignedVlan : null
+  });
 
   await extensionData.updateCategoryEntry("guests", guest.value.id, entry);
 
