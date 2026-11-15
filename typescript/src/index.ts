@@ -3,11 +3,15 @@ import pino from "pino";
 import { authenticateUser } from "./authenticateUser.js";
 import { runKeygen } from "./keygen.js";
 import { runRefresh } from "./refresh.js";
+import { installLockReleaseOnSignals } from "./core/cache/RefreshLock.js";
 
 export async function main() {
     if (process.argv[2] === "keygen") {
         process.exit(await runKeygen(process.argv.slice(3)));
     }
+
+    // FreeRADIUS kills a slow login with SIGTERM, which skips `finally`: release a held refresh lock first.
+    installLockReleaseOnSignals();
 
     if (process.argv[2] === "refresh") {
         process.exit(await runRefresh(process.argv.slice(3)));

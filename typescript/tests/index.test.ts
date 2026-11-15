@@ -15,6 +15,11 @@ vi.mock("../src/refresh.js", () => ({
   runRefresh: vi.fn(),
 }));
 
+vi.mock("../src/core/cache/RefreshLock.js", () => ({
+  installLockReleaseOnSignals: vi.fn(),
+}));
+import { installLockReleaseOnSignals } from "../src/core/cache/RefreshLock.js";
+
 describe("main", () => {
   let originalArgv: string[];
 
@@ -110,6 +115,18 @@ describe("main", () => {
 
     expect(runRefresh).toHaveBeenCalledWith(["--config", "c.json"]);
     expect(authenticateUser).not.toHaveBeenCalled();
+  });
+
+  it("login and refresh processes release a held refresh lock on SIGTERM/SIGINT (item 1c)", async () => {
+    (authenticateUser as any).mockResolvedValue(0);
+    process.argv = ["node", "script.js", "--config", "config.json", "--username", "testuser"];
+    await expect(index.main()).rejects.toThrow("EXIT_0");
+    expect(installLockReleaseOnSignals).toHaveBeenCalledTimes(1);
+
+    (runRefresh as any).mockResolvedValue(0);
+    process.argv = ["node", "script.js", "refresh", "--config", "c.json"];
+    await expect(index.main()).rejects.toThrow("EXIT_0");
+    expect(installLockReleaseOnSignals).toHaveBeenCalledTimes(2);
   });
 
   it("refresh exits with the code of runRefresh", async () => {
