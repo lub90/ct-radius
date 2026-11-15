@@ -1,8 +1,13 @@
 import { Command, type OptionValues } from "commander";
 import pino from "pino";
 import { authenticateUser } from "./authenticateUser.js";
+import { runKeygen } from "./keygen.js";
 
 export async function main() {
+    if (process.argv[2] === "keygen") {
+        process.exit(await runKeygen(process.argv.slice(3)));
+    }
+
     const program = new Command();
 
     // Custom error handling
