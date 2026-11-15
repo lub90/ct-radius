@@ -77,6 +77,11 @@ Changes in ChurchTools reach the WiFi with these delays:
 | New person in ChurchTools / new guest | immediately (unknown name triggers a reload) |
 | Removed from a WiFi or VLAN group | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
 | Person deleted or archived | up to ~25 min (backend check 10 + FreeRADIUS 15) |
+| Added to a WiFi or VLAN group | up to 15 min (refresh job; the person is already known, so no reload is triggered) |
+| New person whose username was already tried in the last 15 minutes | up to 15 min (the name is remembered as unknown) |
+| Group added to or removed from `wifiAccessGroups`/`vlanMapping` in `config.json` | at the next login (the list is reloaded when the configured groups change) |
+| Guest deleted | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
+| A configured group deleted in ChurchTools | at the next refresh its members lose access; an `error` naming the group ID is logged |
 
 ## How the data is loaded
 
@@ -84,6 +89,7 @@ Changes in ChurchTools reach the WiFi with these delays:
 - A login with a name that is not in the list reloads it once. A name that still isn't found (typo, unknown guest) is remembered as unknown for `unknownNameSeconds` (15 minutes), so retries don't load ChurchTools again.
 - **Guest prefix:** a name that starts with the guest prefix (the `usernamePrefix` in the settings of the `ctradius` extension, compared in lower case) never triggers a reload in ct-groups. It counts as not found for ct-groups, and the next module (ct-guests) handles it. A real person whose username happens to start with the prefix (rare, accidental) waits up to 15 minutes for their first login. If the extension or its settings don't exist, there is no prefix rule and a warning is logged.
 - **Old list and outages:** if the list is older than `maxSnapshotAgeSeconds` (60 minutes), the next login tries a reload. If that fails (e.g. ChurchTools is unreachable), the old list is kept, so WiFi keeps working, and an `error` naming the age of the list is logged on every such login. People removed during the outage keep access until a refresh succeeds.
+- **Limits of a login's reload:** a reload started by a login must finish within 6 seconds (each ChurchTools request within 5 seconds), because FreeRADIUS stops ct-radius after 10 seconds. A reload that fails or takes longer counts as failed: for the next 5 minutes logins don't start another reload and use the list they have (a list older than 60 minutes still logs the `error` with its age). The refresh job ignores this pause and waits up to 30 seconds per request. Changing `wifiAccessGroups`, `vlanMapping` or `usernameFieldName` makes the next login reload the list.
 - **Known residual risk:** names without the guest prefix that aren't in the list (typos, a scanner trying random usernames) each trigger one reload, once per name per 15 minutes. Attempts come only through your access points, and each reject waits FreeRADIUS' `reject_delay` (about 1 second).
 - Usernames are compared trimmed and in lower case.
 - Only the configured groups (`wifiAccessGroups` and the groups in `vlanMapping`) are read, and only their active members.

@@ -38,7 +38,9 @@ services:
       - './var.env:/ct-radius/var.env'
       - 'ct-radius-cache:/ct-radius/cache'
     restart: unless-stopped
-    entrypoint: ["/bin/sh", "-c", "while true; do node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/var.env; sleep 900; done"]
+    # Every 900 s; on `docker compose stop` (SIGTERM) a running refresh is stopped and the loop ends at once.
+    # ($$ is compose's escape for the shell's $.)
+    entrypoint: ["/bin/sh", "-c", "trap 'kill $$pid 2>/dev/null; exit 0' TERM INT; while true; do node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/var.env & pid=$$!; wait $$pid; sleep 900 & pid=$$!; wait $$pid; done"]
 
 volumes:
   ct-radius-cache: {}
