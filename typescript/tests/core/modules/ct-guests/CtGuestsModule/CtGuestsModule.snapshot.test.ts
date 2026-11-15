@@ -65,7 +65,7 @@ describe("CtGuestsModule with the snapshot cache", () => {
     await mod.authorize({ username: "alice" } as any);
 
     state.values = [{ id: 2, value: JSON.stringify({ username: "broken" }) }];
-    await expect(mod.refresh()).rejects.toThrow(/validation failed/); // the snapshot is kept
+    await expect(mod.refresh()).rejects.toThrow(/no valid guest record/); // the snapshot is kept
     const res: any = await mod.authorize({ username: "alice" } as any);
     expect(res).toBeInstanceOf(ChallengeResponse);
   });

@@ -49,13 +49,33 @@ describe("loadGuestsSnapshot", () => {
     expect(snap.entries).toEqual({});
   });
 
-  it("fails when an entry is invalid", async () => {
-    const bad = { id: 2, value: JSON.stringify({ username: "x" }) };
-    await expect(loadGuestsSnapshot(makeClient({ values: [guest("a"), bad] }), makeLogger(), noRules)).rejects.toThrow(/validation failed/);
+  it("invalid guest record is skipped, the others load", async () => {
+    const logger = makeLogger();
+    const bad = { id: 2, value: JSON.stringify({ username: "x", password: "secret-pw" }) };
+    const notJson = { id: 7, value: "{nope secret-pw" };
+    const snap = await loadGuestsSnapshot(makeClient({ values: [guest("a"), bad, notJson] }), logger, noRules);
+    expect(Object.keys(snap.entries)).toEqual(["a"]);
+    expect(logger.error).toHaveBeenCalledTimes(2);
+    const logs = logger.error.mock.calls.map((c: any[]) => JSON.stringify(c));
+    expect(logs.some((m: string) => m.includes("x"))).toBe(true);
+    expect(logs.some((m: string) => m.includes("7"))).toBe(true);
+    expect(logs.some((m: string) => m.includes("secret-pw"))).toBe(false);
   });
 
-  it("fails when an entry is not JSON", async () => {
-    await expect(loadGuestsSnapshot(makeClient({ values: [{ id: 1, value: "{nope" }] }), makeLogger(), noRules)).rejects.toThrow(/Failed to parse/);
+  it("all guest records invalid fails the refresh", async () => {
+    const bad = { id: 2, value: JSON.stringify({ username: "x" }) };
+    await expect(
+      loadGuestsSnapshot(makeClient({ values: [bad, { id: 3, value: "{nope" }] }), makeLogger(), noRules)
+    ).rejects.toThrow(/no valid guest record among 2/);
+  });
+
+  it("an answer that is not a list fails the refresh", async () => {
+    await expect(loadGuestsSnapshot(makeClient({ values: { data: [] } as any }), makeLogger(), noRules)).rejects.toThrow();
+  });
+
+  it("a list of only duplicate usernames is not a format change", async () => {
+    const snap = await loadGuestsSnapshot(makeClient({ values: [guest("d"), guest("D")] }), makeLogger(), noRules);
+    expect(snap.entries).toEqual({});
   });
 
   it("fails when the guests category is missing", async () => {
