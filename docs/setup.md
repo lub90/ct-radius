@@ -104,13 +104,13 @@ ct-radius fetches the encrypted password from the ct-pass-store backend and decr
 
 ## Create the machine client key and register it in ct-pass-store
 
-ct-radius identifies itself to the ct-pass-store backend with an Ed25519 key. This key is separate from the decryption key. Create it once with the `keygen` command, before the first start of the container. Run this in the folder you created for your Docker container (it must contain `var.env`, in which you have set `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, the passphrase of the new key):
+ct-radius identifies itself to the ct-pass-store backend with an Ed25519 key. This key is separate from the decryption key. Create it once with the `keygen` command, before the first start of the container. The Docker image must already be built (see "Building the docker container" above). Run the command in the folder you created for your Docker container. Its `var.env` must contain `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, the passphrase of the new key (the file is explained under [Add credentials](#add-credentials)):
 
 ```bash
-docker run --rm -v "$PWD:/out" --env-file ./var.env ct-radius-server:latest node /ct-radius/dist/index.js keygen --out /out/machine-client.pem
+docker run --rm -v "$PWD:/out" -v "$PWD/var.env:/in/var.env:ro" ct-radius-server:latest node /ct-radius/dist/index.js keygen --out /out/machine-client.pem --env /in/var.env
 ```
 
-Options: `--out <path>` (required), `--env <path>` (read the passphrase from this env file instead of the environment) and `--client-id <id>` (default `ct-radius`; 3-40 characters of `a-z`, `0-9`, `-`). `keygen` refuses to overwrite an existing file and writes the key with mode `600`.
+Options: `--out <path>` (required), `--env <path>` (read the environment variables, i.e. the passphrase, from this file the same way ct-radius does at runtime, so quotes around values are handled correctly) and `--client-id <id>` (default `ct-radius`; 3-40 characters of `a-z`, `0-9`, `-`). Do not pass `var.env` with Docker's `--env-file` here, as that would include the quotes in the passphrase. `keygen` refuses to overwrite an existing file and writes the key with mode `600`.
 
 The command prints the client id and the public key. Then a member of ct-pass-store's admin group adds the client on the extension's access page with:
 
