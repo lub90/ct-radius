@@ -4,12 +4,14 @@ import {
     fromLocalInput,
     generatePassword,
     generateUsername,
+    initialVlan,
     passwordProblems,
     toLocalInput,
     toSavedGuest,
     vlanField
 } from "@/guests/guestRules";
 import { ALLOWED_CHARS, SYMBOLS } from "@/../../typescript/src/types/isAllowedString";
+import { SettingsSchema } from "@/types/SettingsSchema";
 import type { Settings } from "@/types/SettingsSchema";
 
 function settings(over: Record<string, unknown> = {}): Settings {
@@ -105,5 +107,25 @@ describe("toSavedGuest", () => {
         expect(g.assignedVlan).toBe(0);
         expect(g.valid.from).toBe("2026-06-01T07:30:00.000Z");
         expect(g.comment).toBe("");
+    });
+});
+
+describe("initialVlan", () => {
+    it("prefills a listed default, including VLAN 0", () => {
+        expect(initialVlan(settings({ defaultVlan: 0 }))).toBe(0);
+    });
+    it("is null when the default is not listed", () => {
+        expect(initialVlan(settings({ defaultVlan: 5 }))).toBeNull();
+    });
+    it("is null without VLANs", () => {
+        expect(initialVlan(settings({ allowedVlans: [], defaultVlan: 0 }))).toBeNull();
+    });
+});
+
+describe("SettingsSchema", () => {
+    it("keeps the optional specialChars setting", () => {
+        const parsed = SettingsSchema.parse({ ...settings(), specialChars: "!?" });
+        expect(parsed.specialChars).toBe("!?");
+        expect(allowedSpecialChars(parsed)).toBe("!?");
     });
 });

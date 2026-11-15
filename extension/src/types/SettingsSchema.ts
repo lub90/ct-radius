@@ -19,6 +19,8 @@ export const SettingsSchema = z.object({
   usernamePrefix: z.string().trim().nonempty(),
 
   guestSSID: z.string().trim().nonempty(),
+
+  specialChars: z.string().optional(),
 });
 
 export type Settings = z.infer<

@@ -43,7 +43,7 @@
             </v-list>
 
             <!-- VLAN -->
-            <v-select v-if="vlanFieldState.visible" label="Assigned VLAN" :items="vlanItems" item-title="label" item-value="id"
+            <v-select v-if="vlanFieldState.visible" label="Assigned VLAN" :items="vlanItems" item-title="label" item-value="id" :clearable="!vlanFieldState.required"
                 :model-value="guest.assignedVlan" :rules="vlanFieldState.required ? [rules.requiredVlan] : []"
                 @update:model-value="val => updateField('assignedVlan', val)" />
 

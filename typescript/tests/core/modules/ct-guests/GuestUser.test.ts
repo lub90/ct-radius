@@ -448,7 +448,6 @@ describe("GuestUser", () => {
         });
 
         // TODO: Add test for reject NaN VLAN Id
-        // TODO: Add test for reject null and undefined VLAN Id
 
         it("rejects non-numeric VLAN ID", () => {
             const testCases = [

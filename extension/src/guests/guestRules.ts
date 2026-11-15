@@ -32,8 +32,13 @@ export function vlanField(settings: Settings): { visible: boolean; required: boo
     return { visible, required: visible && settings.vlanRequired };
 }
 
+/** Pre-filled VLAN of the create form: the default only if it is offered (VLAN 0 counts), else none. */
+export function initialVlan(settings: Settings): number | null {
+    return settings.allowedVlans.some(v => v.id === settings.defaultVlan) ? settings.defaultVlan : null;
+}
+
 export function allowedSpecialChars(settings: Settings): string {
-    const configured = (settings as { specialChars?: string }).specialChars ?? SYMBOLS;
+    const configured = settings.specialChars ?? SYMBOLS;
     const kept = [...configured].filter(c => SYMBOLS.includes(c)).join("");
     return kept.length > 0 ? kept : SYMBOLS;
 }
