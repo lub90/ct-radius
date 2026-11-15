@@ -164,6 +164,7 @@ describe("CtGuestsModule constructor", () => {
     const configWithVlansRequired = {
       ...baseConfig,
       vlansRequired: true,
+      allowedVlans: [10],
     };
 
     const module = new CtGuestsModule(mockClient, configWithVlansRequired, mockLogger);

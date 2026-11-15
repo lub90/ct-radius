@@ -66,7 +66,10 @@ export class CtGuestsModule implements AuthModule {
     if (this.directory === null) {
       this.directory = new SnapshotCache<GuestUser>({
         cachePath: this.config.cachePath,
-        load: () => loadGuestsSnapshot(this.churchtoolsClient, this.logger),
+        load: () => loadGuestsSnapshot(this.churchtoolsClient, this.logger, {
+          allowedVlans: this.config.allowedVlans,
+          vlansRequired: this.config.vlansRequired
+        }),
         unknownTtlMs: this.config.unknownNameSeconds * 1000,
         maxAgeMs: this.config.maxSnapshotAgeSeconds * 1000,
         logger: this.logger
@@ -107,19 +110,21 @@ export class CtGuestsModule implements AuthModule {
 
       // Check if VLAN is required and assigned
       if (this.config.vlansRequired && guestUser.assignedVlan === undefined) {
-        throw new Error(
-          `Guest user '${guestUser.username}' has no VLAN assigned, but VLANs are required`
+        this.logger.info(
+          `Guest user '${guestUser.username}' has no VLAN assigned, but VLANs are required - denying access`
         );
+        return new RejectResponse();
       }
 
-      // Check that assignedVlan is allowed
+      // Check that assignedVlan is allowed (an empty allowedVlans list allows no VLAN)
       if (
         guestUser.assignedVlan !== undefined &&
         !this.config.allowedVlans.includes(guestUser.assignedVlan)
       ) {
-        throw new Error(
-          `Guest user '${guestUser.username}' is assigned to VLAN ${guestUser.assignedVlan}, which is not allowed`
+        this.logger.info(
+          `Guest user '${guestUser.username}' is assigned to VLAN ${guestUser.assignedVlan}, which is not in allowedVlans - denying access`
         );
+        return new RejectResponse();
       }
 
       // Check if vlan is requested and the same as returned vlan

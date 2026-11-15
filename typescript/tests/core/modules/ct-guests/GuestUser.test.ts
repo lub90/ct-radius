@@ -415,14 +415,20 @@ describe("GuestUser", () => {
             expect(GuestUserSchema.safeParse(guestUser).success).toBe(false);
         });
 
-        it("rejects null VLAN ID", () => {
+        it("treats null VLAN ID as no VLAN", () => {
             const guestUser = {
                 username: "testuser",
                 password: "password123",
                 valid: { from: new Date(), to: new Date() },
                 assignedVlan: null,
             };
-            expect(GuestUserSchema.safeParse(guestUser).success).toBe(false);
+            const result = GuestUserSchema.safeParse(guestUser);
+            expect(result.success).toBe(true);
+            if (result.success) {
+                expect(result.data.assignedVlan).toBeUndefined();
+                // re-parsing a stored snapshot entry keeps working
+                expect(GuestUserSchema.safeParse(result.data).success).toBe(true);
+            }
         });
 
 
@@ -447,7 +453,6 @@ describe("GuestUser", () => {
         it("rejects non-numeric VLAN ID", () => {
             const testCases = [
                 { assignedVlan: "20" },
-                { assignedVlan: null },
                 { assignedVlan: [] },
             ];
 

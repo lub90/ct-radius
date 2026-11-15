@@ -6,6 +6,11 @@ import type { GuestUser } from "./GuestUser.js";
 import { GuestUserSchema } from "./GuestUser.js";
 import { CT_GUESTS } from "./constants.js";
 
+export interface VlanRules {
+  allowedVlans: number[];
+  vlansRequired: boolean;
+}
+
 const normalize = (name: string): string => name.trim().toLowerCase();
 
 function parseEntry(entry: any): GuestUser {
@@ -27,13 +32,27 @@ function parseEntry(entry: any): GuestUser {
   return result.data;
 }
 
+/** Warns when the VLAN rules would make authorize reject this guest (never logs the password). */
+function warnAboutVlanRules(guest: GuestUser, rules: VlanRules, logger: pino.Logger): void {
+  if (guest.assignedVlan === undefined) {
+    if (rules.vlansRequired) {
+      logger.warn(`Guest '${guest.username}' has no VLAN, but vlansRequired is true: this guest will be denied`);
+    }
+  } else if (!rules.allowedVlans.includes(guest.assignedVlan)) {
+    logger.warn(
+      `Guest '${guest.username}' has VLAN ${guest.assignedVlan}, which is not in allowedVlans: this guest will be denied`
+    );
+  }
+}
+
 /**
  * Loads all guests of the ctradius extension in one go. Throws on any failure (also when the
  * extension or the category is missing), so a cache keeps its old snapshot. An empty list is valid.
  */
 export async function loadGuestsSnapshot(
   client: ChurchToolsClientType,
-  logger: pino.Logger
+  logger: pino.Logger,
+  rules: VlanRules
 ): Promise<SnapshotLoad<GuestUser>> {
   let rawData: any[];
   try {
@@ -61,7 +80,9 @@ export async function loadGuestsSnapshot(
       logger.warn({ username: name }, "Guest username is used by several guests and is ignored");
       continue;
     }
-    entries[name] = guests[0]!;
+    const guest = guests[0]!;
+    entries[name] = guest;
+    warnAboutVlanRules(guest, rules, logger);
   }
   return { entries };
 }

@@ -11,7 +11,11 @@ export const GuestUserSchema = z.object({
     from: z.coerce.date(),
     to: z.coerce.date(),
   }),
-  assignedVlan: z.number().int().nonnegative("VLAN must be non-negative").optional(),
+  // ChurchTools may send null for "no VLAN"; that means the same as a missing value
+  assignedVlan: z.preprocess(
+    (value) => (value === null ? undefined : value),
+    z.number().int().nonnegative("VLAN must be non-negative").optional()
+  ),
   comment: z.string().optional(),
 });
 

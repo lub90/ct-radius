@@ -24,7 +24,7 @@ describe("CtGuestsConfigSchema", () => {
     });
 
     it("accepts vlansRequired=true", () => {
-      const config = { ...validConfig, vlansRequired: true };
+      const config = { ...validConfig, vlansRequired: true, allowedVlans: [10] };
       const result = CtGuestsConfigSchema.safeParse(config);
       expect(result.success).toBe(true);
       if (result.success) {
