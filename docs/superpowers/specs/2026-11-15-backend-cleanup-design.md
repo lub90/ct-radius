@@ -164,6 +164,11 @@ decryption, but gets the ciphertext from the backend instead of `ExtensionData`:
     timeout) → throw an error whose message carries status, `type` slug, `title` and `detail` (never the token). The
     existing error path turns it into a reject and logs it as `error`.
   - Compare the full `type` URI, not only the fragment, so a foreign server can't fake it with a matching slug.
+- **The backend authenticates through HTTPS.** The public key isn't secret (it's in ChurchTools), so a fake backend
+  could hand out the ciphertext of a password it knows and log in to WiFi as anyone. Certificate checking therefore
+  stays at Node's default (chain and hostname verified): no custom agent or dispatcher that weakens it, and
+  ct-radius refuses to start if `NODE_TLS_REJECT_UNAUTHORIZED` is `0`. `aud` ties each token to the configured
+  backend URL, so a token that ends up elsewhere is useless there.
 - Remove the `ExtensionData` dependency and the `passwordStore` constants from ct-groups. ct-guests keeps
   `ExtensionData`.
 
