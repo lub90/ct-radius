@@ -1,3 +1,4 @@
+import { loggableError } from "../../errors/loggableError.js";
 import type { GlobalPermissions } from '../types/ct-types.ts';
 
 export class Permissions {
@@ -24,7 +25,7 @@ export class Permissions {
 
     } catch (error) {
 
-      console.error('Failed to fetch global permissions:', error);
+      console.error('Failed to fetch global permissions:', loggableError(error));
       throw error;
 
     }

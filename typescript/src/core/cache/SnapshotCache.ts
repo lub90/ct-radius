@@ -2,6 +2,7 @@ import Keyv from "keyv";
 import KeyvSqlite from "@keyv/sqlite";
 import type pino from "pino";
 import { withRefreshLock } from "./RefreshLock.js";
+import { loggableError } from "../../errors/loggableError.js";
 import { RefreshFailureRecord, loginBudgetRemainingMs, withDeadline } from "./LoginRefreshLimits.js";
 
 export interface Snapshot<T> {
@@ -45,6 +46,7 @@ type LoginRefresh<T> =
 
 const normalize = (name: string): string => name.trim().toLowerCase();
 const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)));
+
 
 /**
  * A whole-list cache in one SQLite file, shared by the login processes and the refresh job
@@ -123,7 +125,7 @@ export class SnapshotCache<T> {
       if (!result.ok) {
         // No current list, so don't mark the name.
         if (result.reason === "failed") {
-          this.logger.error({ err: result.error }, `Refresh for unknown name "${name}" failed`);
+          this.logger.error({ err: loggableError(result.error) }, `Refresh for unknown name "${name}" failed`);
         } else {
           this.logger.info(`No refresh for unknown name "${name}": ${result.error.message}`);
         }
@@ -250,7 +252,7 @@ export class SnapshotCache<T> {
   private logStaleUse(snapshot: Snapshot<T>, error: unknown): void {
     const minutes = Math.floor((this.now() - snapshot.createdAt) / 60_000);
     this.logger.error(
-      { err: error, snapshotAgeMinutes: minutes },
+      { err: loggableError(error), snapshotAgeMinutes: minutes },
       `Refresh failed; using the old snapshot from ${minutes} minutes ago`
     );
   }

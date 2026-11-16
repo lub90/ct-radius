@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vitest";
 import { ChallengeResponse, RejectResponse } from "../../../../../src/types/RadiusResponse";
 import { CtGroupsModule } from "../../../../../src/core/modules/ct-groups/CtGroupsModule";
 import { tmpdir } from "os";
@@ -8,9 +8,16 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 
+const tempDirs: string[] = [];
 function makeTempCachePath() {
-    return join(tmpdir(), `ct-cache-${randomUUID()}.sqlite`);
+    const dir = fs.mkdtempSync(join(tmpdir(), "ct-cache-"));
+    tempDirs.push(dir);
+    return join(dir, `${randomUUID()}.sqlite`);
 }
+
+afterAll(() => {
+    for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
 
 function fakeClient() { return {} as any; }
 function fakeLogger() { return { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any; }
@@ -58,6 +65,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
         const res: any = await mod.authorize({ username: "ida" } as any);
         expect(res).toBeInstanceOf(ChallengeResponse);
         expect(res.cleartextPassword).toBe("Test1234!pass");
+        expect(String(res)).toBe(["Cleartext-Password := \"Test1234!pass\"", "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 10"].join("\n"));
         expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/v1\/entries\/42$/);
     });
 
@@ -77,7 +85,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             const res = await mod.authorize(req);
             expect(res).toBeNull();
             expect(userdata.lookup).toHaveBeenCalledWith("alice");
-            expect(spyUD).toHaveBeenCalled();
+            expect(spyUD).toHaveBeenCalledTimes(1);
             expect(spyPwd).not.toHaveBeenCalled();
         });
 
@@ -93,8 +101,9 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const res = await mod.authorize(req);
             expect(res).toBeInstanceOf(RejectResponse);
+            expect(String(res)).toBe("Auth-Type := Reject");
             expect(userdata.lookup).toHaveBeenCalledWith("bob");
-            expect(spyUD).toHaveBeenCalled();
+            expect(spyUD).toHaveBeenCalledTimes(1);
             expect(spyPwd).not.toHaveBeenCalled();
         });
 
@@ -111,8 +120,9 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const res = await mod.authorize(req);
             expect(res).toBeInstanceOf(RejectResponse);
+            expect(String(res)).toBe("Auth-Type := Reject");
             expect(userdata.lookup).toHaveBeenCalledWith("charlie");
-            expect(spyPwd).toHaveBeenCalled();
+            expect(spyPwd).toHaveBeenCalledTimes(1);
             expect(pwd.getCleartextPwd).toHaveBeenCalledWith(3);
         });
 
@@ -133,6 +143,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(resAllowed).toBeInstanceOf(ChallengeResponse);
             const crAllowed: any = resAllowed;
             expect(crAllowed.vlan?.tunnelPrivateGroupId).toBe(30);
+            expect(String(crAllowed)).toBe(['Cleartext-Password := "pwd"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 30"].join("\n"));
             expect(crAllowed.vlan?.tunnelType).toBe(13);
             expect(crAllowed.vlan?.tunnelMediumType).toBe(6);
             expect(userdata.lookup).toHaveBeenCalledWith("gina");
@@ -143,6 +154,8 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             const resDenied = await mod.authorize(deniedReq);
 
             expect(resDenied).toBeInstanceOf(RejectResponse);
+
+            expect(String(resDenied)).toBe("Auth-Type := Reject");
         });
 
         it("calls underlying services with correct args and propagates errors", async () => {
@@ -208,6 +221,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             const cr: any = res;
             expect(cr.cleartextPassword).toBe("secret");
             expect(cr.vlan).toBeUndefined();
+            expect(String(cr)).toBe('Cleartext-Password := "secret"');
             expect(userdata.lookup).toHaveBeenCalledWith("dave");
             expect(pwd.getCleartextPwd).toHaveBeenCalledWith(4);
         });
@@ -223,6 +237,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const res = await mod.authorize(req);
             expect(res).toBeInstanceOf(RejectResponse);
+            expect(String(res)).toBe("Auth-Type := Reject");
         });
     });
 
@@ -244,6 +259,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             expect(res.vlan?.tunnelPrivateGroupId).toBe(0);
             expect(res.toString()).toContain("Ct-Tunnel-Private-Group-Id := 0");
+            expect(String(res)).toBe(['Cleartext-Password := "Test1234!pass"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 0"].join("\n"));
         });
 
         it("assignment to VLAN 0 is assigned", async () => {
@@ -251,6 +267,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             expect(res.vlan?.tunnelPrivateGroupId).toBe(0);
             expect(res.toString()).toContain("Ct-Tunnel-Private-Group-Id := 0");
+            expect(String(res)).toBe(['Cleartext-Password := "Test1234!pass"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 0"].join("\n"));
         });
 
         it("requested VLAN 0 is honored", async () => {
@@ -258,6 +275,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             expect(res.vlan?.tunnelPrivateGroupId).toBe(0);
             expect(res.toString()).toContain("Ct-Tunnel-Private-Group-Id := 0");
+            expect(String(res)).toBe(['Cleartext-Password := "Test1234!pass"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 0"].join("\n"));
         });
     });
 
@@ -282,6 +300,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             const cr: any = res;
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(10);
+            expect(String(cr)).toBe(['Cleartext-Password := "pwd"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 10"].join("\n"));
             expect(cr.vlan?.tunnelType).toBe(13);
             expect(cr.vlan?.tunnelMediumType).toBe(6);
             expect(userdata.lookup).toHaveBeenCalledWith("erin");
@@ -299,6 +318,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const res = await mod.authorize(req);
             expect(res).toBeInstanceOf(RejectResponse);
+            expect(String(res)).toBe("Auth-Type := Reject");
         });
 
         it("accepts requested VLAN that matches the default VLAN", async () => {
@@ -317,6 +337,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             const cr: any = res;
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(10);
+            expect(String(cr)).toBe(['Cleartext-Password := "pwd"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 10"].join("\n"));
             expect(cr.vlan?.tunnelType).toBe(13);
             expect(cr.vlan?.tunnelMediumType).toBe(6);
         });
@@ -343,6 +364,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             const cr: any = res;
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(20);
+            expect(String(cr)).toBe(['Cleartext-Password := "pwd"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 20"].join("\n"));
             expect(cr.vlan?.tunnelType).toBe(13);
             expect(cr.vlan?.tunnelMediumType).toBe(6);
             expect(userdata.lookup).toHaveBeenCalledWith("frank");
@@ -366,6 +388,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             const cr: any = res;
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(22);
+            expect(String(cr)).toBe(['Cleartext-Password := "pwd"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 22"].join("\n"));
             expect(cr.vlan?.tunnelType).toBe(13);
             expect(cr.vlan?.tunnelMediumType).toBe(6);
         });
@@ -381,6 +404,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const res = await mod.authorize(req);
             expect(res).toBeInstanceOf(RejectResponse);
+            expect(String(res)).toBe("Auth-Type := Reject");
         });
 
         it("assigns first matching VLAN when user has multiple matching assignments", async () => {
@@ -400,6 +424,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             const cr: any = res;
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(22);
+            expect(String(cr)).toBe(['Cleartext-Password := "pwd"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 22"].join("\n"));
             expect(cr.vlan?.tunnelType).toBe(13);
             expect(cr.vlan?.tunnelMediumType).toBe(6);
         });
@@ -427,6 +452,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             const cr: any = res;
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(10);
+            expect(String(cr)).toBe(['Cleartext-Password := "pwd"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 10"].join("\n"));
             expect(cr.vlan?.tunnelType).toBe(13);
             expect(cr.vlan?.tunnelMediumType).toBe(6);
         });
@@ -448,6 +474,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             const cr: any = res;
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(20);
+            expect(String(cr)).toBe(['Cleartext-Password := "pwd"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 20"].join("\n"));
             expect(cr.vlan?.tunnelType).toBe(13);
             expect(cr.vlan?.tunnelMediumType).toBe(6);
         });
@@ -469,6 +496,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             const cr: any = res;
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(10);
+            expect(String(cr)).toBe(['Cleartext-Password := "pwd"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 10"].join("\n"));
             expect(cr.vlan?.tunnelType).toBe(13);
             expect(cr.vlan?.tunnelMediumType).toBe(6);
         });
@@ -490,6 +518,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             const cr: any = res;
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(30);
+            expect(String(cr)).toBe(['Cleartext-Password := "pwd"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 30"].join("\n"));
             expect(cr.vlan?.tunnelType).toBe(13);
             expect(cr.vlan?.tunnelMediumType).toBe(6);
         });
@@ -505,6 +534,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const res = await mod.authorize(req);
             expect(res).toBeInstanceOf(RejectResponse);
+            expect(String(res)).toBe("Auth-Type := Reject");
         });
 
         it("rejects if user has no wifi access even if matching assignmentsIfRequested group", async () => {
@@ -518,6 +548,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const res = await mod.authorize(req);
             expect(res).toBeInstanceOf(RejectResponse);
+            expect(String(res)).toBe("Auth-Type := Reject");
         });
     });
 
@@ -542,6 +573,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             const cr: any = res;
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(20);
+            expect(String(cr)).toBe(['Cleartext-Password := "pwd"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 20"].join("\n"));
         });
 
         it("assigns default VLAN when user has no assignment match", async () => {
@@ -561,6 +593,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             const cr: any = res;
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(10);
+            expect(String(cr)).toBe(['Cleartext-Password := "pwd"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 10"].join("\n"));
         });
 
         it("accepts requested VLAN that matches the default VLAN", async () => {
@@ -580,6 +613,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             const cr: any = res;
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(10);
+            expect(String(cr)).toBe(['Cleartext-Password := "pwd"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 10"].join("\n"));
         });
 
         it("rejects requested VLAN that does not match any assignment or default", async () => {
@@ -593,6 +627,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const res = await mod.authorize(req);
             expect(res).toBeInstanceOf(RejectResponse);
+            expect(String(res)).toBe("Auth-Type := Reject");
         });
     });
 
@@ -617,6 +652,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             const cr: any = res;
             expect(cr.vlan).toBeUndefined();
+            expect(String(cr)).toBe('Cleartext-Password := "pwd"');
         });
 
         it("assigns correct VLAN when user requests and matches assignmentsIfRequested", async () => {
@@ -636,6 +672,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(res).toBeInstanceOf(ChallengeResponse);
             const cr: any = res;
             expect(cr.vlan?.tunnelPrivateGroupId).toBe(20);
+            expect(String(cr)).toBe(['Cleartext-Password := "pwd"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 20"].join("\n"));
         });
 
         it("rejects when user requests VLAN but does not have matching assignmentsIfRequested group", async () => {
@@ -649,6 +686,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const res = await mod.authorize(req);
             expect(res).toBeInstanceOf(RejectResponse);
+            expect(String(res)).toBe("Auth-Type := Reject");
         });
 
         it("rejects when user requests VLAN that does not match any assignmentsIfRequested VLAN", async () => {
@@ -662,6 +700,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
             const res = await mod.authorize(req);
             expect(res).toBeInstanceOf(RejectResponse);
+            expect(String(res)).toBe("Auth-Type := Reject");
         });
     });
 

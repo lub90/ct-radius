@@ -1,0 +1,71 @@
+# Checks for the ChurchTools extension (extension/): typecheck, unit and view tests, build and build check.
+# Not here, by design: the contract run and any browser run need a ChurchTools instance (docs/testing.md).
+name: Extension
+
+on:
+  push:
+    paths:
+      - 'extension/**'
+      - 'typescript/src/types/**'
+      - 'typescript/src/core/modules/ct-guests/**'
+      - 'typescript/package-lock.json'
+      - '.github/workflows/extension.yml'
+  pull_request:
+    paths:
+      - 'extension/**'
+      - 'typescript/src/types/**'
+      - 'typescript/src/core/modules/ct-guests/**'
+      - 'typescript/package-lock.json'
+      - '.github/workflows/extension.yml'
+
+# Read only, explicitly.
+permissions:
+  contents: read
+
+concurrency:
+  group: extension-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Node 24 LTS, as in ct-pass-store: check-dist imports a .ts file (type stripping, Node >= 23.6).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            extension/package-lock.json
+            typescript/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The extension imports typescript/src/core/modules/ct-guests/GuestUser.ts, which imports zod from
+      # typescript/node_modules.
+      - name: Install dependencies of typescript/ (imported by the extension)
+        working-directory: typescript
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Tests
+        run: npm test
+
+      # `npm run build` = tsc + vite build + scripts/check-dist.mjs. Without .env and private sources the build
+      # check runs its built-in patterns and prints "CI mode".
+      - name: Build and build check
+        run: npm run build
+
+      - name: Security audit
+        run: npm audit --audit-level=high

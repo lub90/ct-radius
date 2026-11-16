@@ -1,0 +1,81 @@
+# Checks for the ct-radius login path: unit, fake-contract, parity and guard tests, the build, and the FreeRADIUS
+# end-to-end runs (fake ct-radius and the real build, both against local fakes). No credentials, no ChurchTools, no
+# backend. The contract run (`npm run test:contract`) is by hand only, see docs/testing.md.
+name: ct-radius
+
+on:
+  push:
+    paths:
+      - 'typescript/**'
+      - 'freeradius-configs/**'
+      - 'setup/**'
+      - 'extension/src/guests/**'
+      - '.github/workflows/ct-radius.yml'
+  pull_request:
+    paths:
+      - 'typescript/**'
+      - 'freeradius-configs/**'
+      - 'setup/**'
+      - 'extension/src/guests/**'
+      - '.github/workflows/ct-radius.yml'
+
+# Read only, explicitly.
+permissions:
+  contents: read
+
+concurrency:
+  group: ct-radius-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ct-radius:
+    # Pinned: the FreeRADIUS/eapol_test packages must match the product image (FROM ubuntu:24.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: typescript
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: typescript/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Tests
+        run: npm test -- --run
+
+      - name: Build
+        run: npm run build
+
+      # eapol_test is the client of the FreeRADIUS runs. The script itself downloads the freeradius packages
+      # (`apt-get download`, needs the package index) and unpacks them without root, so only their runtime
+      # libraries are installed here, not the freeradius package (it would start a service on port 1812).
+      - name: Install eapol_test and the FreeRADIUS runtime libraries
+        working-directory: .
+        run: |
+          sudo apt-get update
+          libs=$(apt-cache depends freeradius | awk '/^  Depends: [^<]/ {print $2}' | grep -v -e '^freeradius-' -e '^libfreeradius')
+          sudo apt-get install -y --no-install-recommends eapoltest openssl $libs
+
+      # Fixed ports 1812, 1813 and 18120 on 127.0.0.1: never run both scripts at the same time.
+      - name: FreeRADIUS login tests (fake ct-radius)
+        working-directory: .
+        run: bash freeradius-configs/tests/run-eap-tests.sh
+
+      - name: FreeRADIUS login tests (real ct-radius, local fakes)
+        working-directory: .
+        run: bash freeradius-configs/tests/run-eap-tests.sh --real
+
+      - name: Security audit
+        run: npm audit --audit-level=high

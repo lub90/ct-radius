@@ -37,6 +37,10 @@ Additionally, we are currently working on another extension to ChurchTools that 
 
 - 🛠️ **Under review: Full RADIUS server management via ChurchTools extension:** A future extension will allow administrators to configure and control the entire ct-radius setup directly from within ChurchTools, simplifying management and reducing the need for manual server-side adjustments. — Yet, this might also lead to inconsistencies within your network setup. As such, we are currently discussing whether we will implement this feature. Feel free, to share your opinion.
 
+## 🧪 Testing
+
+The test layers, what CI runs and what is run by hand: [docs/testing.md](./docs/testing.md).
+
 ## ⚙️ Setup
 
 Setting up ct-radius requires a few steps, but is - in general - easy. Please follow the instructions [here](./docs/setup.md) to setup an individual instance of ct-radius for your church.
@@ -51,6 +55,10 @@ You can reach out and share your feedback or code either through:
 - [ChurchTools Forum](https://forum.church.tools/user/lubl)  
 
 Together we can make this project stronger.
+
+### 🛠️ Development
+
+Run `bash scripts/install-hooks.sh` once after cloning. It enables a pre-commit hook that runs [gitleaks](https://github.com/gitleaks/gitleaks) (secret patterns) and `scripts/check-private.mjs` (private terms; they are read from a local ct-pass-store checkout, see the header of that script) on every commit.
 
 
 ## 📝 TODOs

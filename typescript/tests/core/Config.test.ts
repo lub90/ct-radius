@@ -5,6 +5,10 @@ import { FileMocker } from "../helpers/FileMocker";
 import { ConsoleChecker } from "../helpers/ConsoleChecker";
 import dotenv from "dotenv";
 import fs from "node:fs";
+import path from "node:path";
+
+// Test names use paths relative to the tests folder, so they (and snapshot keys) don't depend on the checkout location.
+const rel = (p: string) => path.relative("./tests", p);
 
 describe("Config validation using fixtures", () => {
   const fixtures = new FixtureLoader("./tests/fixtures");
@@ -34,7 +38,7 @@ describe("Config validation using fixtures", () => {
     });
 
     for (const [index, filePath] of validConfigs.entries()) {
-      it(`valid config ${filePath} should load successfully`, () => {
+      it(`valid config ${rel(filePath)} should load successfully`, () => {
         const mocker = new FileMocker();
         const configPath = mocker.createFileFromPath("config.json", filePath);
         const envPath = mocker.createFileFromPath("var.env", validEnvs[0]);
@@ -92,7 +96,7 @@ describe("Config validation using fixtures", () => {
     });
 
     for (const [index, filePath] of invalidConfigs.entries()) {
-      it(`invalid config ${filePath} should throw`, () => {
+      it(`invalid config ${rel(filePath)} should throw`, () => {
         const mocker = new FileMocker();
         const configPath = mocker.createFileFromPath("config.json", filePath);
 
@@ -125,7 +129,7 @@ describe("Config validation using fixtures", () => {
     });
 
     for (const [index, envFixturePath] of validEnvPaths.entries()) {
-      it(`valid env ${envFixturePath} should load env variables correctly`, () => {
+      it(`valid env ${rel(envFixturePath)} should load env variables correctly`, () => {
         const envContent = fs.readFileSync(envFixturePath, "utf-8");
         const parsedEnv = dotenv.parse(envContent);
 
@@ -187,7 +191,7 @@ describe("Config validation using fixtures", () => {
     });
 
     for (const [index, envFixturePath] of invalidEnvPaths.entries()) {
-      it(`invalid env ${envFixturePath} should throw when loading config`, () => {
+      it(`invalid env ${rel(envFixturePath)} should throw when loading config`, () => {
         const mocker = new FileMocker();
         const configPath = mocker.createFileFromPath(
           "config.json",

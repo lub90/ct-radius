@@ -75,6 +75,7 @@ describe("CtGuestsModule.authorize()", () => {
 
     expect(result).toBeInstanceOf(ChallengeResponse);
     expect(result?.cleartextPassword).toBe("pw123");
+    expect(String(result)).toBe('Cleartext-Password := "pw123"');
   });
 
   // ---------------------------------------------------------------------------
@@ -94,6 +95,8 @@ describe("CtGuestsModule.authorize()", () => {
     const result = await module.authorize(req);
 
     expect(result).toBeInstanceOf(RejectResponse);
+
+    expect(String(result)).toBe("Auth-Type := Reject");
   });
 
   it("rejects user when validity period has not started yet", async () => {
@@ -110,6 +113,8 @@ describe("CtGuestsModule.authorize()", () => {
     const result = await module.authorize(req);
 
     expect(result).toBeInstanceOf(RejectResponse);
+
+    expect(String(result)).toBe("Auth-Type := Reject");
   });
 
   // ---------------------------------------------------------------------------
@@ -137,6 +142,7 @@ describe("CtGuestsModule.authorize()", () => {
     expect(result).toBeInstanceOf(ChallengeResponse);
     expect(result.vlan).toBeDefined();
     expect(result.vlan.tunnelPrivateGroupId).toBe(20);
+    expect(String(result)).toBe(['Cleartext-Password := "pw123"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 20"].join("\n"));
     expect(result.vlan.tunnelType).toBe(13);
     expect(result.vlan.tunnelMediumType).toBe(6);
   });
@@ -156,6 +162,7 @@ describe("CtGuestsModule.authorize()", () => {
 
     expect(result).toBeInstanceOf(ChallengeResponse);
     expect(result.vlan).toBeUndefined();
+    expect(String(result)).toBe('Cleartext-Password := "pw123"');
   });
 
   // ---------------------------------------------------------------------------
@@ -178,7 +185,7 @@ describe("CtGuestsModule.authorize()", () => {
     });
 
     const req: UserRequest = { username: "alice", requestedVlanId: undefined };
-    expect(await moduleWithVlanRequired.authorize(req)).toBeInstanceOf(RejectResponse);
+    expect(String(await moduleWithVlanRequired.authorize(req))).toBe("Auth-Type := Reject");
   });
 
   // ---------------------------------------------------------------------------
@@ -231,7 +238,7 @@ describe("CtGuestsModule.authorize()", () => {
 
       const req: UserRequest = { username: "alice", requestedVlanId: 99 };
 
-      expect(await moduleWithAllowed.authorize(req)).toBeInstanceOf(RejectResponse);
+      expect(String(await moduleWithAllowed.authorize(req))).toBe("Auth-Type := Reject");
     });
 
     it("rejects when returned VLAN is not in allowedVlans (vlansRequired=true, no requested VLAN)", async () => {
@@ -253,7 +260,7 @@ describe("CtGuestsModule.authorize()", () => {
 
       const req: UserRequest = { username: "alice", requestedVlanId: undefined };
 
-      expect(await moduleWithAllowed.authorize(req)).toBeInstanceOf(RejectResponse);
+      expect(String(await moduleWithAllowed.authorize(req))).toBe("Auth-Type := Reject");
     });
 
     it("rejects when returned VLAN is not in allowedVlans (vlansRequired=false)", async () => {
@@ -275,7 +282,7 @@ describe("CtGuestsModule.authorize()", () => {
 
       const req: UserRequest = { username: "alice", requestedVlanId: undefined };
 
-      expect(await moduleWithAllowed.authorize(req)).toBeInstanceOf(RejectResponse);
+      expect(String(await moduleWithAllowed.authorize(req))).toBe("Auth-Type := Reject");
     });
   });
 
@@ -305,6 +312,7 @@ describe("CtGuestsModule.authorize()", () => {
 
       const result = await moduleWithRequired.authorize(req);
       expect(result).toBeInstanceOf(RejectResponse);
+      expect(String(result)).toBe("Auth-Type := Reject");
     });
 
     it("rejects when user requests VLAN X and vlansRequired=true but backend returns no VLAN", async () => {
@@ -326,7 +334,7 @@ describe("CtGuestsModule.authorize()", () => {
 
       const req: UserRequest = { username: "alice", requestedVlanId: 30 };
 
-      expect(await moduleWithRequired.authorize(req)).toBeInstanceOf(RejectResponse);
+      expect(String(await moduleWithRequired.authorize(req))).toBe("Auth-Type := Reject");
     });
 
     it("rejects when user requests an allowed VLAN but backend returns no VLAN", async () => {
@@ -350,6 +358,7 @@ describe("CtGuestsModule.authorize()", () => {
 
       const result = await moduleWithAllowed.authorize(req);
       expect(result).toBeInstanceOf(RejectResponse);
+      expect(String(result)).toBe("Auth-Type := Reject");
     });
 
 
@@ -374,6 +383,7 @@ describe("CtGuestsModule.authorize()", () => {
 
       const result = await moduleWithAllowed.authorize(req);
       expect(result).toBeInstanceOf(RejectResponse);
+      expect(String(result)).toBe("Auth-Type := Reject");
     });
 
 
@@ -402,6 +412,7 @@ describe("CtGuestsModule.authorize()", () => {
       expect(result.cleartextPassword).toBe("pw123");
       expect(result.vlan).toBeDefined();
       expect(result.vlan.tunnelPrivateGroupId).toBe(30);
+      expect(String(result)).toBe(['Cleartext-Password := "pw123"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 30"].join("\n"));
       expect(result.vlan.tunnelType).toBe(13);
       expect(result.vlan.tunnelMediumType).toBe(6);
     });
@@ -507,6 +518,7 @@ describe("CtGuestsModule.authorize()", () => {
       expect(result).toBeInstanceOf(ChallengeResponse);
       expect(result.vlan).toBeDefined();
       expect(result.vlan.tunnelPrivateGroupId).toBe(0);
+      expect(String(result)).toBe(['Cleartext-Password := "pw123"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 0"].join("\n"));
     });
 
     it("guest with VLAN 0 in allowedVlans gets VLAN 0", async () => {
@@ -522,6 +534,7 @@ describe("CtGuestsModule.authorize()", () => {
 
       expect(result).toBeInstanceOf(ChallengeResponse);
       expect(result.vlan.tunnelPrivateGroupId).toBe(0);
+      expect(String(result)).toBe(['Cleartext-Password := "pw123"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 0"].join("\n"));
       expect(result.toString()).toContain("Ct-Tunnel-Private-Group-Id := 0");
     });
 
@@ -547,6 +560,7 @@ describe("CtGuestsModule.authorize()", () => {
       expect(result).toBeInstanceOf(ChallengeResponse);
       expect(result.vlan).toBeDefined();
       expect(result.vlan.tunnelPrivateGroupId).toBe(4094);
+      expect(String(result)).toBe(['Cleartext-Password := "pw123"', "Ct-Tunnel-Type := 13", "Ct-Tunnel-Medium-Type := 6", "Ct-Tunnel-Private-Group-Id := 4094"].join("\n"));
     });
   });
 

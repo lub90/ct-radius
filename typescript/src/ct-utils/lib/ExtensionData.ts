@@ -1,3 +1,4 @@
+import { loggableError } from "../../errors/loggableError.js";
 export class ExtensionData {
     private moduleId: number | null;
     private categories: any[] | null;
@@ -19,7 +20,7 @@ export class ExtensionData {
             this.moduleId = response.id;
             return this.moduleId!;
         } catch (error) {
-            console.error('Failed to resolve module ID:', error);
+            console.error('Failed to resolve module ID:', loggableError(error));
             throw error;
         }
     }
@@ -40,7 +41,7 @@ export class ExtensionData {
                 return this.categories;
             }
         } catch (error) {
-            console.error('Failed to fetch categories:', error);
+            console.error('Failed to fetch categories:', loggableError(error));
             throw error;
         }
     }
@@ -74,7 +75,7 @@ export class ExtensionData {
             );
             return response.data;
         } catch (error) {
-            console.error(`Failed to create category "${fullName}":`, error);
+            console.error(`Failed to create category "${fullName}":`, loggableError(error));
             throw error;
         }
     }
@@ -90,7 +91,7 @@ export class ExtensionData {
 
             return (response !== undefined) && (response.length > 0);
         } catch (error) {
-            console.error(`Failed to fetch data for category "${name}":`, error);
+            console.error(`Failed to fetch data for category "${name}":`, loggableError(error));
             throw error;
         }
     }
@@ -147,7 +148,7 @@ export class ExtensionData {
                 `/custommodules/${moduleId}/customdatacategories/${category.id}/customdatavalues/${valueId}`
             );
         } catch (error) {
-            console.error(`Failed to delete entry ${valueId} in category "${name}":`, error);
+            console.error(`Failed to delete entry ${valueId} in category "${name}":`, loggableError(error));
             throw error;
         }
     }
@@ -170,7 +171,7 @@ export class ExtensionData {
             );
             return response.data?.id;
         } catch (error) {
-            console.error(`Failed to create entry in category "${category.name}":`, error);
+            console.error(`Failed to create entry in category "${category.name}":`, loggableError(error));
             throw error;
         }
     }
@@ -192,7 +193,7 @@ export class ExtensionData {
             );
             return response.data?.id;
         } catch (error) {
-            console.error(`Failed to update entry ${valueId} in category "${category.name}":`, error);
+            console.error(`Failed to update entry ${valueId} in category "${category.name}":`, loggableError(error));
             throw error;
         }
     }
