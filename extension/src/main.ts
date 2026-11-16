@@ -12,13 +12,17 @@ declare const window: Window &
         };
     };
 
-const baseUrl = window.settings?.base_url ?? import.meta.env.VITE_BASE_URL;
+// Instance host and login come from the environment only in development; the production bundle must not carry them.
+const isDev = import.meta.env.MODE === 'development';
+const baseUrl = isDev ? (window.settings?.base_url ?? import.meta.env.VITE_BASE_URL) : window.settings?.base_url;
 churchtoolsClient.setBaseUrl(baseUrl);
 
-const username = import.meta.env.VITE_USERNAME;
-const password = import.meta.env.VITE_PASSWORD;
-if (import.meta.env.MODE === 'development' && username && password) {
-    await churchtoolsClient.post('/login', { username, password });
+if (isDev) {
+    const username = import.meta.env.VITE_USERNAME;
+    const password = import.meta.env.VITE_PASSWORD;
+    if (username && password) {
+        await churchtoolsClient.post('/login', { username, password });
+    }
 }
 
 const KEY = import.meta.env.VITE_KEY;

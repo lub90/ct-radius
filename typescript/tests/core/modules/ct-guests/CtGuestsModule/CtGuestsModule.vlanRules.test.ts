@@ -23,12 +23,14 @@ describe("ct-guests VLAN rules", () => {
     const res = await m.authorize({ username: "alice", requestedVlanId: undefined });
     expect(res).toBeInstanceOf(ChallengeResponse);
     expect((res as any).vlan).toBeUndefined();
+    expect(String(res)).toBe('Cleartext-Password := "pw"');
   });
 
   it("null VLAN with vlansRequired is a normal reject", async () => {
     const { m, logger } = setup({ vlansRequired: true, allowedVlans: [10] }, { username: "alice", password: "pw", assignedVlan: null, valid });
     const res = await m.authorize({ username: "alice", requestedVlanId: undefined });
     expect(res).toBeInstanceOf(RejectResponse);
+    expect(String(res)).toBe("Auth-Type := Reject");
     expect(logger.info).toHaveBeenCalledWith("Guest user 'alice' has no VLAN assigned, but VLANs are required - denying access");
     expect(logger.error).not.toHaveBeenCalled();
   });
@@ -37,14 +39,15 @@ describe("ct-guests VLAN rules", () => {
     const { m, logger } = setup({ allowedVlans: [10] }, { username: "alice", password: "pw", assignedVlan: 99, valid });
     const res = await m.authorize({ username: "alice", requestedVlanId: undefined });
     expect(res).toBeInstanceOf(RejectResponse);
+    expect(String(res)).toBe("Auth-Type := Reject");
     expect(logger.info).toHaveBeenCalledWith("Guest user 'alice' is assigned to VLAN 99, which is not in allowedVlans - denying access");
     expect(logger.error).not.toHaveBeenCalled();
   });
 
   it("empty allowedVlans rejects a guest with a VLAN, accepts one without", async () => {
     const withVlan = setup({ allowedVlans: [] }, { username: "alice", password: "pw", assignedVlan: 10, valid });
-    expect(await withVlan.m.authorize({ username: "alice", requestedVlanId: undefined })).toBeInstanceOf(RejectResponse);
+    expect(String(await withVlan.m.authorize({ username: "alice", requestedVlanId: undefined }))).toBe("Auth-Type := Reject");
     const without = setup({ allowedVlans: [] }, { username: "bob", password: "pw", valid });
-    expect(await without.m.authorize({ username: "bob", requestedVlanId: undefined })).toBeInstanceOf(ChallengeResponse);
+    expect(String(await without.m.authorize({ username: "bob", requestedVlanId: undefined }))).toBe('Cleartext-Password := "pw"');
   });
 });

@@ -1,0 +1,62 @@
+# gitleaks configuration (CI and .githooks/pre-commit). Only invented test material is allowed, each by exact path.
+# A new test key or password needs its own entry here.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test key pair material (invented), typescript/tests/core/modules/ct-groups/fixtures/keys/machineKey1Encrypted.pem"
+paths = ['''^typescript/tests/core/modules/ct-groups/fixtures/keys/machineKey1Encrypted\.pem$''']
+
+[[allowlists]]
+description = "Test key pair material (invented), typescript/tests/core/modules/ct-groups/fixtures/keys/machineKey1Plain.pem"
+paths = ['''^typescript/tests/core/modules/ct-groups/fixtures/keys/machineKey1Plain\.pem$''']
+
+[[allowlists]]
+description = "Test key pair material (invented), typescript/tests/core/modules/ct-groups/fixtures/keys/rsaNotEd25519Encrypted.pem"
+paths = ['''^typescript/tests/core/modules/ct-groups/fixtures/keys/rsaNotEd25519Encrypted\.pem$''']
+
+[[allowlists]]
+description = "Test key pair material (invented), typescript/tests/core/modules/ct-groups/fixtures/keys/privateKey1.pem"
+paths = ['''^typescript/tests/core/modules/ct-groups/fixtures/keys/privateKey1\.pem$''']
+
+[[allowlists]]
+description = "Test key pair material (invented), typescript/tests/core/modules/ct-groups/fixtures/keys/privateKey1Encrypted.pem"
+paths = ['''^typescript/tests/core/modules/ct-groups/fixtures/keys/privateKey1Encrypted\.pem$''']
+
+[[allowlists]]
+description = "Test key pair material (invented), typescript/tests/ct-groups/fixtures/keys/privateKey1.pem"
+paths = ['''^typescript/tests/ct-groups/fixtures/keys/privateKey1\.pem$''']
+
+[[allowlists]]
+description = "Test key pair material (invented), typescript/tests/ct-groups/fixtures/keys/privateKey1Encrypted.pem"
+paths = ['''^typescript/tests/ct-groups/fixtures/keys/privateKey1Encrypted\.pem$''']
+
+[[allowlists]]
+description = "Invented test password in typescript/tests/fixtures/valid_envs/file_read_test.env"
+condition = "AND"
+paths = ['''^typescript/tests/fixtures/valid_envs/file_read_test\.env$''']
+regexes = ['''^Blubb123456789$''']
+
+[[allowlists]]
+description = "Invented test password in python/tests/fixtures/valid_envs/file_read_test.env"
+condition = "AND"
+paths = ['''^python/tests/fixtures/valid_envs/file_read_test\.env$''']
+regexes = ['''^Blubb123456789$''']
+
+[[allowlists]]
+description = "Invented test password in python/tests/test_config.py"
+condition = "AND"
+paths = ['''^python/tests/test_config\.py$''']
+regexes = ['''^Blubb123456789$''']
+
+[[allowlists]]
+description = "Invented test password in tests/test.env"
+condition = "AND"
+paths = ['''^tests/test\.env$''']
+regexes = ['''^Blubb123456789$''']
+
+[[allowlists]]
+description = "Invented test password in tests/test_config.py"
+condition = "AND"
+paths = ['''^tests/test_config\.py$''']
+regexes = ['''^Blubb123456789$''']

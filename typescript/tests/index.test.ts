@@ -168,7 +168,7 @@ describe("main", () => {
 
       await expect(index.main()).rejects.toThrow("EXIT_1");
 
-      expect(console.error).toHaveBeenCalled();
+      expect(console.error).toHaveBeenCalledTimes(1);
       expect(fs.existsSync(out)).toBe(false);
     });
 

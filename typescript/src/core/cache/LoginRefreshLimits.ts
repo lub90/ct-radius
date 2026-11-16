@@ -2,6 +2,7 @@
 // and a budget shared by all refreshes of one login process.
 import type Keyv from "keyv";
 import type pino from "pino";
+import { loggableError } from "../../errors/loggableError.js";
 
 const FAILED_KEY = "lastFailedAttemptAt";
 
@@ -27,7 +28,7 @@ export class RefreshFailureRecord {
     try {
       await this.store.set(FAILED_KEY, now);
     } catch (error) {
-      this.logger.warn({ err: error }, "Could not store the time of the failed refresh");
+      this.logger.warn({ err: loggableError(error) }, "Could not store the time of the failed refresh");
     }
   }
 

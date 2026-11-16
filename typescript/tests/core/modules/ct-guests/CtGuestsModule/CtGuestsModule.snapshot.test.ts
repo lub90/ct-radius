@@ -1,5 +1,6 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { tmpdir } from "os";
+import { mkdtempSync, rmSync } from "fs";
 import { join } from "path";
 import { randomUUID } from "crypto";
 import { CtGuestsModule } from "../../../../../src/core/modules/ct-guests/CtGuestsModule";
@@ -27,18 +28,27 @@ function makeClient(initial: any[]) {
   return { client: { get } as any, state };
 }
 
-const cfg = () => ({ cachePath: join(tmpdir(), `ct-guests-${randomUUID()}.sqlite`), vlansRequired: false });
+const tempDirs: string[] = [];
+const cfg = () => {
+  const dir = mkdtempSync(join(tmpdir(), "ct-guests-"));
+  tempDirs.push(dir);
+  return { cachePath: join(dir, `${randomUUID()}.sqlite`), vlansRequired: false };
+};
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
 describe("CtGuestsModule with the snapshot cache", () => {
   it("new guest is found right after a refresh triggered by the login", async () => {
     const { client, state } = makeClient([guest("alice", "2025-01-01", "2099-12-31")]);
     const mod = new CtGuestsModule(client, cfg(), logger());
-    expect(await mod.authorize({ username: "alice" } as any)).toBeInstanceOf(ChallengeResponse);
+    expect(String(await mod.authorize({ username: "alice" } as any))).toBe('Cleartext-Password := "pw-alice"');
 
     state.values = [...state.values, guest("bob", "2025-01-01", "2099-12-31")];
     const res: any = await mod.authorize({ username: "Bob" } as any);
     expect(res).toBeInstanceOf(ChallengeResponse);
-    expect(res.cleartextPassword).toBe("pw-bob");
+    expect(String(res)).toBe('Cleartext-Password := "pw-bob"');
   });
 
   it("known guest makes no call on the second login", async () => {
@@ -68,6 +78,7 @@ describe("CtGuestsModule with the snapshot cache", () => {
     await expect(mod.refresh()).rejects.toThrow(/no valid guest record/); // the snapshot is kept
     const res: any = await mod.authorize({ username: "alice" } as any);
     expect(res).toBeInstanceOf(ChallengeResponse);
+    expect(String(res)).toBe('Cleartext-Password := "pw-alice"');
   });
 
   it("validity is checked against now, not the refresh time", async () => {
@@ -76,10 +87,10 @@ describe("CtGuestsModule with the snapshot cache", () => {
       vi.setSystemTime(new Date("2026-06-01T10:00:00Z"));
       const { client } = makeClient([guest("alice", "2026-01-01T00:00:00Z", "2026-06-01T12:00:00Z")]);
       const mod = new CtGuestsModule(client, cfg(), logger());
-      expect(await mod.authorize({ username: "alice" } as any)).toBeInstanceOf(ChallengeResponse);
+      expect(String(await mod.authorize({ username: "alice" } as any))).toBe('Cleartext-Password := "pw-alice"');
 
       vi.setSystemTime(new Date("2026-06-01T13:00:00Z"));
-      expect(await mod.authorize({ username: "alice" } as any)).toBeInstanceOf(RejectResponse);
+      expect(String(await mod.authorize({ username: "alice" } as any))).toBe("Auth-Type := Reject");
     } finally {
       vi.useRealTimers();
     }
@@ -96,9 +107,9 @@ describe("CtGuestsModule with the snapshot cache", () => {
     await new CtGuestsModule(client, c, logger()).authorize({ username: "now" } as any);
     const calls = client.get.mock.calls.length;
     const reader = new CtGuestsModule(client, c, logger());
-    expect(await reader.authorize({ username: "future" } as any)).toBeInstanceOf(RejectResponse);
-    expect(await reader.authorize({ username: "past" } as any)).toBeInstanceOf(RejectResponse);
-    expect(await reader.authorize({ username: "now" } as any)).toBeInstanceOf(ChallengeResponse);
+    expect(String(await reader.authorize({ username: "future" } as any))).toBe("Auth-Type := Reject");
+    expect(String(await reader.authorize({ username: "past" } as any))).toBe("Auth-Type := Reject");
+    expect(String(await reader.authorize({ username: "now" } as any))).toBe('Cleartext-Password := "pw-now"');
     expect(client.get.mock.calls.length).toBe(calls);
   });
 
@@ -111,8 +122,9 @@ describe("CtGuestsModule with the snapshot cache", () => {
     const log = logger();
     const mod = new CtGuestsModule(client, cfg(), log);
     expect(await mod.authorize({ username: "twin" } as any)).toBeNull();
-    expect(await mod.authorize({ username: "ok" } as any)).toBeInstanceOf(ChallengeResponse);
-    expect(log.warn).toHaveBeenCalled();
+    expect(String(await mod.authorize({ username: "ok" } as any))).toBe('Cleartext-Password := "pw-ok"');
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenCalledWith({ username: "twin" }, "Guest username is used by several guests and is ignored");
   });
 
   it("refresh() reloads the list", async () => {

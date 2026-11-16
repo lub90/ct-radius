@@ -169,7 +169,7 @@ they look:
   the sandbox the run writes that user's entry and deletes it in `afterAll`. If the user already has an entry, the run
   refuses to start (as ct-pass-store's run does), with a message saying which fixture user's entry to delete. After a
   crash the entry stays and both repos refuse their next run until it is deleted; accepted by the owner.
-- **Encryption round trip:** the entry's `secondaryPwd` is encrypted with ct-pass-store's own encryption code (imported
+- **Encryption round trip** *(settled while planning: the backend encrypts entries itself with the instance's public key from its settings, `RsaPasswordCipher`, so a run key pair is impossible and the fallback below applies; see the plan, Task 5)*: the entry's `secondaryPwd` is encrypted with ct-pass-store's own encryption code (imported
   read-only from `CT_PASS_STORE_DIR`) for a key pair made for this run, and ct-radius' `CtPasswordService` must decrypt
   it with that run key. This catches a change of the encryption format that the fakes would miss. *(Designer's call;
   if the backend checks the ciphertext against the instance's public key so a run key can't be used, the builder

@@ -1,0 +1,7 @@
+{
+  "keyFile": "typescript/tests/core/modules/ct-groups/fixtures/keys/privateKey1Encrypted.pem",
+  "publicKeyFile": "typescript/tests/core/modules/ct-groups/fixtures/keys/publicKey1.pem",
+  "plaintext": "Wifi-Parity_Sample=42.ok",
+  "ciphertext": "lo5Ems8li/Dpuxk2O2sChvxUkkyOjtOXeQu9KijCJh2vdNMMT6EH2EEunwlw3h5ynRQrDPqAruR5STil/cm+Q+XXIooXzbdqUppOAn4buLXPIUS7JGUN+ASaq7sLHLobeHyPxFd1ub4VGMRV6Qj1Tx0vHoOpofkFxjlc80NM4SQLFeJ4QrRq2CRyBEfTagPTnYTK7E4GdEcKL4l0mpcoQoXxxGZZEN7teInNt9BuHcYu1yyPTFvhn4hlB/W7/ZTZMifogvOzgV0ChyolWOswTEClvEAWxr2+3pd6wKhzxPm5sUmxD92GHoVQG2A/5F3Uu8vvg05JtVBX/B6+DSbQ/01z/vqfq0fA1xH96M8YQ/YeSefdP7S7UyFAifjQWcmyMYuYnhePez5LYugvvMYl5uzqKnJtDphIMQmGbK18OviOned1wbFKOP4S+L0yKY2i9KQAjrSG07sIGWN/3sLhtUoyu9yX8ga/VbxJo+gK4W3XSSCScjuLCHSHE0DnWPQi3s2rTadHE6/5QX6eqrSJftYcu85LjsxEeC+00XCkoOK8+30WscxrLXOu9gfu3la/uuloPF1PciQt9TN3PipujIlfWbHz4ve50rT7YF/BTVCPYlp+3Ml7XkAqt2GUgAiOSJtQPNH0AyfMydjyI8h+He3qYAW4opKaYJljOKy8KAs=",
+  "madeWith": "backend/src/Infrastructure/Crypto/RsaPasswordCipher.php"
+}

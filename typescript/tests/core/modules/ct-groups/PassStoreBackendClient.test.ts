@@ -54,7 +54,7 @@ describe("PassStoreBackendClient", () => {
   it("entry-not-found -> undefined", async () => {
     fetchMock.mockResolvedValue(problem("entry-not-found", 404, "No password entry"));
     await expect(make().getEncryptedPwd(1)).resolves.toBeUndefined();
-    expect(logger.info).toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledTimes(1);
   });
 
   it("person-not-found -> undefined", async () => {

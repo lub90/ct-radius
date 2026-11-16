@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync, unlinkSync, existsSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import type pino from "pino";
+import pino from "pino";
 import { SnapshotCache, type SnapshotCacheOptions, type SnapshotLoad } from "../../../src/core/cache/SnapshotCache.js";
 import { startLoginBudget } from "../../../src/core/cache/LoginRefreshLimits.js";
 
@@ -453,5 +453,30 @@ describe("SnapshotCache", () => {
     expect(load).toHaveBeenCalledTimes(2);
     expect(await cache.lookup("anna")).toBe(1);
     expect(load).toHaveBeenCalledTimes(2);
+  });
+  it("a failed refresh logs no request headers: an axios error's token stays out of the log", async () => {
+    // axios errors carry the request config, and ChurchTools' token is in its Authorization header
+    const axiosError = Object.assign(new Error("socket hang up"), {
+      code: "ECONNRESET",
+      config: { headers: { Authorization: "Login token-that-must-not-be-logged" } },
+      request: { _header: "GET /api/persons\r\nAuthorization: Login token-that-must-not-be-logged\r\n" }
+    });
+    const lines: string[] = [];
+    const real = pino({ level: "info" }, { write: (l: string) => void lines.push(l) });
+    const load = anna();
+    const cache = make(load, { logger: real });
+    await cache.refresh();
+    load.mockRejectedValueOnce(axiosError);
+    expect(await cache.lookup("bob")).toBeUndefined(); // miss path
+    load.mockRejectedValueOnce(axiosError);
+    t += 3601 * SEC;
+    await new SnapshotCache<number>({ cachePath, load, unknownTtlMs: 1, maxAgeMs: 3_600_000, logger: real, now: () => t, failureBackoffMs: 0 })
+      .lookup("anna"); // stale use path
+    const out = lines.join("");
+    expect(out).toContain("Refresh for unknown name");
+    expect(out).toContain("using the old snapshot");
+    expect(out).toContain("socket hang up");
+    expect(out).toContain("ECONNRESET");
+    expect(out).not.toContain("token-that-must-not-be-logged");
   });
 });

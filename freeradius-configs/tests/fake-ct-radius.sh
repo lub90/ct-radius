@@ -1,5 +1,6 @@
 #!/bin/bash
-# Stand-in for "node ct-radius/dist/index.js": same stdout contract, mode and password from .cache.
+# Stand-in for "node ct-radius/dist/index.js" in the default mode of run-eap-tests.sh (--real runs the real one):
+# same stdout contract, mode and password from .cache.
 # FreeRADIUS appends its own arguments (--log ... --username ...); they are ignored here.
 CACHE="$(dirname "$(readlink -f "$0")")/.cache"
 echo "call $(date +%s.%N)" >> "$CACHE/calls.log"

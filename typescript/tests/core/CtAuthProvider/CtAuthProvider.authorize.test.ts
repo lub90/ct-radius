@@ -139,6 +139,8 @@ describe("CtAuthProvider.authorize", () => {
         const result = await provider.authorize("alice");
 
         expect(result).toBeInstanceOf(RejectResponse);
+
+        expect(String(result)).toBe("Auth-Type := Reject");
         expect(modA.authorize).toHaveBeenCalledTimes(1);
         expect(modB.authorize).toHaveBeenCalledTimes(1);
     });
@@ -192,6 +194,8 @@ describe("CtAuthProvider.authorize", () => {
         const result = await provider.authorize("alice");
 
         expect(result).toBeInstanceOf(RejectResponse);
+
+        expect(String(result)).toBe("Auth-Type := Reject");
         mods.forEach(mod => {
             expect(mod.authorize).toHaveBeenCalledTimes(1);
         });
@@ -255,6 +259,8 @@ describe("CtAuthProvider.authorize", () => {
         const result = await provider.authorize("alice");
 
         expect(result).toBeInstanceOf(RejectResponse);
+
+        expect(String(result)).toBe("Auth-Type := Reject");
     });
 
 
