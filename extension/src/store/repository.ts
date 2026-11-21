@@ -62,10 +62,16 @@ export class RadiusStore {
         return this.read(CATEGORY.access, AccessSchema);
     }
 
+    /**
+     * `expectedRevision === null`: create if missing, or overwrite a `legacy` or `invalid` value in place (same value
+     * id, revision 1); an `ok` value throws `ConflictError`. Otherwise the stored value must be `ok` at that revision
+     * (`ConflictError` if not); the new revision is old + 1. `duplicates`/`newer` always throw before any write.
+     */
     saveSettings(value: Omit<Settings, 'schema' | 'revision'>, expectedRevision: number | null): Promise<Settings> {
         return this.save(CATEGORY.settings, SettingsSchema, value, expectedRevision, () => this.readSettings());
     }
 
+    /** Same rules as `saveSettings` (`legacy` does not exist for access). */
     saveAccess(value: Omit<Access, 'schema' | 'revision'>, expectedRevision: number | null): Promise<Access> {
         return this.save(CATEGORY.access, AccessSchema, value, expectedRevision, () => this.readAccess());
     }
@@ -140,7 +146,7 @@ export class RadiusStore {
         let revision: number;
         let valueId: number | null = null;
         if (expectedRevision === null) {
-            if (current.state === 'legacy') valueId = current.valueId;
+            if (current.state === 'legacy' || current.state === 'invalid') valueId = current.valueId;
             else if (current.state !== 'missing') throw new ConflictError(`${category} exists already`);
             revision = 1;
         } else {
