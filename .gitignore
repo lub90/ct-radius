@@ -8,3 +8,4 @@ freeradius-configs/tests/.cache/
 typescript/tests/contract/.cache/
 typescript/tests/contract/fixtures/
 .superpowers/
+/contract.local.json
