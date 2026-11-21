@@ -16,6 +16,7 @@ import { useServices } from '@/app/services';
 import type { Access } from '@/model/schemas';
 import { AccessChangedError, changeGroup, GroupChangeError, InvalidTargetError, type GroupRole } from '@/setup/group-change';
 import type { GroupChoice } from '@/setup/provision/groups';
+import { RevokedMoreError } from '@/setup/repair';
 import type { RightIds } from '@/setup/rights';
 import { ConflictError } from '@/store/repository';
 
@@ -82,7 +83,12 @@ function failureText(e: unknown): string {
     const cause = e instanceof GroupChangeError ? e.cause : e;
     if (cause instanceof ConflictError || cause instanceof AccessChangedError) return t('access.change.conflict');
     if (cause instanceof InvalidTargetError) return cause.reason === 'same' ? t('access.change.same', { role: roleName(props.role) }) : t('access.change.other', { role: roleName(other.value) });
-    if (e instanceof GroupChangeError && e.step === 'revoke') return t('access.change.failedRevoke', { role: roleName(props.role), old: isolate(props.oldName) });
+    if (e instanceof GroupChangeError && e.step === 'revoke') {
+        const left = t('access.change.failedRevoke', { role: roleName(props.role), old: isolate(props.oldName) });
+        if (!(cause instanceof RevokedMoreError)) return left;
+        const ids = cause.ids.join(', ');
+        return `${left} ${cause.restored ? t('access.change.revokedMore', { ids }) : t('access.change.revokedMoreLost', { ids })}`;
+    }
     if (e instanceof GroupChangeError && (e.step === 'grant' || e.step === 'save')) return t('access.change.failedGrant');
     return t('access.change.failed');
 }

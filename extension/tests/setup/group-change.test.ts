@@ -3,6 +3,7 @@ import { MemoryKv, type CtApi, type PermissionChange } from 'ct-utils';
 import type { Access } from '@/model/schemas';
 import { checkRights, loadRightsInput } from '@/setup/check-rights';
 import { changeGroup, GroupChangeError, InvalidTargetError } from '@/setup/group-change';
+import { RevokedMoreError } from '@/setup/repair';
 import { RadiusStore } from '@/store/repository';
 import { ACCESS, ADMINS, IDS, MANAGERS, OPERATOR, OTHER, auth, granted, instance, notOk } from './rights-fixture';
 
@@ -23,7 +24,7 @@ async function setup() {
         return save(v, r);
     });
     const deleteGroup = vi.spyOn(ct, 'deleteGroup');
-    return { ct, store, log, applySpy, saveSpy, deleteGroup };
+    return { ct, store, log, applySpy, saveSpy, deleteGroup, steps: () => log.filter((x, i) => x !== log[i - 1]) };
 }
 const accessOf = async (store: RadiusStore): Promise<Access> => {
     const r = await store.readAccess();
@@ -35,9 +36,12 @@ const checkWith = async (ct: CtApi, access: Access) =>
 
 describe('changeGroup', () => {
     it('admins → existing group: grant, then save, then revoke the old roles; the check is clean afterwards', async () => {
-        const { ct, store, log, deleteGroup } = await setup();
+        const { ct, store, steps, applySpy, deleteGroup } = await setup();
         const result = await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS);
-        expect(log).toEqual(['grant', 'save', 'revoke']);
+        expect(steps()).toEqual(['grant', 'save', 'revoke']);
+        // Ruling R11: each revoke call is one change, a flag or exactly one ID.
+        const revokes = applySpy.mock.calls.map(([c]) => c).filter((c) => c.some((x) => x.operation === 'delete'));
+        expect(revokes.every((c) => c.length === 1 && (c[0]!.dataId === undefined || c[0]!.dataId.length === 1))).toBe(true);
         expect(result.groups.admins.groupId).toBe(OTHER);
         expect((await accessOf(store)).groups).toEqual({ admins: { groupId: OTHER }, guestManagers: { groupId: MANAGERS } });
         expect(await ct.domainPermissions('group_role', 100)).toEqual([]);
@@ -47,9 +51,9 @@ describe('changeGroup', () => {
     });
 
     it('managers → existing group: the admins’ "view group" moves with it; old role keeps nothing of the table', async () => {
-        const { ct, store, log } = await setup();
+        const { ct, store, steps } = await setup();
         const result = await changeGroup(ct, store, 'guestManagers', { kind: 'existing', groupId: OTHER }, IDS);
-        expect(log).toEqual(['grant', 'save', 'revoke']);
+        expect(steps()).toEqual(['grant', 'save', 'revoke']);
         expect(result.groups.guestManagers.groupId).toBe(OTHER);
         expect(await ct.domainPermissions('group_role', 110)).toEqual([]);
         const viewGroup = (await ct.domainPermissions('group_role', 100)).find((r) => r.authId === auth('churchgroup:view group'));
@@ -64,6 +68,22 @@ describe('changeGroup', () => {
         await ct.applyPermissions([{ domainType: 'group_role', domainId: 100, operation: 'save', authId: del, dataId: [1, 3] }]);
         await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS);
         expect(await ct.domainPermissions('group_role', 100)).toEqual([{ authId: del, dataId: [1] }]);
+    });
+
+    it('ruling R11: a ChurchTools that drops the whole selection on delete gets the non-table ID back, and the change reports it', async () => {
+        const { ct, store, applySpy } = await setup();
+        const del = auth('ctradius:delete custom data');
+        // Hand-granted on settings (1), besides the table's guests (3).
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 100, operation: 'save', authId: del, dataId: [1, 3] }]);
+        const apply = applySpy.getMockImplementation()!;
+        applySpy.mockImplementation(async (changes) => apply(changes.map((c) => (c.operation === 'delete' && c.dataId ? { ...c, dataId: [] } : c))));
+        const error = (await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS).catch((e: unknown) => e)) as GroupChangeError;
+        expect(error).toBeInstanceOf(GroupChangeError);
+        expect(error.step).toBe('revoke');
+        expect(error.cause).toBeInstanceOf(RevokedMoreError);
+        expect((error.cause as RevokedMoreError).restored).toBe(true);
+        expect((await ct.domainPermissions('group_role', 100)).find((r) => r.authId === del)?.dataId).toContain(1);
+        expect((await accessOf(store)).groups.admins.groupId).toBe(OTHER);
     });
 
     it('a failure after the save leaves access on the new group and reports the revoke as left; re-running finishes it', async () => {

@@ -203,6 +203,8 @@ export default {
             failed: 'Die Gruppe wurde nicht geändert. Bitte versuche es noch einmal.',
             failedGrant: 'Die neue Gruppe hat vielleicht schon einen Teil der Rechte, eingetragen ist aber noch die alte. Bitte versuche es noch einmal.',
             failedRevoke: 'Die {role} nutzen jetzt die neue Gruppe. Der alten Gruppe „{old}“ konnten die Rechte noch nicht entzogen werden.',
+            revokedMore: 'ChurchTools hat der alten Gruppe mehr genommen als vorgesehen (IDs {ids}); das wurde wieder vergeben. Prüfe die Rechte danach.',
+            revokedMoreLost: 'ChurchTools hat der alten Gruppe mehr genommen als vorgesehen (IDs {ids}), und das ließ sich nicht wieder vergeben. Vergib es in ChurchTools von Hand.',
             resume: 'Fortsetzen',
             reused: 'Die neue Gruppe „{name}“ ist schon angelegt. Der nächste Versuch verwendet sie.',
             conflict: 'Jemand hat den Zugriff inzwischen geändert. Lade die Seite neu.',

@@ -19,7 +19,7 @@ import { useAppStateHandle } from '@/app/useAppState';
 import type { Access } from '@/model/schemas';
 import { checkRights, loadRightsInput, type RightsFinding } from '@/setup/check-rights';
 import type { GroupRole } from '@/setup/group-change';
-import { repairChanges, revokeOne } from '@/setup/repair';
+import { AlreadyChangedError, repairChanges, RevokedMoreError, revokeOne, RevokeUnverifiedError } from '@/setup/repair';
 import type { RightIds } from '@/setup/rights';
 import type { Read } from '@/store/repository';
 import GroupChangePanel from './GroupChangePanel.vue';
@@ -202,13 +202,11 @@ async function repair(): Promise<void> {
     await runCheck();
 }
 
-/** What a failed `revokeOne` means for the person (its errors carry no class; the message says which case it is). */
+/** What a failed `revokeOne` means for the person. */
 function revokeFailure(e: unknown): Notice {
-    const message = e instanceof Error ? e.message : '';
-    if (/already changed/.test(message)) return { kind: 'info', text: t('access.check.revokeAlready') };
-    if (/could NOT be granted back/.test(message)) return { kind: 'error', text: t('access.check.revokeNotRestored') };
-    if (/were granted back/.test(message)) return { kind: 'error', text: t('access.check.revokeRestored') };
-    if (/couldn’t be read back/.test(message)) return { kind: 'error', text: t('access.check.revokeUnverified') };
+    if (e instanceof AlreadyChangedError) return { kind: 'info', text: t('access.check.revokeAlready') };
+    if (e instanceof RevokedMoreError) return { kind: 'error', text: e.restored ? t('access.check.revokeRestored') : t('access.check.revokeNotRestored') };
+    if (e instanceof RevokeUnverifiedError) return { kind: 'error', text: t('access.check.revokeUnverified') };
     return { kind: 'error', text: t('access.check.revokeError') };
 }
 
