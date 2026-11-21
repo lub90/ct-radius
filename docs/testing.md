@@ -148,6 +148,10 @@ stay, then delete it by hand: as that user in the ct-pass-store extension, or as
 module data of `ctpassstore`, category `passwordStore`, the value whose `personId` is that user's id. Sandbox folders
 (`$TMPDIR/ct-radius-sandbox-*`) of a crashed run are removed by the next run.
 
+To see what the backend sandbox did, run with `CT_CONTRACT_KEEP_SANDBOX_LOGS=1 npm run test:contract`: each sandbox
+stop copies its `logs/` folder and the PHP server's stderr, redacted like all output, into
+`typescript/tests/contract/.cache/sandbox-logs/<time>-<port>/` (gitignored, owner-only). Delete that folder by hand.
+
 ## The extension's contract run
 
     cd extension && npm run test:contract

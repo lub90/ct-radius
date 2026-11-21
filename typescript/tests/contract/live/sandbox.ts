@@ -5,6 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { publicKeyBase64Url } from "../../../src/core/modules/ct-groups/MachineToken.js";
+import { knownSecrets, redact } from "./redact.js";
 
 /**
  * ct-pass-store's backend on PHP's built-in server, as its contract sandbox interface describes it (backend/docs/
@@ -112,6 +113,33 @@ function sweepStaleDirs(): void {
   }
 }
 
+/** `CT_CONTRACT_KEEP_SANDBOX_LOGS=1`: stop() keeps the logs in `.cache/sandbox-logs/<time>/` (gitignored). */
+const KEEP_LOGS = process.env.CT_CONTRACT_KEEP_SANDBOX_LOGS === "1";
+const KEPT_LOGS_DIR = path.resolve(import.meta.dirname, "../.cache/sandbox-logs");
+
+/**
+ * Copies the sandbox's `logs/` folder and the PHP server's stderr into `target` (mode 700, files 600), every line
+ * redacted with `secrets`. For debugging a failed run; the folder is deleted by hand.
+ */
+export function keepSandboxLogs(dir: string, stderr: string, target: string, secrets: readonly string[]): void {
+  fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+  fs.chmodSync(target, 0o700);
+  const write = (file: string, text: string) => fs.writeFileSync(file, redact(text, secrets), { mode: 0o600 });
+  const copy = (from: string, to: string) => {
+    for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+      const src = path.join(from, entry.name);
+      const dst = path.join(to, entry.name);
+      if (entry.isDirectory()) {
+        fs.mkdirSync(dst, { mode: 0o700 });
+        copy(src, dst);
+      } else if (entry.isFile()) write(dst, fs.readFileSync(src, "utf8"));
+    }
+  };
+  const logs = path.join(dir, "logs");
+  if (fs.existsSync(logs)) copy(logs, target);
+  write(path.join(target, "php-server-stderr.log"), stderr);
+}
+
 export async function startSandbox(opts: SandboxOptions): Promise<Sandbox> {
   const backendDir = path.join(opts.sandboxDir, "backend");
   const port = await freePort();
@@ -129,9 +157,10 @@ export async function startSandbox(opts: SandboxOptions): Promise<Sandbox> {
     cwd: path.join(backendDir, "public"),
     stdio: ["ignore", "ignore", "pipe"]
   });
-  // Kept in memory (the last 8 KiB) for the refusal reason only; never printed as is.
+  // Kept in memory (the last 8 KiB, 1 MiB when the logs are kept) for the refusal reason; never printed as is.
+  const keep = KEEP_LOGS ? 1 << 20 : 8192;
   child.stderr?.on("data", (chunk: Buffer) => {
-    stderr = (stderr + chunk.toString("utf8")).slice(-8192);
+    stderr = (stderr + chunk.toString("utf8")).slice(-keep);
   });
 
   // If the test process ends without stop() (Ctrl-C, a crash), the server must not keep running with the token.
@@ -162,6 +191,15 @@ export async function startSandbox(opts: SandboxOptions): Promise<Sandbox> {
       if (child.exitCode === null) child.kill("SIGKILL");
     }
     child.stderr?.destroy();
+    if (KEEP_LOGS) {
+      try {
+        const target = path.join(KEPT_LOGS_DIR, `${new Date().toISOString().replace(/[:.]/g, "-")}-${port}`);
+        keepSandboxLogs(dir, stderr, target, [...knownSecrets(), opts.apiToken, jwtSecret, opts.apiUrl]);
+        console.info(`[contract] sandbox logs kept in tests/contract/.cache/sandbox-logs/${path.basename(target)}`);
+      } catch (e) {
+        console.info(`[contract] keeping the sandbox logs failed (${(e as Error)?.name ?? "error"})`);
+      }
+    }
     // The cache and logs hold person ids and signed records of this run only.
     fs.rmSync(dir, { recursive: true, force: true });
     liveDirs.delete(dir);
