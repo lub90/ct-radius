@@ -1,0 +1,166 @@
+// Adapted from ct-pass-store extension/src/setup/check-rights.test.ts
+import { describe, expect, it } from 'vitest';
+import { CtForbiddenError, type CtApi } from 'ct-utils';
+import { ADMINS, API_USER, MANAGERS, NO_API_USER, OPERATOR, OTHER, auth, check, granted, instance, notOk } from './rights-fixture';
+
+describe('checkRights', () => {
+    it('reports only ok when the table is granted', async () => {
+        const ct = instance();
+        await granted(ct);
+        const findings = await check(ct);
+        expect(findings.length).toBeGreaterThan(0);
+        expect(notOk(findings)).toEqual([]);
+        expect(findings.some((f) => f.holder === 'apiUser' && f.right === 'ctradius:view')).toBe(true);
+        expect(findings.some((f) => f.holder === 'admins' && f.right === 'churchgroup:view group')).toBe(true);
+    });
+
+    it('reports one missing manager right', async () => {
+        const ct = instance();
+        await granted(ct, (c) => (c.domainId === 110 && c.authId === auth('ctradius:delete custom data') ? null : c));
+        expect(notOk(await check(ct))).toEqual([
+            { kind: 'missing', holder: 'guestManagers', roleId: 110, right: 'ctradius:delete custom data', category: 'guests' },
+        ]);
+    });
+
+    it('a missing category of a merged right is one finding for that category only', async () => {
+        const ct = instance();
+        await granted(ct, (c) => (c.domainId === 101 && c.authId === auth('ctradius:edit custom data') ? { ...c, dataId: [1, 3] } : c));
+        expect(notOk(await check(ct))).toEqual([{ kind: 'missing', holder: 'admins', roleId: 101, right: 'ctradius:edit custom data', category: 'access' }]);
+    });
+
+    it('reports a hand-granted edit custom data on settings for another group as one extra with an exact delete', async () => {
+        const ct = instance();
+        await granted(ct);
+        const edit = auth('ctradius:edit custom data');
+        await ct.applyPermissions([
+            { domainType: 'group_role', domainId: 120, operation: 'save', authId: edit, dataId: [1, 3] },
+        ]);
+        const extras = notOk(await check(ct)).filter((f) => f.category === 'settings');
+        expect(extras).toEqual([
+            {
+                kind: 'extra',
+                holder: { groupId: OTHER, roleId: 120, name: 'Technik (Leiter)' },
+                right: 'ctradius:edit custom data',
+                category: 'settings',
+                revoke: { domainType: 'group_role', domainId: 120, operation: 'delete', authId: edit, dataId: [1] },
+            },
+        ]);
+    });
+
+    it('a table group holding a right beyond its rows is extra (managers editing settings)', async () => {
+        const ct = instance();
+        await granted(ct);
+        const edit = auth('ctradius:edit custom data');
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 110, operation: 'save', authId: edit, dataId: [1] }]);
+        expect(notOk(await check(ct))).toEqual([
+            {
+                kind: 'extra',
+                holder: { groupId: MANAGERS, roleId: 110, name: 'WLAN-Verwalter' },
+                right: 'ctradius:edit custom data',
+                category: 'settings',
+                revoke: { domainType: 'group_role', domainId: 110, operation: 'delete', authId: edit, dataId: [1] },
+            },
+        ]);
+    });
+
+    it('finds an extra right of a table role without members', async () => {
+        const ct = instance({ groups: [{ id: ADMINS, name: 'WLAN Admins', memberIds: [OPERATOR, 2] }, { id: MANAGERS, name: 'WLAN-Verwalter', memberIds: [] }, { id: OTHER, name: 'Technik', memberIds: [4] }] });
+        await granted(ct);
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 110, operation: 'save', authId: auth('ctradius:view custom data'), dataId: [2] }]);
+        expect(notOk(await check(ct)).map((f) => [f.kind, f.right, f.category])).toEqual([['extra', 'ctradius:view custom data', 'access']]);
+    });
+
+    it('a person grant to an admin member and an api user write right are extra', async () => {
+        const ct = instance();
+        await granted(ct);
+        const create = auth('ctradius:create custom data');
+        await ct.applyPermissions([
+            { domainType: 'person', domainId: 2, operation: 'save', authId: auth('ctradius:edit custom data'), dataId: [1] },
+            { domainType: 'person', domainId: API_USER, operation: 'save', authId: create, dataId: [3] },
+        ]);
+        expect(notOk(await check(ct))).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ kind: 'extra', holder: { personId: 2, name: 'P2 X' }, right: 'ctradius:edit custom data', category: 'settings' }),
+                expect.objectContaining({ kind: 'extra', holder: { personId: API_USER, name: 'P9 X' }, right: 'ctradius:create custom data', category: 'guests', revoke: { domainType: 'person', domainId: API_USER, operation: 'delete', authId: create, dataId: [3] } }),
+            ]),
+        );
+        expect(notOk(await check(ct))).toHaveLength(2);
+    });
+
+    it('does not report the operator’s own rights or the super admin origin', async () => {
+        const ct = instance();
+        await granted(ct);
+        await ct.applyPermissions(
+            ['view custom data', 'create custom data', 'edit custom data', 'delete custom data'].map((k) => ({ domainType: 'person' as const, domainId: OPERATOR, operation: 'save' as const, authId: auth(`ctradius:${k}`), dataId: [1, 2, 3] })),
+        );
+        expect(notOk(await check(ct))).toEqual([]);
+    });
+
+    it('an "all categories" (-1) grant: revoked as -1 on another group, no revoke where the table needs the right', async () => {
+        const ct = instance();
+        await granted(ct);
+        const del = auth('ctradius:delete custom data');
+        await ct.applyPermissions([
+            { domainType: 'group_role', domainId: 120, operation: 'save', authId: del, dataId: [-1] },
+            { domainType: 'group_role', domainId: 110, operation: 'save', authId: del, dataId: [-1] },
+        ]);
+        const extras = notOk(await check(ct));
+        const of = (roleId: number) => extras.filter((f) => typeof f.holder === 'object' && f.holder.roleId === roleId);
+        expect(of(120).map((f) => [f.category, f.revoke?.dataId])).toEqual([['settings', [-1]], ['access', [-1]], ['guests', [-1]]]);
+        expect(of(110).map((f) => [f.category, f.revoke])).toEqual([['settings', undefined], ['access', undefined]]);
+        expect(extras).toHaveLength(5);
+    });
+
+    it('reports a deleted managers group as group-missing', async () => {
+        const ct = instance();
+        await granted(ct);
+        ct.setGroups([{ id: ADMINS, name: 'WLAN Admins', memberIds: [OPERATOR, 2] }, { id: OTHER, name: 'Technik', memberIds: [4] }]);
+        const findings = notOk(await check(ct));
+        expect(findings.filter((f) => f.holder === 'guestManagers')).toEqual([{ kind: 'group-missing', holder: 'guestManagers', right: '' }]);
+    });
+
+    it('a read failure is unknown for that holder, never ok', async () => {
+        const ct = instance();
+        await granted(ct);
+        const failing: CtApi = Object.create(ct);
+        failing.domainPermissions = async (type, id) => {
+            if (type === 'group_role' && id === 110) throw new CtForbiddenError('Missing right: administer persons', 'administer persons');
+            return ct.domainPermissions(type, id);
+        };
+        const findings = await check(failing);
+        const managers = findings.filter((f) => f.holder === 'guestManagers');
+        expect(managers.length).toBeGreaterThan(0);
+        expect(managers.every((f) => f.kind === 'unknown')).toBe(true);
+        expect(findings.filter((f) => f.holder === 'admins').every((f) => f.kind === 'ok')).toBe(true);
+    });
+
+    it('a network failure on the holder lists makes them unknown', async () => {
+        const ct = instance();
+        await granted(ct);
+        const failing: CtApi = Object.create(ct);
+        failing.permissionHolders = async () => {
+            throw new TypeError('Failed to fetch');
+        };
+        const findings = await check(failing);
+        expect(findings.filter((f) => f.kind === 'unknown').length).toBe(10);
+        expect(findings.filter((f) => f.kind === 'unknown').every((f) => typeof f.holder === 'object')).toBe(true);
+        expect(findings.some((f) => f.kind === 'extra')).toBe(false);
+    });
+
+    it('everything is unknown when the operator lacks administer persons', async () => {
+        const ct = instance();
+        await granted(ct);
+        const findings = await check(ct.as(2));
+        expect(findings.length).toBeGreaterThan(0);
+        expect(findings.some((f) => f.kind === 'ok')).toBe(false);
+    });
+
+    it('a missing api user in access gives missing findings for apiUser', async () => {
+        const ct = instance();
+        await granted(ct);
+        const findings = notOk(await check(ct, NO_API_USER));
+        expect(findings.length).toBe(5);
+        expect(findings.every((f) => f.kind === 'missing' && f.holder === 'apiUser')).toBe(true);
+    });
+});
+
