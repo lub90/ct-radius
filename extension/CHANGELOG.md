@@ -27,7 +27,7 @@ working.
 - There is no group search in ct-utils v0.1.0. A group the wizard created before its session was lost (reload, closed
   tab) is not found by name: pick it as an existing group by its ID in step 3 or 4, or delete it in ChurchTools.
 - The ct-radius API user's name may show as "Person <id>" for admins who cannot see that person in ChurchTools.
-- The contract run (`npm run test:contract`) passed live on 2026-11-21 with the earlier password login; its login-token
-  version (`contract.local.json`) has not run live yet.
+- The contract run (`npm run test:contract`) passed live on 2026-11-21 (password login) and on 2026-11-22 with the
+  operator's login token from `contract.local.json`.
 - `npm run dev` runs in demo mode only: running the dev server against a real ChurchTools instance (dev proxy with
   login, `--mode real`, `.env`/`VITE_*`) is not ported yet. Build and install the extension to use real data.

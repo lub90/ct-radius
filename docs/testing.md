@@ -129,6 +129,13 @@ Everything the run prints goes through `live/redact.ts`: both tokens, the instan
 usernames and any `Login …`/`Bearer …` value are replaced by `<redacted>`; axios errors are reduced to method, URL,
 status and body.
 
+**Last live run** (2026-11-22, login tokens): 17 of 18 cases, cleanup left nothing. The failing case is *a deleted
+group answers what loadGroupsSnapshot treats as empty*: for the service user ChurchTools answers
+`GET /groups/{id}/members` of a deleted group with **403** `error.forbidden.view`, not 404, the same as for a group
+that never existed or one the user can't see. `GET /groups/{id}` still tells them apart (404 `error.notfound` for a
+deleted or unknown group, 403 for an invisible one). An admin gets 404 on both. Open: ct-radius treats only a 404 as a
+deleted group.
+
 **One contract run per instance at a time.** The run creates and deletes objects with fixed names; two runs on the
 same instance would delete each other's objects.
 
@@ -147,8 +154,8 @@ module data of `ctpassstore`, category `passwordStore`, the value whose `personI
 
 Runs the extension's ChurchTools calls (the setup wizard's steps, the rights check, repair and revoke) against the real
 test instance **jeremia** (`extension/tests/contract/setup.contract.test.ts`, `extension/scripts/contract.sh`). It never
-runs in CI. It passed live on 2026-11-21 (6 of 6, operator's rights restored) with the earlier password login; the
-login-token version has not run live yet. The unit and browser tests run against the fake ChurchTools of ct-utils. The server's contract run above is separate.
+runs in CI. It passed live on 2026-11-21 with the earlier password login and on 2026-11-22 with the operator's login
+token (6 of 6 both times, operator's rights restored). The unit and browser tests run against the fake ChurchTools of ct-utils. The server's contract run above is separate.
 
 - **Guard:** the instance comes from [`contract.local.json`](#the-credentials-file-contractlocaljson); the reader and
   the test both refuse before the first request unless the host is an https `jeremia` instance on `*.church.tools`.
