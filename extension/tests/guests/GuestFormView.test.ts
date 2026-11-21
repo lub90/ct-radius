@@ -203,7 +203,7 @@ describe('GuestResultView', () => {
         expect(wrapper.find('[data-test=ssid]').text()).toBe('Gast-WLAN');
         expect(wrapper.find('[data-test=username]').text()).toBe('guest-abcdef');
         expect(wrapper.find('[data-test=password]').text()).toBe('abcdefg1!');
-        expect(wrapper.find('[data-test=share-slot]').exists()).toBe(true);
+        expect(wrapper.find('[data-test=print-share-bar]').exists()).toBe(true);
     });
 
     it('shows an error for an unknown guest', async () => {
