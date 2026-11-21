@@ -20,7 +20,74 @@ The `ct-guests` module integrates this guest‑user workflow into ct-radius, ens
 
 ## Setup
 
-*To be added, once the extension is implemented in a first version...*
+The guests are managed in the ChurchTools extension (version 1.0.0, folder `extension/`). The extension 1.0.0 is a **breaking release**: it needs the ct-radius server 1.1.0 and a one-time run of its setup wizard. Until the wizard has run, guest management in ChurchTools is down (WiFi logins keep working).
+
+### Rollout order
+
+1. **Update the ct-radius server to 1.1.0 first** (pull, rebuild the image, recreate the containers; see [Upgrading](./setup.md#upgrading-from-an-earlier-version)). Older servers don't know permanent guests (see [Permanent access](#permanent-access)).
+2. **Install the extension 1.0.0** in ChurchTools: `cd extension && npm ci && npm run deploy` builds `extension/releases/ctradius-v<version>-<hash>.zip`; install it in ChurchTools like any extension package. The key stays `ctradius`, so an existing installation keeps its data and guests.
+3. **Give the administrator who runs the wizard two rights** on the ctradius extension (see below), then open the extension. The administrator sees the setup wizard, everybody else the text "Die Erweiterung wird gerade eingerichtet."
+4. **Run the wizard** (below).
+
+### Who can do what
+
+| Role | How you get it | May |
+| --- | --- | --- |
+| **Admins** | member of the admin group chosen in the wizard | everything: guests (also permanent access), settings, access page |
+| **WLAN-Verwalter** (managers) | member of the managers group chosen in the wizard | create, edit, delete, print and share guests (also permanent access); read the settings; no settings pages, no access page |
+| ct-radius API user | the ChurchTools person whose token the ct-radius server uses | read-only on the `settings` and `guests` data (and `view` on the module) |
+| Operator | a ChurchTools **super admin** who has given themselves the module rights `view` and `create custom category` for ctradius | runs the wizard, "Gruppe ändern", "Reparieren" and "Recht entziehen" |
+
+The role in the extension follows the person's ChurchTools rights, not the group membership as such: `edit custom data` on `settings` makes an admin, otherwise `create custom data` on `guests` makes a manager, otherwise the person sees "Du hast keinen Zugriff auf diese Erweiterung". Members of the groups are managed in ChurchTools; whoever controls the admin group's members decides who manages WiFi access.
+
+### The setup wizard
+
+The operator opens the extension and the wizard starts by itself (later: Einstellungen, then "Einrichtung"). Steps 2 to 5 save to ChurchTools at once and can be repeated; the settings of step 6 are saved at the end. Existing guests are never changed.
+
+1. **Voraussetzungen**: you must be a ChurchTools super admin with the module rights `view` and `create custom category` for ctradius (grant them to yourself under Personen & Gruppen, your person, Berechtigungen, ct-radius).
+2. **Kategorien**: creates the categories `settings`, `access` and `guests` if missing and gives you the operator rights on them (see below). Existing categories and values stay.
+3. **Admin-Gruppe**: a new group (you become the first member) or an existing one. Groups that already hold `edit custom data` on `settings` (hand-granted rights of an earlier version) are offered.
+4. **WLAN-Verwalter-Gruppe**: a new group or an existing one (offered: groups with `create custom data` on `guests`).
+5. **ct-radius-API-Nutzer**: pick the person whose token the ct-radius server uses.
+6. **Gäste & VLANs & Zettel**: the settings; with settings from an earlier version they are prefilled.
+7. **Fertig**: grants the rights below (only grants, nothing is ever revoked), runs the rights check and writes the settings with the new schema last.
+
+![Wizard, step 2](../extension/docs/images/setup-categories-desktop.png)
+
+**Rights the wizard grants** (module `ctradius`; `settings`, `access`, `guests` are the three categories):
+
+| Holder | Rights |
+| --- | --- |
+| Admins | `view`; view category and view data on all three categories; create, edit and delete data on `guests`; edit data on `settings` and `access`; `view group` on the managers group (for its member count) |
+| WLAN-Verwalter | `view`; view category and view data on `settings` and `guests`; create, edit and delete data on `guests` |
+| API user | `view`; view category and view data on `settings` and `guests` (it keeps the group rights from [Create API user](./setup.md#create-api-user-in-churchtools), which the wizard doesn't touch) |
+| Operator (you) | view category, view data, create, edit and delete data on all three categories, granted to your own person. A super admin holds no module rights by default; the wizard needs them to read and write `settings` and `access`. |
+
+### Migration from an earlier version
+
+An installation with the old extension (settings without a `schema`, guests, no `access`) is adopted by the wizard: the guests stay untouched, the settings are prefilled in step 6 and rewritten with the new schema. Rights somebody granted by hand to a group are offered in steps 3 and 4. A value that can't be read (a legacy or invalid `settings`) is overwritten in place when the wizard saves.
+
+### The access page
+
+Einstellungen, then "Zugriff": both groups (name, member count, link to ChurchTools, "Gruppe ändern" for the operator), the API user and the **rights check**. For the operator the check compares the real rights with the table above and lists what is missing, unknown or additional. "Reparieren" only grants what is missing. Rights outside the table get their own button "Recht entziehen"; nothing is ever revoked automatically. A revoke removes one ID per call and is verified by reading back; anything else that vanished meanwhile is restored. "Gruppe ändern" moves the rights to another group and revokes those of the old group the same way.
+
+![Access page](../extension/docs/images/access-desktop.png)
+
+### Settings
+
+Admins edit them under Einstellungen: Gäste (username prefix and length, password length, special characters), VLANs (allowed VLANs with names, default, "VLAN ist Pflicht"), Zettel & Teilen (network name and slip texts). A save refuses to overwrite a value somebody changed meanwhile. A VLAN list that is empty together with "VLAN ist Pflicht" is a configuration error that the settings refuse (see [VLAN rules and checks](#vlan-rules-and-checks)).
+
+![Settings](../extension/docs/images/settings-desktop.png)
+
+### Daily use
+
+Guests are created in the list under "WLAN-Gäste"; the guest form offers permanent access, and a finished guest can be printed as a slip or shared as text.
+
+![Guest list](../extension/docs/images/guests-list-desktop.png) ![Guest form](../extension/docs/images/guest-form-desktop.png)
+
+### Known limitations
+
+See the [extension's changelog](../extension/CHANGELOG.md#known-limitations).
 
 Note: FreeRADIUS caches a successful answer per username for 15 minutes (see the answer cache in [ct-groups](ct-groups.md)). A guest past their end date can therefore still connect for up to 15 minutes after their last successful login (see [How long changes take](ct-groups.md#how-long-changes-take)); restart the container to drop all cached answers immediately.
 

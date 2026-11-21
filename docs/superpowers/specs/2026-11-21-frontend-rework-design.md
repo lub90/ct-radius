@@ -98,8 +98,13 @@ categories `settings`, `access`, `guests`):
 |---|---|
 | admins | `view`; `view custom category` + `view custom data` on all three; `create/edit/delete custom data` on `guests`; `edit custom data` on `settings` and `access`; `churchgroup:view group` on the managers group (for its member count on the access page) |
 | guestManagers | `view`; `view custom category` + `view custom data` on `settings` and `guests`; `create/edit/delete custom data` on `guests` |
-| apiUser (person) | `view custom category` + `view custom data` on `settings` and `guests` (it keeps its existing group-read rights from `docs/setup.md`, which the wizard doesn't touch) |
-| operator | all custom-category/custom-data rights on all three (listed so the check doesn't report them; never granted by the wizard) |
+| apiUser (person) | `view` (row R0); `view custom category` + `view custom data` on `settings` and `guests` (it keeps its existing group-read rights from `docs/setup.md`, which the wizard doesn't touch) |
+| operator | all custom-category/custom-data rights on all three (listed so the check doesn't report them; the wizard grants them to the operator, see the note below) |
+
+*Amended during implementation (R5, R12):* the API user also gets module `view` (row R0). The wizard **does** grant
+the operator (the ChurchTools admin running it) O1 plus `view custom category` on all categories, to their own person
+(`save` only), as ct-pass-store does: a super admin holds no module rights by default, and the wizard needs them to read
+and write `settings` and `access`.
 
 **Role in the UI** (designer's call): derived from the user's ChurchTools global permissions on the module, not from
 group membership: `edit custom data` on `settings` → admin; else `create custom data` on `guests` → manager; else
@@ -194,6 +199,10 @@ Overview with cards leading to:
 
 Saving uses `revision` to refuse overwriting a newer value (as ct-pass-store).
 
+*Amended during implementation (R3):* saving with no expected revision (the wizard, a first save) overwrites a legacy or
+invalid value in place. An empty VLAN list together with "VLAN ist Pflicht" is a configuration error that the settings
+refuse.
+
 ### 8.5 Setup wizard
 
 **Owner's decision: this is a breaking release.** Until the wizard has run, the extension shows the wizard to the
@@ -224,6 +233,9 @@ Existing installations work through ctradius rights someone granted by hand.
 - "Reparieren" (operator, access page) **only grants** missing rights from the table.
 - The rights check lists rights outside the table (holder, right, category), each with its own button
   "Recht entziehen". Nothing is ever revoked automatically, neither by the wizard nor by repair.
+
+*Amended during implementation (R8, R11):* a revoke ("Recht entziehen", and the old group's rights in "Gruppe ändern")
+removes one ID per call and verifies by read-back, restoring anything else that vanished.
 
 ## 9. Testing
 

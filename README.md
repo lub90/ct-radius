@@ -10,7 +10,7 @@ At its core, ct-radius integrates with the [ct-pass-store extension](https://git
 
 Configuration of ct-radius is designed to be flexible and high‑level, so administrators can tailor the system to their community’s needs without diving into complex technical details. Through a simple JSON configuration file, you can define which groups from ChurchTools should have WiFi access, which VLANs (if any) they should be assigned to, or set defaults for users without explicit assignments. This means you can easily adapt ct-radius to different organizational structures: for example, assigning staff to a secure VLAN, volunteers to a limited VLAN, and guests to an internet‑only VLAN. In short, the configuration options give you the freedom to align your network access policies with the way your church community is organized.
 
-Additionally, we are currently working on another extension to ChurchTools that allows your staff to easily add guest users to your WiFi for a limited amount of time - all integrated directly into ChurchTools.
+Additionally, a ChurchTools extension (`extension/`, see [ct-guests](./docs/ct-guests.md)) allows your staff to easily add guest users to your WiFi for a limited amount of time or, for devices like a TV, permanently - all integrated directly into ChurchTools, with roles, a setup wizard, and printable access slips.
 
 
 ## ✨ Features
@@ -31,7 +31,7 @@ Additionally, we are currently working on another extension to ChurchTools that 
 
 - 🔀 **On-demand VLAN selection by username suffix:** Users can request a specific VLAN by appending `#VLAN_ID` to their username (e.g., `alice#30`). If permitted by the ChurchTools configuration, they are placed into that VLAN - ideal for roles like caretakers who occasionally need access to internal, non-internet networks while typically using the standard WiFi.
 
-- 🧳 **Planned: Guest access via ChurchTools extension:** Admins or office staff can issue time-limited WiFi credentials for seminar participants or guest speakers - granting the right level of access without compromising overall security. Direclty from within ChurchTools.
+- 🧳 **Guest access via ChurchTools extension:** Admins or office staff (two roles: admins and WiFi managers) can issue time-limited or permanent WiFi credentials for seminar participants, guest speakers or devices without a ChurchTools person, print them as a slip or share them as text - granting the right level of access without compromising overall security. Directly from within ChurchTools; a setup wizard installs and migrates the extension. See [ct-guests](./docs/ct-guests.md#setup).
 
 - 🧭 **Planned: Rich policy rules beyond groups:** VLAN assignment and access decisions based not only on groups, but also additional ChurchTools attributes like user status or location - enabling fine-grained, context-aware network policies.
 
@@ -78,7 +78,6 @@ ct-radius already provides quite extensive tests of its core modules to ensure r
 
 
 ### 🚀 Features & Improvements
-- Implement functionality for guest users, allowing temporary credentials for seminars or visitors.  
 - Refactor configuration keywords out of classes into separate modules for a more modular and testable architecture.
 - Review whether using user ID `998` for the freerad container user is appropriate or if another approach is safer. 
 - Audit all classes for unnecessary imports and remove them to streamline the codebase.

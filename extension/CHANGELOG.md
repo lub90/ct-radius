@@ -1,0 +1,30 @@
+# Changelog
+
+## 1.0.0
+
+A breaking release: it needs the ct-radius server 1.1.0 and a one-time run of the setup wizard (see
+[docs/ct-guests.md](../docs/ct-guests.md#setup)). Until the wizard has run, guest management is down; WiFi logins keep
+working.
+
+- Rebuilt on ct-extension-utils and ct-utils (ct-pass-store look); Vuetify removed. German and English texts.
+- Two roles: admins and WiFi managers ("WLAN-Verwalter"), derived from the person's ChurchTools rights. Operator: a
+  super admin with the module rights `view` and `create custom category`.
+- Setup and migration wizard (7 steps: Voraussetzungen, Kategorien, Admin-Gruppe, WLAN-Verwalter-Gruppe,
+  ct-radius-API-Nutzer, Gäste & VLANs & Zettel, Fertig). Existing guests and settings are adopted; hand-granted rights
+  are offered as the existing groups.
+- Rights granted by the wizard: admins, managers, the ct-radius API user (module `view` and read on `settings` and
+  `guests`) and the operator (all custom-data rights on the three categories, on their own person).
+- Settings pages (Gäste, VLANs, Zettel & Teilen) with revision check; an empty VLAN list together with "VLAN ist
+  Pflicht" is refused. Saving with no expected revision overwrites a legacy or invalid value in place.
+- Access page: groups, API user, rights check, grant-only "Reparieren", "Recht entziehen" and "Gruppe ändern". Revokes
+  remove one ID per call and verify by read-back, restoring anything else that vanished.
+- Guests: list, form, permanent access (needs server 1.1.0), print slip and share as text.
+- Demo mode (`npm run dev`, `?role=admin|manager|operator-setup`), browser tests and screenshots
+  (`npm run test:browser`, `npm run docs:screenshots`), contract run (`npm run test:contract`, not run live yet).
+
+## Known limitations
+
+- There is no group search in ct-utils v0.1.0. A group the wizard created before its session was lost (reload, closed
+  tab) is not found by name: pick it as an existing group by its ID in step 3 or 4, or delete it in ChurchTools.
+- The ct-radius API user's name may show as "Person <id>" for admins who cannot see that person in ChurchTools.
+- The contract run (`npm run test:contract`) has not been run live yet.

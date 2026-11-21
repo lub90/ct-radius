@@ -20,7 +20,7 @@ describe('demo mode', () => {
         const app = createAppState(services.ct, services.store);
         await app.start();
         expect(app.state.value).toBe(state);
-        if (role === 'operator-setup') expect(app.operator.value).toBe(true);
+        if (role !== 'manager') expect(app.operator.value).toBe(true);
     });
 
     it('has the five demo guests, one expired and one permanent', async () => {

@@ -10,7 +10,7 @@ import { browserShareEnv, type Services } from '../app/services';
 import { EXTENSION_KEY } from '../config';
 import type { Language } from '../i18n';
 import { RadiusStore } from '../store/repository';
-import { DEMO_CT_URL, DEMO_ROLES, demoSeed, type DemoRole } from './demo-data';
+import { DEMO_CT_URL, DEMO_ROLES, demoSeed, grantDemoGroupView, type DemoRole } from './demo-data';
 
 export function roleFromSearch(search: string): DemoRole {
     const role = new URLSearchParams(search).get('role');
@@ -18,7 +18,9 @@ export function roleFromSearch(search: string): DemoRole {
 }
 
 export function startDemo(language: Language, search: string = location.search): Services {
-    const ct = createFakeChurchTools(demoSeed(roleFromSearch(search), new Date()));
+    const role = roleFromSearch(search);
+    const ct = createFakeChurchTools(demoSeed(role, new Date()));
+    if (role === 'admin') void grantDemoGroupView(ct).catch(() => undefined);
     return { ct, store: new RadiusStore(new ChurchToolsKv(ct, EXTENSION_KEY)), language, ctBaseUrl: DEMO_CT_URL, share: browserShareEnv() };
 }
 

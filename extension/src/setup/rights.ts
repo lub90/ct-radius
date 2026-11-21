@@ -47,7 +47,7 @@ export const RIGHTS: readonly RightRow[] = Object.freeze([
     // R0/R1: the ct-radius API user (a person), read only; module view per ruling R5 (docs/testing.md)
     { id: 'R0', holder: 'apiUser', module: MODULE, key: 'view', on: null },
     ...rows('R1', 'apiUser', VIEW_DATA, ['settings', 'guests']),
-    // O1: the operator; listed so the check doesn't report it, never granted by the wizard
+    // O1: the operator; listed so the check doesn't report it; the wizard grants it to the operator (ruling R12)
     ...rows('O1', 'operator', [...VIEW_DATA, ...WRITE_DATA], ALL),
 ] satisfies RightRow[]);
 
@@ -92,7 +92,7 @@ const validId = (id: unknown): id is number => typeof id === 'number' && Number.
 /**
  * The bulk changes that grant a holder's rights to a target, all `save`. One entry per (domain, right): rights that
  * apply to several rows are merged into one `dataId` list. A group gets every right on every role. Throws before
- * anything is returned when an ID is missing or the holder doesn't fit the target (the operator is never granted).
+ * anything is returned when an ID is missing or the holder doesn't fit the target (the operator's rights are granted by `grantOperator`).
  */
 export function changesFor(holder: 'admins' | 'guestManagers', target: { kind: 'group'; roleIds: number[] }, ids: RightIds): PermissionChange[];
 export function changesFor(holder: 'apiUser', target: { kind: 'person'; personId: number }, ids: RightIds): PermissionChange[];
