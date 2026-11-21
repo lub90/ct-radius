@@ -1,0 +1,213 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { MemoryKv } from 'ct-utils';
+import { describe, expect, it } from 'vitest';
+import { ref } from 'vue';
+import { createMemoryHistory } from 'vue-router';
+import { SERVICES_KEY, type Services } from '@/app/services';
+import { APP_STATE_KEY, type AppStateHandle } from '@/app/useAppState';
+import GuestFormView from '@/guests/GuestFormView.vue';
+import GuestResultView from '@/guests/GuestResultView.vue';
+import { allowedSpecialChars, generatePassword, generateUsername } from '@/guests/guestRules';
+import { createAppI18n } from '@/i18n';
+import { createAppRouter } from '@/router';
+import { RadiusStore } from '@/store/repository';
+
+const NOW = new Date('2026-11-16T10:00:30+01:00');
+const BASE = {
+    allowedVlans: [{ id: 0, name: 'Untagged' }, { id: 30, name: 'Gäste' }],
+    defaultVlan: 30, vlanRequired: false, passwordLength: 8, usernameLength: 6, usernamePrefix: 'guest-', guestSSID: 'Gast-WLAN',
+};
+const CONFIRM = 'Ich habe das verstanden und kümmere mich darum, den Zugang zu löschen, wenn er nicht mehr gebraucht wird.';
+const json = (o: object) => JSON.stringify({ username: 'guest-abcdef', password: 'abcdefg1!', valid: { from: '2026-11-01T09:00:00.000Z', to: '2026-12-01T09:00:00.000Z' }, ...o });
+
+async function setup(path: string, opts: { settings?: object; values?: string[] } = {}) {
+    const store = new RadiusStore(new MemoryKv({ settings: [], access: [], guests: opts.values ?? [] }));
+    const router = createAppRouter(createMemoryHistory());
+    await router.push(path);
+    const handle = { settings: ref({ ...BASE, ...opts.settings }) } as unknown as AppStateHandle;
+    const services = { store, language: 'de', now: () => NOW } as unknown as Services;
+    const view = path.endsWith('/done') ? GuestResultView : GuestFormView;
+    const wrapper = mount(view, {
+        global: { plugins: [createAppI18n('de'), router], provide: { [SERVICES_KEY as symbol]: services, [APP_STATE_KEY as symbol]: handle } },
+    });
+    await flushPromises();
+    return { wrapper, store, router };
+}
+type W = Awaited<ReturnType<typeof setup>>['wrapper'];
+const save = (w: W) => w.find('[data-test=save]');
+const disabled = (w: W) => save(w).attributes('disabled') !== undefined;
+const stored = async (store: RadiusStore) => (await store.listGuests())[0]!;
+const textInput = (w: W, value: string) => w.findAll('input').find((i) => i.element.value === value)!;
+
+describe('GuestFormView: permanent access', () => {
+    it('checking it disables "Gültig bis", shows the banner and requires the confirmation and the note', async () => {
+        const { wrapper } = await setup('/guests/new');
+        expect(wrapper.find('[data-test=to]').attributes('type')).toBe('datetime-local');
+        expect(wrapper.text()).not.toContain('Ein Dauerzugang läuft nie ab.');
+        expect(disabled(wrapper)).toBe(false);
+
+        await wrapper.find('[data-test=permanent]').setValue(true);
+        const to = wrapper.find('[data-test=to]');
+        expect((to.element as HTMLInputElement).value).toBe('kein Ende');
+        expect(to.attributes('disabled')).toBeDefined();
+        expect(wrapper.text()).toContain('Ein Dauerzugang läuft nie ab.');
+        expect(wrapper.text()).toContain('Er bleibt gültig, bis jemand ihn löscht');
+        expect(wrapper.text()).toContain(CONFIRM);
+        expect(wrapper.text()).toContain('Braucht den ct-radius-Server ab Version 1.1.0');
+        expect(disabled(wrapper)).toBe(true);
+
+        await wrapper.find('[data-test=confirm]').setValue(true);
+        expect(disabled(wrapper)).toBe(true); // note still missing
+        expect(wrapper.text()).toContain('Bei einem Dauerzugang ist die Notiz Pflicht');
+        await wrapper.find('textarea').setValue('Beamer großer Saal');
+        expect(disabled(wrapper)).toBe(false);
+    });
+
+    it('creates the permanent guest (to = null) and goes to the result page', async () => {
+        const { wrapper, store, router } = await setup('/guests/new');
+        await wrapper.find('[data-test=permanent]').setValue(true);
+        await wrapper.find('[data-test=confirm]').setValue(true);
+        await wrapper.find('textarea').setValue('Beamer');
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        const entry = await stored(store);
+        expect(entry.guest!.valid.to).toBeNull();
+        expect(entry.guest!.username.startsWith('guest-')).toBe(true);
+        expect(entry.guest!.assignedVlan).toBe(30);
+        expect(router.currentRoute.value.path).toBe(`/guests/${entry.valueId}/done`);
+    });
+
+    it('editing a stored permanent guest shows the banner without the confirmation', async () => {
+        const { wrapper, store } = await setup('/guests/1/edit', { values: [json({ valid: { from: '2026-11-01T09:00:00.000Z', to: null }, comment: 'Beamer' })] });
+        expect(wrapper.text()).toContain('Ein Dauerzugang läuft nie ab.');
+        expect(wrapper.find('[data-test=confirm]').exists()).toBe(false);
+        expect(disabled(wrapper)).toBe(false);
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect((await stored(store)).guest!.valid.to).toBeNull();
+    });
+
+    it('switching a fixed guest to permanent asks for the confirmation', async () => {
+        const { wrapper } = await setup('/guests/1/edit', { values: [json({ comment: 'x' })] });
+        expect(wrapper.text()).not.toContain('Ein Dauerzugang läuft nie ab.');
+        await wrapper.find('[data-test=permanent]').setValue(true);
+        expect(wrapper.find('[data-test=confirm]').exists()).toBe(true);
+        expect(disabled(wrapper)).toBe(true);
+        await wrapper.find('[data-test=confirm]').setValue(true);
+        expect(disabled(wrapper)).toBe(false);
+    });
+});
+
+describe('GuestFormView: validity', () => {
+    it('to <= from shows the range error and blocks saving', async () => {
+        const { wrapper } = await setup('/guests/new');
+        await wrapper.find('[data-test=to]').setValue('2026-11-16T10:00');
+        expect(wrapper.text()).toContain('Das Ende muss nach dem Beginn liegen.');
+        expect(disabled(wrapper)).toBe(true);
+        await wrapper.find('[data-test=to]').setValue('2026-11-17T10:00');
+        expect(wrapper.text()).not.toContain('Das Ende muss nach dem Beginn liegen.');
+        expect(disabled(wrapper)).toBe(false);
+    });
+
+    it('defaults: from = now (to the minute), to = one day later', async () => {
+        const { wrapper } = await setup('/guests/new');
+        expect((wrapper.find('[data-test=from]').element as HTMLInputElement).value).toBe('2026-11-16T10:00');
+        expect((wrapper.find('[data-test=to]').element as HTMLInputElement).value).toBe('2026-11-17T10:00');
+    });
+
+    it('an expired guest can be edited and saved; untouched times stay exact', async () => {
+        const expired = json({ valid: { from: '2025-03-28T21:00:00.123Z', to: '2025-03-29T20:30:00.456Z' }, comment: 'alt' });
+        const { wrapper, store, router } = await setup('/guests/1/edit', { values: [expired] });
+        await wrapper.find('textarea').setValue('geändert');
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        const g = (await stored(store)).guest!;
+        expect(g.valid.from.toISOString()).toBe('2025-03-28T21:00:00.123Z');
+        expect(g.valid.to!.toISOString()).toBe('2025-03-29T20:30:00.456Z');
+        expect(g.comment).toBe('geändert');
+        expect(g.username).toBe('guest-abcdef');
+        expect(g.password).toBe('abcdefg1!');
+        expect(router.currentRoute.value.path).toBe('/guests');
+    });
+});
+
+describe('GuestFormView: VLAN and credentials', () => {
+    const hasVlan = (w: W) => w.find('select').exists();
+
+    it('VLAN field hidden when allowedVlans is empty and no assignedVlan is stored', async () => {
+        const { wrapper, store } = await setup('/guests/new', { settings: { allowedVlans: [] } });
+        expect(hasVlan(wrapper)).toBe(false);
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect('assignedVlan' in (await stored(store)).guest!).toBe(false);
+    });
+
+    it('required VLAN: no empty option; blocks saving when none is chosen', async () => {
+        const { wrapper } = await setup('/guests/new', { settings: { vlanRequired: true, defaultVlan: 99 } });
+        expect(hasVlan(wrapper)).toBe(true);
+        expect(wrapper.find('option[value=""]').exists()).toBe(false);
+        expect(disabled(wrapper)).toBe(true);
+    });
+
+    it('VLAN 0 satisfies a required VLAN and is kept on edit', async () => {
+        const { wrapper, store } = await setup('/guests/1/edit', { settings: { vlanRequired: true }, values: [json({ assignedVlan: 0 })] });
+        expect(disabled(wrapper)).toBe(false);
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect((await stored(store)).guest!.assignedVlan).toBe(0);
+    });
+
+    it('optional VLAN can be cleared; default only prefilled when offered', async () => {
+        const a = await setup('/guests/new', { settings: { defaultVlan: 99 } });
+        expect(a.wrapper.find('option[value=""]').exists()).toBe(true);
+        await a.wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect('assignedVlan' in (await stored(a.store)).guest!).toBe(false);
+    });
+
+    it('a password with a refused character shows the allowed characters and blocks saving', async () => {
+        const { wrapper } = await setup('/guests/1/edit', { values: [json({})] });
+        expect(disabled(wrapper)).toBe(false);
+        await textInput(wrapper, 'abcdefg1!').setValue('abcdefg1! é');
+        expect(disabled(wrapper)).toBe(true);
+        const text = wrapper.text();
+        expect(text).toContain('Nicht erlaubt:');
+        expect(text).toContain('Leerzeichen');
+        for (const c of allowedSpecialChars(BASE)) expect(text).toContain(c);
+    });
+
+    it('generated username and password pass the form check', async () => {
+        const username = generateUsername(BASE.usernameLength);
+        const password = generatePassword(BASE.passwordLength, allowedSpecialChars(BASE));
+        const { wrapper } = await setup('/guests/1/edit', { values: [json({ username: 'guest-' + username, password })] });
+        expect(disabled(wrapper)).toBe(false);
+    });
+
+    it('create prefixes the username; edit keeps an old unprefixed name', async () => {
+        const c = await setup('/guests/new');
+        await c.wrapper.find('form').trigger('submit');
+        await flushPromises();
+        const name = (await stored(c.store)).guest!.username;
+        expect(name).toMatch(/^guest-[a-z]{6}$/);
+
+        const e = await setup('/guests/1/edit', { values: [json({ username: 'oldname1' })] });
+        await e.wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect((await stored(e.store)).guest!.username).toBe('oldname1');
+    });
+});
+
+describe('GuestResultView', () => {
+    it('shows SSID, username and password of the stored guest', async () => {
+        const { wrapper } = await setup('/guests/1/done', { values: [json({})] });
+        expect(wrapper.find('[data-test=ssid]').text()).toBe('Gast-WLAN');
+        expect(wrapper.find('[data-test=username]').text()).toBe('guest-abcdef');
+        expect(wrapper.find('[data-test=password]').text()).toBe('abcdefg1!');
+        expect(wrapper.find('[data-test=share-slot]').exists()).toBe(true);
+    });
+
+    it('shows an error for an unknown guest', async () => {
+        const { wrapper } = await setup('/guests/9/done');
+        expect(wrapper.text()).toContain('Dieser Gast wurde nicht gefunden.');
+    });
+});
