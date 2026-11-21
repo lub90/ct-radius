@@ -38,12 +38,17 @@ export function useServices(): Services {
     return services;
 }
 
-/** The real systems: ChurchTools of the page. */
-export function createServices(language: Language): Services {
-    const ct = createCtApi(createClient(), EXTENSION_KEY);
+/** Share menu and clipboard of this browser, where present. */
+export function browserShareEnv(): ShareEnv {
     const nav = typeof navigator === 'undefined' ? undefined : navigator;
     const shareEnv: ShareEnv = {};
     if (nav && typeof nav.share === 'function') shareEnv.share = (d) => nav.share(d);
     if (nav?.clipboard && typeof nav.clipboard.writeText === 'function') shareEnv.writeText = (t) => nav.clipboard.writeText(t);
-    return { ct, store: new RadiusStore(new ChurchToolsKv(ct, EXTENSION_KEY)), language, share: shareEnv };
+    return shareEnv;
+}
+
+/** The real systems: ChurchTools of the page. */
+export function createServices(language: Language): Services {
+    const ct = createCtApi(createClient(), EXTENSION_KEY);
+    return { ct, store: new RadiusStore(new ChurchToolsKv(ct, EXTENSION_KEY)), language, share: browserShareEnv() };
 }
