@@ -5,7 +5,10 @@ import {
     generatePassword,
     generateUsername,
     initialVlan,
+    nextDay,
+    normalizeUsername,
     passwordProblems,
+    takenUsername,
     toLocalInput,
     toSavedGuest,
     vlanField
@@ -118,5 +121,31 @@ describe("initialVlan", () => {
     });
     it("is null without VLANs", () => {
         expect(initialVlan(settings({ allowedVlans: [], defaultVlan: 0 }))).toBeNull();
+    });
+});
+
+describe("takenUsername", () => {
+    const entry = (valueId: number, username: string | null, raw = "") =>
+        ({ valueId, guest: username === null ? null : { username }, raw });
+
+    it("normalizes like the server (trim, lower case)", () => {
+        expect(normalizeUsername("  Gast-ABC ")).toBe("gast-abc");
+        expect(takenUsername([entry(1, "gast-abc")], "Gast-ABC ", null)).toBe("gast-abc");
+        expect(takenUsername([entry(1, "gast-abc")], "gast-abd", null)).toBeNull();
+    });
+
+    it("skips the edited entry, reads faulty entries' raw JSON, ignores unreadable ones", () => {
+        expect(takenUsername([entry(1, "gast-abc")], "gast-abc", 1)).toBeNull();
+        expect(takenUsername([entry(2, null, JSON.stringify({ username: "GAST-ABC" }))], "gast-abc", 1)).toBe("GAST-ABC");
+        expect(takenUsername([entry(3, null, "{not json")], "gast-abc", null)).toBeNull();
+        expect(takenUsername([entry(4, null, JSON.stringify({ username: 5 }))], "5", null)).toBeNull();
+    });
+});
+
+describe("nextDay", () => {
+    it("keeps the wall-clock time over the DST switches (TZ Europe/Berlin)", () => {
+        expect(toLocalInput(nextDay(new Date(2027, 2, 27, 10, 0)))).toBe("2027-03-28T10:00");
+        expect(toLocalInput(nextDay(new Date(2026, 9, 24, 10, 0)))).toBe("2026-10-25T10:00");
+        expect(toLocalInput(nextDay(new Date(2026, 11, 31, 23, 30)))).toBe("2027-01-01T23:30");
     });
 });
