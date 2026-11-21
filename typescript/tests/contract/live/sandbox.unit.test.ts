@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { machineClientEntries, refusalReason, routedFetch, sandboxEnv } from "./sandbox.js";
+import { keepSandboxLogs, machineClientEntries, refusalReason, routedFetch, sandboxEnv } from "./sandbox.js";
 
 // Invented values only; nothing here starts PHP or touches the network.
 const DOCUMENTED = [
@@ -78,5 +81,28 @@ describe("routedFetch", () => {
     expect(real).toHaveBeenCalledTimes(1);
     await f("https://ct.example/api/persons");
     expect(real).toHaveBeenLastCalledWith("https://ct.example/api/persons", undefined);
+  });
+});
+
+describe("keepSandboxLogs", () => {
+  it("copies the logs and the PHP server's stderr, redacted, readable by the owner only", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "ct-radius-keep-logs-test-"));
+    try {
+      const dir = path.join(root, "sandbox");
+      fs.mkdirSync(path.join(dir, "logs/sub"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "logs/app.log"), "DELETE failed for host invented-host.example with token zz-secret-zz\n");
+      fs.writeFileSync(path.join(dir, "logs/sub/more.log"), "nested line\n");
+      const target = path.join(root, "kept");
+      keepSandboxLogs(dir, "[200]: GET /v1/entries\nAuthorization: Login zz-secret-zz\n", target, ["zz-secret-zz", "invented-host.example"]);
+      const app = fs.readFileSync(path.join(target, "app.log"), "utf8");
+      expect(app).toContain("DELETE failed");
+      expect(app).not.toMatch(/zz-secret-zz|invented-host/);
+      expect(fs.readFileSync(path.join(target, "sub/more.log"), "utf8")).toBe("nested line\n");
+      expect(fs.readFileSync(path.join(target, "php-server-stderr.log"), "utf8")).not.toContain("zz-secret-zz");
+      expect(fs.statSync(target).mode & 0o077).toBe(0);
+      expect(fs.statSync(path.join(target, "app.log")).mode & 0o077).toBe(0);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
