@@ -1,0 +1,11 @@
+{
+  "apiUrl": "https://your.church.tools/api",
+  "serviceToken": "<login token of the service user>",
+  "operator": { "id": 1, "token": "<login token of an admin person>", "username": "<username>" },
+  "admin": { "id": 1, "token": "<login token of an admin person>", "username": "<username>" },
+  "normals": [
+    { "id": 2, "username": "<username>" },
+    { "id": 3, "username": "<username>" }
+  ],
+  "persons": { "active": 4, "archived": 5, "deleted": 6 }
+}
