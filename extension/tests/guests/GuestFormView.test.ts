@@ -20,12 +20,12 @@ const BASE = {
 const CONFIRM = 'Ich habe das verstanden und kümmere mich darum, den Zugang zu löschen, wenn er nicht mehr gebraucht wird.';
 const json = (o: object) => JSON.stringify({ username: 'guest-abcdef', password: 'abcdefg1!', valid: { from: '2026-11-01T09:00:00.000Z', to: '2026-12-01T09:00:00.000Z' }, ...o });
 
-async function setup(path: string, opts: { settings?: object; values?: string[] } = {}) {
+async function setup(path: string, opts: { settings?: object; values?: string[]; now?: Date } = {}) {
     const store = new RadiusStore(new MemoryKv({ settings: [], access: [], guests: opts.values ?? [] }));
     const router = createAppRouter(createMemoryHistory());
     await router.push(path);
     const handle = { settings: ref({ ...BASE, ...opts.settings }) } as unknown as AppStateHandle;
-    const services = { store, language: 'de', now: () => NOW } as unknown as Services;
+    const services = { store, language: 'de', now: () => opts.now ?? NOW } as unknown as Services;
     const view = path.endsWith('/done') ? GuestResultView : GuestFormView;
     const wrapper = mount(view, {
         global: { plugins: [createAppI18n('de'), router], provide: { [SERVICES_KEY as symbol]: services, [APP_STATE_KEY as symbol]: handle } },
@@ -115,6 +115,13 @@ describe('GuestFormView: validity', () => {
         expect((wrapper.find('[data-test=to]').element as HTMLInputElement).value).toBe('2026-11-17T10:00');
     });
 
+    it('default "to" is the next calendar day at the same time, also over the DST switch', async () => {
+        // 28.03.2027 has 23 hours in Berlin: + 24 h in ms would give 11:00.
+        const { wrapper } = await setup('/guests/new', { now: new Date('2027-03-27T10:00:00+01:00') });
+        expect((wrapper.find('[data-test=from]').element as HTMLInputElement).value).toBe('2027-03-27T10:00');
+        expect((wrapper.find('[data-test=to]').element as HTMLInputElement).value).toBe('2027-03-28T10:00');
+    });
+
     it('an expired guest can be edited and saved; untouched times stay exact', async () => {
         const expired = json({ valid: { from: '2025-03-28T21:00:00.123Z', to: '2025-03-29T20:30:00.456Z' }, comment: 'alt' });
         const { wrapper, store, router } = await setup('/guests/1/edit', { values: [expired] });
@@ -165,6 +172,22 @@ describe('GuestFormView: VLAN and credentials', () => {
         expect('assignedVlan' in (await stored(a.store)).guest!).toBe(false);
     });
 
+    it('a stored VLAN that is no longer allowed shows as its own option, selected, and is kept', async () => {
+        const { wrapper, store } = await setup('/guests/1/edit', { values: [json({ assignedVlan: 77 })] });
+        const select = wrapper.find('select').element as HTMLSelectElement;
+        expect(select.value).toBe('77');
+        expect(select.selectedOptions[0]!.textContent!.trim()).toBe('VLAN 77 (nicht mehr erlaubt)');
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect((await stored(store)).guest!.assignedVlan).toBe(77);
+    });
+
+    it('an allowed stored VLAN gets no extra option', async () => {
+        const { wrapper } = await setup('/guests/1/edit', { values: [json({ assignedVlan: 30 })] });
+        expect(wrapper.text()).not.toContain('nicht mehr erlaubt');
+        expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('30');
+    });
+
     it('a password with a refused character shows the allowed characters and blocks saving', async () => {
         const { wrapper } = await setup('/guests/1/edit', { values: [json({})] });
         expect(disabled(wrapper)).toBe(false);
@@ -194,6 +217,56 @@ describe('GuestFormView: VLAN and credentials', () => {
         await e.wrapper.find('form').trigger('submit');
         await flushPromises();
         expect((await stored(e.store)).guest!.username).toBe('oldname1');
+    });
+});
+
+describe('GuestFormView: username taken', () => {
+    const TAKEN = 'Diesen Benutzernamen hat schon ein anderer Gast';
+    const usernameInput = (w: W) => w.findAll('input[type=text]')[0]!;
+
+    it('create: a name an expired guest has (case and spaces aside) is refused with a field error naming it', async () => {
+        const expired = json({ username: 'guest-abcdef', valid: { from: '2025-01-01T09:00:00.000Z', to: '2025-01-02T09:00:00.000Z' } });
+        const { wrapper, store, router } = await setup('/guests/new', { values: [expired] });
+        await usernameInput(wrapper).setValue('ABCdef ');
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect(wrapper.text()).toContain(TAKEN);
+        expect(wrapper.text()).toContain('guest-abcdef');
+        expect(await store.listGuests()).toHaveLength(1);
+        expect(router.currentRoute.value.path).toBe('/guests/new');
+        expect(disabled(wrapper)).toBe(true);
+
+        await usernameInput(wrapper).setValue('xyzxyz');
+        expect(wrapper.text()).not.toContain(TAKEN);
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect(await store.listGuests()).toHaveLength(2);
+    });
+
+    it('create: a faulty stored entry with a readable username counts too', async () => {
+        const { wrapper, store } = await setup('/guests/new', { values: [JSON.stringify({ username: 'guest-qqqqqq' })] });
+        await usernameInput(wrapper).setValue('qqqqqq');
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect(wrapper.text()).toContain(TAKEN);
+        expect(await store.listGuests()).toHaveLength(1);
+    });
+
+    it('edit: keeping its own name saves; taking another guest’s name is refused', async () => {
+        const values = [json({ username: 'guest-aaaaaa' }), json({ username: 'guest-bbbbbb' })];
+        const a = await setup('/guests/1/edit', { values });
+        await a.wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect(a.wrapper.text()).not.toContain(TAKEN);
+        expect(a.router.currentRoute.value.path).toBe('/guests');
+
+        const b = await setup('/guests/1/edit', { values });
+        await usernameInput(b.wrapper).setValue('BBBBBB');
+        await b.wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect(b.wrapper.text()).toContain(TAKEN);
+        expect(b.wrapper.text()).toContain('guest-bbbbbb');
+        expect((await b.store.listGuests()).find((e) => e.valueId === 1)!.guest!.username).toBe('guest-aaaaaa');
     });
 });
 

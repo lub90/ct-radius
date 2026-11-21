@@ -39,6 +39,50 @@ export function initialVlan(settings: RuleSettings): number | null {
     return settings.allowedVlans.some(v => v.id === settings.defaultVlan) ? settings.defaultVlan : null;
 }
 
+/** How the server compares usernames (typescript/src/core/modules/ct-guests/loadGuestsSnapshot.ts `normalize`). */
+export function normalizeUsername(name: string): string {
+    return name.trim().toLowerCase();
+}
+
+/** A stored entry as the server reads it: its raw value, and the guest when it is valid. */
+export interface StoredGuestEntry {
+    valueId: number;
+    guest: { username: string } | null;
+    raw: string;
+}
+
+/** The username of a stored entry the way the server finds it: the valid guest's, else the raw JSON's if readable. */
+function storedUsername(entry: StoredGuestEntry): string | undefined {
+    if (entry.guest) return entry.guest.username;
+    try {
+        const username: unknown = JSON.parse(entry.raw)?.username;
+        return typeof username === "string" ? username : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * The stored username that clashes with `username` (other than entry `exceptValueId`), or null. The server ignores
+ * every guest whose name is used more than once, expired and faulty entries included, so a clash locks out both.
+ */
+export function takenUsername(entries: readonly StoredGuestEntry[], username: string, exceptValueId: number | null): string | null {
+    const wanted = normalizeUsername(username);
+    for (const e of entries) {
+        if (e.valueId === exceptValueId) continue;
+        const name = storedUsername(e);
+        if (name !== undefined && normalizeUsername(name) === wanted) return name;
+    }
+    return null;
+}
+
+/** The default end of a new guest: the next calendar day at the same wall-clock time (a DST day has 23 or 25 h). */
+export function nextDay(date: Date): Date {
+    const d = new Date(date.getTime());
+    d.setDate(d.getDate() + 1);
+    return d;
+}
+
 export function allowedSpecialChars(settings: RuleSettings): string {
     const configured = settings.specialChars ?? SYMBOLS;
     const kept = [...configured].filter(c => SYMBOLS.includes(c)).join("");

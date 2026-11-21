@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Create (`/guests/new`) and edit (`/guests/:id/edit`) a guest, with permanent access (spec 8.2). */
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { Banner, Field, PageHeader } from 'ct-extension-utils';
@@ -13,7 +13,9 @@ import {
     generatePassword,
     generateUsername,
     initialVlan,
+    nextDay,
     passwordProblems,
+    takenUsername,
     toLocalInput,
     toSavedGuest,
     vlanField,
@@ -68,7 +70,7 @@ onMounted(async () => {
         const start = now();
         start.setSeconds(0, 0);
         fromText.value = toLocalInput(start);
-        toText.value = toLocalInput(new Date(start.getTime() + 24 * 60 * 60 * 1000));
+        toText.value = toLocalInput(nextDay(start));
         username.value = generateUsername(s.usernameLength);
         password.value = generatePassword(s.passwordLength, allowedSpecialChars(s));
         vlan.value = initialVlan(s);
@@ -107,10 +109,15 @@ const vlanState = computed(() => (settings.value ? vlanField(settings.value) : {
 const specialChars = computed(() => (settings.value ? [...allowedSpecialChars(settings.value)].join(' ') : ''));
 const problems = computed(() => (settings.value ? passwordProblems(password.value, settings.value) : []));
 
+/** The other guest's username that the saved name clashed with (checked on save, cleared on typing). */
+const takenBy = ref<string | null>(null);
+watch(username, () => (takenBy.value = null));
+
 const usernameError = computed(() => {
     const min = settings.value?.usernameLength ?? 1;
     if (username.value.trim() === '') return t('guestForm.required');
-    return username.value.length < min ? t('guestForm.usernameShort', { n: min }) : '';
+    if (username.value.length < min) return t('guestForm.usernameShort', { n: min });
+    return takenBy.value === null ? '' : t('guestForm.usernameTaken', { name: takenBy.value });
 });
 const passwordError = computed(() => {
     const p = problems.value;
@@ -126,6 +133,12 @@ const passwordError = computed(() => {
     if (p.includes('no-digit')) return t('guestForm.passwordDigit');
     if (p.includes('no-special')) return t('guestForm.passwordSpecial', { special: specialChars.value });
     return '';
+});
+/** A stored VLAN that the settings no longer offer: shown as its own option so the select doesn't jump to another. */
+const disallowedVlan = computed(() => {
+    const v = vlan.value;
+    if (v === null || !settings.value) return null;
+    return settings.value.allowedVlans.some((a) => a.id === v) ? null : v;
 });
 const vlanError = computed(() => (vlanState.value.required && vlan.value === null ? t('guestForm.required') : ''));
 const fromError = computed(() => (from.value === null ? t('guestForm.required') : ''));
@@ -158,6 +171,11 @@ async function save(): Promise<void> {
             comment: comment.value,
         });
         const guest: GuestUser = GuestUserSchema.parse(record);
+        const clash = takenUsername(await services.store.listGuests(), guest.username, editing ? editId : null);
+        if (clash !== null) {
+            takenBy.value = clash;
+            return;
+        }
         if (editing) {
             await services.store.updateGuest(editId, guest);
             await router.push('/guests');
@@ -328,6 +346,12 @@ async function save(): Promise<void> {
                         value=""
                     >
                         {{ t('guestForm.vlanNone') }}
+                    </option>
+                    <option
+                        v-if="disallowedVlan !== null"
+                        :value="String(disallowedVlan)"
+                    >
+                        {{ t('guestForm.vlanNotAllowed', { id: disallowedVlan }) }}
                     </option>
                     <option
                         v-for="v in settings.allowedVlans"
