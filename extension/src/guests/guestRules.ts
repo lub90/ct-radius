@@ -3,7 +3,17 @@ import {
     getInvalidChars,
     isAllowedString
 } from "../../../typescript/src/types/isAllowedString";
-import type { Settings } from "../types/SettingsSchema";
+/** Settings the guest rules read (local shape until Task 3 replaces it with the model). */
+export interface Settings {
+    allowedVlans: { id: number; name: string }[];
+    defaultVlan: number;
+    vlanRequired: boolean;
+    passwordLength: number;
+    usernameLength: number;
+    usernamePrefix: string;
+    guestSSID: string;
+    specialChars?: string;
+}
 
 /** Guest as held by the form (username without prefix, dates as Date). */
 export interface GuestFormValue {

@@ -11,8 +11,7 @@ import {
     vlanField
 } from "@/guests/guestRules";
 import { ALLOWED_CHARS, SYMBOLS } from "@/../../typescript/src/types/isAllowedString";
-import { SettingsSchema } from "@/types/SettingsSchema";
-import type { Settings } from "@/types/SettingsSchema";
+import type { Settings } from "@/guests/guestRules";
 
 function settings(over: Record<string, unknown> = {}): Settings {
     return {
@@ -119,13 +118,5 @@ describe("initialVlan", () => {
     });
     it("is null without VLANs", () => {
         expect(initialVlan(settings({ allowedVlans: [], defaultVlan: 0 }))).toBeNull();
-    });
-});
-
-describe("SettingsSchema", () => {
-    it("keeps the optional specialChars setting", () => {
-        const parsed = SettingsSchema.parse({ ...settings(), specialChars: "!?" });
-        expect(parsed.specialChars).toBe("!?");
-        expect(allowedSpecialChars(parsed)).toBe("!?");
     });
 });

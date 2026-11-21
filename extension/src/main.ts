@@ -1,61 +1,12 @@
-import { churchtoolsClient } from '@churchtools/churchtools-client';
-
-// only import reset.css in development mode to keep the production bundle small and to simulate CT environment
-if (import.meta.env.MODE === 'development') {
-    import('./utils/reset.css');
-}
-
-declare const window: Window &
-    typeof globalThis & {
-        settings: {
-            base_url?: string;
-        };
-    };
-
-// Instance host and login come from the environment only in development; the production bundle must not carry them.
-const isDev = import.meta.env.MODE === 'development';
-const baseUrl = isDev ? (window.settings?.base_url ?? import.meta.env.VITE_BASE_URL) : window.settings?.base_url;
-churchtoolsClient.setBaseUrl(baseUrl);
-
-if (isDev) {
-    const username = import.meta.env.VITE_USERNAME;
-    const password = import.meta.env.VITE_PASSWORD;
-    if (username && password) {
-        await churchtoolsClient.post('/login', { username, password });
-    }
-}
-
-const KEY = import.meta.env.VITE_KEY;
-
-export { KEY };
-// Setup vue
+// Adapted from ct-pass-store extension/src/main.ts
+import 'ct-extension-utils/theme.css';
 import { createApp } from 'vue';
 import App from './App.vue';
-import router from './router';
+import { createServices, provideServices } from './app/services';
+import { createAppI18n, pickLanguage } from './i18n';
+import { createAppRouter } from './router';
 
-// Setup vuetify
-import 'vuetify/dist/vuetify.min.css'
-import '@mdi/font/css/materialdesignicons.css' 
-import vuetify from './ct-extension-utils/styles/vuetify'
-
-// Import own css stylesheet
-import './ct-extension-utils/styles/churchToolsTheme.css'
-
-// Import vuetify fonts
-import '@fontsource/roboto/100.css'
-import '@fontsource/roboto/300.css'
-import '@fontsource/roboto/400.css'
-import '@fontsource/roboto/500.css'
-import '@fontsource/roboto/700.css'
-import '@fontsource/roboto/900.css'
-import '@fontsource/roboto/100-italic.css'
-import '@fontsource/roboto/300-italic.css'
-import '@fontsource/roboto/400-italic.css'
-import '@fontsource/roboto/500-italic.css'
-import '@fontsource/roboto/700-italic.css'
-import '@fontsource/roboto/900-italic.css'
-
-
-const app = createApp(App);
-app.provide('churchtoolsClient', churchtoolsClient);    // Provide churchtools client globally
-app.use(router).use(vuetify).mount('#app');
+const services = createServices(pickLanguage(navigator.languages));
+const app = createApp(App).use(createAppI18n(services.language)).use(createAppRouter());
+provideServices(services, app);
+app.mount('#app');

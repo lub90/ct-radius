@@ -1,36 +1,18 @@
-import { defineConfig } from "vitest/config";
-import vue from "@vitejs/plugin-vue";
-import path from "path";
-
-const alias = { "@": path.resolve(__dirname, "src") };
-const env = { TZ: "Europe/Berlin" };
+// Adapted from ct-pass-store extension/vitest.config.ts
+import { defineConfig } from 'vitest/config';
+import vue from '@vitejs/plugin-vue';
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
+    plugins: [vue()],
+    define: { __APP_VERSION__: JSON.stringify('test') },
+    resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
     test: {
-        projects: [
-            {
-                resolve: { alias },
-                test: {
-                    name: "rules",
-                    environment: "node",
-                    include: ["tests/**/*.test.ts"],
-                    exclude: ["tests/views/**"],
-                    env
-                }
-            },
-            {
-                plugins: [vue()],
-                resolve: { alias },
-                test: {
-                    name: "views",
-                    environment: "jsdom",
-                    include: ["tests/views/**/*.test.ts"],
-                    setupFiles: ["tests/setup.ts"],
-                    server: { deps: { inline: ["vuetify"] } },
-                    css: false,
-                    env
-                }
-            }
-        ]
-    }
+        environment: 'jsdom',
+        env: { TZ: 'Europe/Berlin' },
+        // ct-extension-utils ships .vue/.ts source: Vitest has to transform it, not load it as an external.
+        server: { deps: { inline: ['ct-extension-utils'] } },
+        include: ['tests/**/*.test.ts'],
+        passWithNoTests: false,
+    },
 });

@@ -1,28 +1,14 @@
-import { createRouter, createWebHistory } from 'vue-router';
-import type { RouteRecordRaw } from 'vue-router';
-import GuestsView from './views/GuestsView.vue'
-import GuestCreateView from './views/GuestCreateView.vue'
-import GuestEditView from './views/GuestEditView.vue'
-import GuestDeleteView from './views/GuestDeleteView.vue'
-import { EXTENSION } from './constants';
+import { createRouter, createWebHistory, type RouteRecordRaw, type RouterHistory } from 'vue-router';
+import { BASE_PATH } from './config';
+import AboutView from './views/AboutView.vue';
+import NotFoundView from './views/NotFoundView.vue';
 
-const prefix: String = EXTENSION.URL_PREFIX;
+export const routes: RouteRecordRaw[] = [
+    { path: '/', redirect: '/guests' },
+    { path: '/about', component: AboutView },
+    { path: '/:pathMatch(.*)*', component: NotFoundView },
+];
 
-const routes: RouteRecordRaw[] = [
-  { path: prefix + '/', redirect: prefix + '/guests' },
-  // List
-  { path: prefix + '/guests', component: GuestsView },
-  // Create
-  { path: prefix + '/guests/new', component: GuestCreateView },
-  // Edit
-  { path: prefix + '/guests/:id/edit', component: GuestEditView, props: true },
-  // Delete
-  { path: prefix + '/guests/:id/delete', component: GuestDeleteView, props: true },
-]
-
-const router = createRouter({
-  history: createWebHistory(),
-  routes,
-});
-
-export default router;
+export function createAppRouter(history: RouterHistory = createWebHistory(BASE_PATH)) {
+    return createRouter({ history, routes });
+}
