@@ -184,23 +184,22 @@ function holderOf(input: RightsInput, d: Domain): OtherHolder {
 }
 
 /**
- * The delete that removes exactly the selection giving `key` on `category` to this domain, or `undefined` when there
- * is none to offer: its rights couldn't be read, or the right comes through "all categories" (`-1`) on a domain the
- * table gives the same right on another category (revoking `-1` would take that away too).
+ * The delete that removes the one ID giving `key` on `category` to this domain, or `undefined` when there is none to
+ * offer. A revoke is always a single ID (ruling R8: ChurchTools removing exactly the given IDs of a larger selection
+ * is measured only for one ID). None is offered when the domain's rights couldn't be read, when the right comes both
+ * through the category and through "all categories" (`-1`; one ID alone wouldn't take it away), or when it comes
+ * through `-1` on a domain the table gives the same right on another category (revoking `-1` would take that away).
  */
-function revokeOf(input: RightsInput, d: Domain, key: string, authId: number, category: CategoryName): PermissionChange | undefined {
+function revokeOf(input: RightsInput, d: Domain, key: string, authId: number, categoryId: number): PermissionChange | undefined {
     if (d.rights === undefined || d.rights === 'unknown') return undefined;
     const selection = d.rights.find((r) => r.authId === authId)?.dataId;
     if (!selection) return undefined;
-    const categoryId = input.ids.categories[category];
-    const dataId: number[] = [];
-    if (selection.includes(categoryId)) dataId.push(categoryId);
-    if (selection.includes(-1)) {
-        if (CATEGORY_NAMES.some((c) => entitled(input, d, key, c))) return undefined;
-        dataId.push(-1);
-    }
-    if (dataId.length === 0) return undefined;
-    return { domainType: d.domainType, domainId: d.domainId, operation: 'delete', authId, dataId };
+    const explicit = selection.includes(categoryId);
+    const all = selection.includes(-1);
+    if (explicit && all) return undefined;
+    if (all && CATEGORY_NAMES.some((c) => entitled(input, d, key, c))) return undefined;
+    if (!explicit && !all) return undefined;
+    return { domainType: d.domainType, domainId: d.domainId, operation: 'delete', authId, dataId: [explicit ? categoryId : -1] };
 }
 
 /** Rights outside the table (spec 8.6): who holds a checked right through a domain the table doesn't give it to. */
@@ -212,11 +211,11 @@ function extraFindings(input: RightsInput): RightsFinding[] {
         const right = `${MODULE}:${key}`;
         const authId = input.ids.catalog.get(right);
         const list = input.holderLists.find((l) => l.right === right && l.category === category);
-        if (authId === undefined || !list || list.holders === 'unknown') {
+        const categoryId = input.ids.categories[category] as number | undefined;
+        if (authId === undefined || categoryId === undefined || !list || list.holders === 'unknown') {
             out.push({ kind: 'unknown', holder: { name: '' }, right, category });
-            if (authId === undefined) continue;
+            if (authId === undefined || categoryId === undefined) continue;
         }
-        const categoryId = input.ids.categories[category];
         // Persons per domain they hold the right through, and persons through an origin we can't change here.
         const via = new Map<string, { domain: Domain; persons: Set<number> }>();
         const otherPersons = new Set<number>();
@@ -247,7 +246,7 @@ function extraFindings(input: RightsInput): RightsFinding[] {
             if (d.domainType === 'person' && operators.has(d.domainId)) continue;
             const persons = via.get(k)?.persons;
             if (persons && persons.size > 0 && [...persons].every((p) => operators.has(p))) continue;
-            const revoke = revokeOf(input, d, key, authId, category);
+            const revoke = revokeOf(input, d, key, authId, categoryId);
             out.push({ kind: 'extra', holder: holderOf(input, d), right, category, ...(revoke ? { revoke } : {}) });
         }
         for (const personId of otherPersons) {
@@ -325,7 +324,9 @@ export async function loadRightsInput(ct: CtApi, ids: RightIds, access: Access):
         EXTRA_RIGHTS.map(async ({ key, category }): Promise<HolderList> => {
             const right = `${MODULE}:${key}`;
             const authId = ids.catalog.get(right);
-            const holders = authId === undefined ? unknown() : await orElse(() => ct.permissionHolders(authId, ids.categories[category]), unknown);
+            const categoryId = ids.categories[category] as number | undefined;
+            // Without the category's ID, never ask for holders without one (that would list a different right).
+            const holders = authId === undefined || categoryId === undefined ? unknown() : await orElse(() => ct.permissionHolders(authId, categoryId), unknown);
             return { right, category, holders };
         }),
     );

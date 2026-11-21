@@ -43,12 +43,29 @@ export function repairChanges(findings: RightsFinding[], ids: RightIds, access: 
 }
 
 /**
- * Revokes the one extra right of a finding: its `revoke`, a `delete` of exactly that selection. Throws before any
- * request for anything else (a `delete` without `dataId` would remove the whole right).
+ * Revokes the one extra right of a finding: its `revoke`, a `delete` of exactly one ID (ruling R8). Throws before any
+ * request for anything else (a `delete` without `dataId` would remove the whole right). Reads the domain's selection
+ * right before and after: an ID already gone means someone changed it meanwhile (nothing is done); any other ID that
+ * vanished with the revoke is granted back at once (`save`) and reported as an error.
  */
 export async function revokeOne(ct: CtApi, f: RightsFinding): Promise<void> {
     const r = f.revoke;
     if (f.kind !== 'extra' || !r) throw new Error('Only an extra right with a revoke can be revoked');
-    if (r.operation !== 'delete' || !Array.isArray(r.dataId) || r.dataId.length === 0) throw new Error('A revoke must delete an exact selection');
-    await ct.applyPermissions([r]);
+    if (r.operation !== 'delete' || !Array.isArray(r.dataId) || r.dataId.length !== 1) throw new Error('A revoke must delete exactly one selected ID');
+    const id = r.dataId[0]!;
+    const selection = async () => (await ct.domainPermissions(r.domainType, r.domainId)).find((x) => x.authId === r.authId)?.dataId ?? [];
+    const before = await selection();
+    if (!before.includes(id)) throw new Error(`The right was already changed in ChurchTools: ID ${id} is no longer selected; check again`);
+    await ct.applyPermissions([{ domainType: r.domainType, domainId: r.domainId, operation: 'delete', authId: r.authId, dataId: [id] }]);
+    let after: number[];
+    try {
+        after = await selection();
+    } catch (error) {
+        throw new Error('The right was revoked, but the remaining selection couldn’t be read back; check again', { cause: error });
+    }
+    const vanished = before.filter((x) => x !== id && !after.includes(x));
+    if (vanished.length > 0) {
+        await ct.applyPermissions([{ domainType: r.domainType, domainId: r.domainId, operation: 'save', authId: r.authId, dataId: vanished }]);
+        throw new Error(`ChurchTools removed more than the revoked ID ${id}: IDs ${vanished.join(', ')} vanished and were granted back`);
+    }
 }
