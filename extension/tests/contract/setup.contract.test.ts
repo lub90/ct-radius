@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AxiosInstance } from 'axios';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ChurchToolsClient } from '@churchtools/churchtools-client';
 import { createClient, createCtApi, CtForbiddenError, CtRateLimitedError, type CtApi, type DomainRight, type PermissionCatalog, type PermissionChange } from 'ct-utils';
 import { eventuallyCt, tempLabel } from 'ct-utils/testing';
+import { loadContractConfig } from '../../../scripts/contract-config.mjs';
 import { EXTENSION_KEY } from '@/config';
 import { SCHEMA_VERSION, type Access } from '@/model/schemas';
 import { checkRights, loadRightsInput, type RightsFinding } from '@/setup/check-rights';
@@ -16,10 +16,10 @@ import { CATEGORY_NAMES, changesFor, type CategoryName, type RightIds } from '@/
 /**
  * The live contract run of the setup wizard's ChurchTools calls and of the rights check/revoke, against the test
  * instance "jeremia" only (the one live run of the extension).
- * `npm run test:contract` (scripts/contract.sh) reads `CT_API_URL` from ct-pass-store's backend/phpunit.xml into this
- * process (the token isn't needed: no call of this run uses it). The operator is ct-pass-store's admin fixture user
- * (`backend/tests/Contract/fixtures/admin_users.json`, read only, kept in memory), logged in with a cookie session as
- * the server's contract run does (the token's service user has no `administer persons`, measured 2026-11-21).
+ * `npm run test:contract` (scripts/contract.sh) passes the path of `contract.local.json` (repository root, gitignored,
+ * mode 600) as `CT_CONTRACT_CONFIG`; scripts/contract-config.mjs reads it into memory and refuses every host but
+ * jeremia. The operator is the file's `operator`: an admin with "administer persons", authenticated by its own login
+ * token (`Authorization: Login <token>`), checked with `/whoami` before the first write.
  *
  * On the instance: the leftovers of an earlier run are removed first (groups whose name starts with `tempLabel`, a
  * `ctradius` module of that name). Created and removed again, also when a case fails (last in, first out): three
@@ -32,7 +32,9 @@ import { CATEGORY_NAMES, changesFor, type CategoryName, type RightIds } from '@/
 // ---------------------------------------------------------------------------------------------------------------
 // Credentials, the instance guard and redaction
 
-const RAW_URL = process.env.CT_API_URL ?? '';
+// Thrown at import, before any request: one error naming every problem of the file, never a value.
+const CONFIG = loadContractConfig(process.env.CT_CONTRACT_CONFIG);
+const RAW_URL = CONFIG.apiUrl;
 
 /** The instance root (`https://<host>`); throws, naming no value, unless it is jeremia. */
 function instanceRoot(): URL {
@@ -40,13 +42,13 @@ function instanceRoot(): URL {
     try {
         url = new URL(RAW_URL);
     } catch {
-        throw new Error('contract: CT_API_URL is missing or unreadable (scripts/contract.sh reads it from ct-pass-store backend/phpunit.xml)');
+        throw new Error('contract: apiUrl of contract.local.json is unreadable');
     }
-    if (url.protocol !== 'https:') throw new Error('contract: CT_API_URL is not https; aborting before any request');
+    if (url.protocol !== 'https:') throw new Error('contract: apiUrl of contract.local.json is not https; aborting before any request');
     // Owner's rule: an https host on *.church.tools whose first label is `jeremia` or starts with `jeremia-`.
     const labels = url.hostname.toLowerCase().split('.');
     const jeremia = labels.length === 3 && labels[1] === 'church' && labels[2] === 'tools' && /^jeremia(-[a-z0-9-]+)?$/.test(labels[0]!);
-    if (!jeremia) throw new Error('contract: CT_API_URL is not the jeremia test instance; aborting before any request');
+    if (!jeremia) throw new Error('contract: apiUrl of contract.local.json is not the jeremia test instance; aborting before any request');
     return url;
 }
 
@@ -57,7 +59,7 @@ const addSecrets = (...values: string[]) => {
     SECRETS.push(...values.filter((v) => v.length >= 3));
     SECRETS.sort((a, b) => b.length - a.length);
 };
-addSecrets(RAW_URL, ROOT.origin, ROOT.host, ROOT.hostname);
+addSecrets(RAW_URL, ROOT.origin, ROOT.host, ROOT.hostname, CONFIG.operator.token, CONFIG.operator.username ?? '');
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function redact(text: string): string {
@@ -250,7 +252,7 @@ async function restoreOwnGrants(ct: CtApi, operatorId: number, authIds: number[]
     const before = (await ct.domainPermissions('person', operatorId)).filter((r) => authIds.includes(r.authId));
     const text = rightsText(before);
     const what =
-        `person ${operatorId} (admin fixture) must hold exactly these direct ctradius grants [authId, selection] of authIds ` +
+        `person ${operatorId} (operator) must hold exactly these direct ctradius grants [authId, selection] of authIds ` +
         `${JSON.stringify(authIds)}: ${text} (an authId not listed = not granted directly)`;
     // Recorded before the first change: a killed run leaves the snapshot behind (output and file), never a new baseline.
     report(`operator rights snapshot: ${what}`);
@@ -293,113 +295,6 @@ function refuseUnrestoredSnapshot(): void {
         // named as unreadable
     }
     throw new Error(`contract: a previous run did not restore the operator's rights. Restore by hand: ${restore}; then delete ${SNAPSHOT_REL} and start again`);
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// The operator: ct-pass-store's admin fixture user, logged in with a cookie session (as the server's contract run)
-
-interface FixtureUser {
-    id: number;
-    username: string;
-    pwd: string;
-}
-
-/** The first entry of admin_users.json (read only); its name and password join the redacted secrets. */
-function adminFixture(): FixtureUser {
-    const dir = path.join(process.env.CT_PASS_STORE_DIR || path.resolve(import.meta.dirname, '../../../../ct-pass-store'), 'backend/tests/Contract/fixtures');
-    let first: Partial<FixtureUser> | undefined;
-    try {
-        first = (JSON.parse(fs.readFileSync(path.join(dir, 'admin_users.json'), 'utf8')) as Partial<FixtureUser>[])[0];
-    } catch {
-        throw new Error('contract prerequisite: ct-pass-store backend/tests/Contract/fixtures/admin_users.json is missing or unreadable');
-    }
-    const user = first ?? {};
-    if (!Number.isSafeInteger(user.id) || typeof user.username !== 'string' || user.username === '' || typeof user.pwd !== 'string' || user.pwd === '') {
-        throw new Error('contract prerequisite: the first entry of admin_users.json needs an integer id, username and pwd');
-    }
-    addSecrets(user.username, user.pwd);
-    return user as FixtureUser;
-}
-
-/** Session cookies (name → value). */
-class CookieJar {
-    private cookies = new Map<string, string>();
-    store(setCookie: readonly string[] | string | undefined): void {
-        for (const line of typeof setCookie === 'string' ? [setCookie] : (setCookie ?? [])) {
-            const pair = line.split(';', 1)[0]!;
-            const eq = pair.indexOf('=');
-            if (eq > 0) {
-                const value = pair.slice(eq + 1).trim();
-                addSecrets(value);
-                this.cookies.set(pair.slice(0, eq).trim(), value);
-            }
-        }
-    }
-    header(): string | null {
-        return this.cookies.size === 0 ? null : [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
-    }
-}
-
-/** `POST /login` as the fixture user; a `429` is waited out (`Retry-After`, else 60 s, at most 90 s), twice at most. */
-async function login(user: FixtureUser): Promise<CookieJar> {
-    const jar = new CookieJar();
-    const send = async () => {
-        const r = await fetch(`${ROOT.origin}/api/login`, {
-            method: 'POST',
-            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username: user.username, password: user.pwd }),
-            redirect: 'manual',
-            signal: AbortSignal.timeout(30_000),
-        });
-        jar.store(r.headers.getSetCookie());
-        let status: unknown;
-        try {
-            status = ((await r.json()) as { data?: { status?: unknown } }).data?.status;
-        } catch {
-            status = undefined;
-        }
-        return { code: r.status, ok: r.status === 200 && status === 'success', retryAfter: r.headers.get('Retry-After') };
-    };
-    let a = await send();
-    for (let retry = 0; retry < 2 && a.code === 429; retry++) {
-        const seconds = a.retryAfter !== null && /^\d+$/.test(a.retryAfter.trim()) ? Number(a.retryAfter.trim()) : 60;
-        await new Promise((r) => setTimeout(r, Math.min(seconds, 90) * 1000));
-        a = await send();
-    }
-    if (!a.ok) throw new Error(`login of the admin fixture person ${user.id} answered ${a.code}`);
-    return jar;
-}
-
-/**
- * The real client (`createClient`) carrying the session's cookies (adapted from ct-pass-store
- * extension/tests/contract/ct-session.ts `ctApiFor`). A rejected request leaves only status, `retry-after` and body:
- * the config and request hold the cookie.
- */
-function sessionClient(jar: CookieJar): ChurchToolsClient {
-    const c = createClient({ baseUrl: ROOT.origin, timeoutMs: 30_000 });
-    // The client's axios instance is private; reaching into it is test-only, to attach the session's cookies.
-    const ax = (c as unknown as { ax: AxiosInstance }).ax;
-    ax.interceptors.request.use((config) => {
-        const cookie = jar.header();
-        if (cookie) config.headers.set('Cookie', cookie);
-        return config;
-    });
-    ax.interceptors.response.use(
-        (response) => {
-            jar.store(response.headers['set-cookie'] as string[] | undefined);
-            return response;
-        },
-        (error: { code?: unknown; response?: { status?: unknown; headers?: Record<string, unknown>; data?: unknown } }) => {
-            const r = error.response;
-            if (r && typeof r.status === 'number') {
-                jar.store(r.headers?.['set-cookie'] as string[] | undefined);
-                const retryAfter = r.headers?.['retry-after'];
-                return Promise.reject({ response: { status: r.status, headers: typeof retryAfter === 'string' ? { 'retry-after': retryAfter } : {}, data: r.data } });
-            }
-            return Promise.reject(new Error(`ChurchTools network error ${typeof error.code === 'string' ? error.code : 'without a code'}`));
-        },
-    );
-    return c;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -450,15 +345,14 @@ async function check(): Promise<{ table: RightsFinding[]; ours: RightsFinding[];
 beforeAll(() =>
     guarded(async () => {
         refuseUnrestoredSnapshot();
-        const admin = adminFixture();
-        client = sessionClient(await login(admin));
+        client = createClient({ baseUrl: ROOT.origin, loginToken: CONFIG.operator.token, timeoutMs: 30_000 });
         ct = rateAware(createCtApi(client, EXTENSION_KEY));
         operatorId = (await ct.whoami()).id;
-        if (operatorId !== admin.id) throw new Error('contract: the session is not the admin fixture person');
+        if (operatorId !== CONFIG.operator.id) throw new Error(`contract: the operator token is not person ${CONFIG.operator.id}`);
         try {
             await ct.permissionDefinitions();
         } catch (e) {
-            if (e instanceof CtForbiddenError) throw new Error('contract prerequisite: the admin fixture person needs "administer persons" (it is the wizard\'s operator)', { cause: e });
+            if (e instanceof CtForbiddenError) throw new Error('contract prerequisite: the operator needs "administer persons" (it is the wizard\'s operator)', { cause: e });
             throw e;
         }
 
@@ -500,7 +394,7 @@ beforeAll(() =>
         // The operator's own grants are put back exactly (a created module takes them with it).
         if (!moduleCreated) {
             const restore = await restoreOwnGrants(ct, operatorId, OWN_KEYS.map((k) => auth(catalog, `${EXTENSION_KEY}:${k}`)));
-            cleanup.add(`person ${operatorId} (admin fixture, operator): own ctradius rights restored and read back`, restore);
+            cleanup.add(`person ${operatorId} (operator): own ctradius rights restored and read back`, restore);
         }
         // The wizard's operator holds `create custom category` (operator check); granted here if it doesn't.
         const create = auth(catalog, `${EXTENSION_KEY}:create custom category`);
@@ -515,15 +409,6 @@ beforeAll(() =>
 afterAll(async () => {
     const failures = await cleanup.runAll();
     if (cleanup.done.length > 0) report(`cleanup: ${cleanup.done.join('; ')}`);
-    // End the admin fixture's session; a failed logout is reported, it doesn't fail the run.
-    if (client) {
-        try {
-            await waitingOut429(() => client.get('/logout'));
-            report('admin fixture session logged out');
-        } catch (e) {
-            report(`logout not confirmed (${redact(describeError(e)).slice(0, 120)})`);
-        }
-    }
     if (failures.length > 0) {
         report(`cleanup WARNING, check the instance by hand: ${failures.join('; ')}`);
         throw new Error(redact(`Cleanup failed: ${failures.join('; ')}`));
@@ -649,7 +534,7 @@ describe('setup wizard ChurchTools calls against jeremia', () => {
                 const origin = (await ct.permissionOrigins(operatorId)).find((o) => o.authId === viewId);
                 const ownView = origin !== undefined && origin.effectiveValue === true && origin.originTypes.some((t) => t !== 'superAdmin');
                 if (ownView) {
-                    report(`R5: skipped; the operator (admin fixture) holds ${EXTENSION_KEY}:view through ${origin.originTypes.join(', ')} (removing it from an existing person is out of scope, no person is created)`);
+                    report(`R5: skipped; the operator holds ${EXTENSION_KEY}:view through ${origin.originTypes.join(', ')} (removing it from an existing person is out of scope, no person is created)`);
                     return;
                 }
                 const effective = (await ct.globalPermissions()).view;
