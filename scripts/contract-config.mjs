@@ -27,6 +27,9 @@ export function defaultConfigPath() {
 
 const isId = (v) => Number.isSafeInteger(v) && v > 0;
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
+// A login token is one printable word: whitespace or a control character inside would split it in error texts and
+// slip past the redaction of `Login <token>`.
+const badToken = (t) => /[\s\p{Cc}]/u.test(t);
 
 function tokenPerson(value, field, problems) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -36,6 +39,7 @@ function tokenPerson(value, field, problems) {
   if (!isId(value.id)) problems.push(`${field}.id must be a positive integer`);
   const token = text(value.token);
   if (token === '') problems.push(`${field}.token is missing or empty`);
+  else if (badToken(token)) problems.push(`${field}.token contains whitespace or a control character`);
   if (value.username !== undefined && text(value.username) === '') problems.push(`${field}.username is empty`);
   const person = { id: value.id, token };
   if (value.username !== undefined) person.username = text(value.username);
@@ -78,6 +82,7 @@ export function loadContractConfig(file = defaultConfigPath()) {
   const url = apiUrlOf(data.apiUrl, problems);
   const serviceToken = text(data.serviceToken);
   if (serviceToken === '') problems.push('serviceToken is missing or empty');
+  else if (badToken(serviceToken)) problems.push('serviceToken contains whitespace or a control character');
   const operator = tokenPerson(data.operator, 'operator', problems);
   const admin = data.admin === undefined ? operator && { ...operator } : tokenPerson(data.admin, 'admin', problems);
 

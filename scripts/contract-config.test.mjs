@@ -119,3 +119,13 @@ test('rejects http, a path other than /api, and a non-jeremia host', (t) => {
     assert.deepEqual(e.problems.filter((p) => p.startsWith('apiUrl')).length, 1, `${apiUrl}: ${e.message}`);
   }
 });
+
+test('rejects a token with whitespace or a control character inside', (t) => {
+  for (const token of ['op-token\ninvented', 'op token', 'op-token\u0000x', 'op-token\tx']) {
+    const e = problemsOf(() => loadContractConfig(writeConfig(t, { ...valid(), operator: { id: 11, token } })));
+    assert.ok(e.problems.some((p) => p.startsWith('operator.token')), JSON.stringify(token));
+    assert.ok(!e.message.includes('op-token'), e.message);
+  }
+  const svc = problemsOf(() => loadContractConfig(writeConfig(t, { ...valid(), serviceToken: 'svc\ntoken' })));
+  assert.ok(svc.problems.some((p) => p.startsWith('serviceToken')), svc.message);
+});

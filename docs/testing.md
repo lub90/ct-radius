@@ -65,9 +65,10 @@ and test persons from one file at the repository root: `contract.local.json`, gi
 | --- | --- |
 | `apiUrl` | `https://<instance>/api`; only the test instance jeremia (`jeremia` or `jeremia-…` on `*.church.tools`) is accepted |
 | `serviceToken` | ChurchTools login token of the service user (server run; stands in for ct-radius' own service user) |
-| `operator` | `id` and login `token` of an admin with "administer persons" (extension run) |
+| `operator` | `id` and login `token` of an admin with "administer persons" (extension run); `username` optional |
 | `admin` | optional, same shape; prepares the instance in the server run. Without it the operator does that; both may be the same person |
 | `normals` | `id` and `username` of at least one normal test person (two to fill both group roles); no passwords |
+| `firstName`, `lastName`, `email` | optional in every person entry; read by nothing but the privacy check |
 | `persons` | `active`, `archived`, `deleted`: person IDs for the backend probe |
 
 `contract.sh` passes only the file's path (`CT_CONTRACT_CONFIG`, default the root's `contract.local.json`, relative
@@ -78,8 +79,8 @@ missing. Each run checks with `GET /whoami` that the admin's or operator's token
 its first write.
 
 The privacy check (`scripts/check-private.mjs`) reads the host and every `username`, `firstName`, `lastName` and
-`email` in this file as forbidden terms. Keep each test person's username there, and add their names if they should
-be checked too. Without the file the pre-commit hook stops (`CT_PRIVATE_CHECK=skip` checks only the block list and the
+`email` in this file as forbidden terms. Fill in every test person's username, names and email (the old fixture files gave the check those automatically;
+now only this file and `.private-terms` do). Without the file the pre-commit hook stops (`CT_PRIVATE_CHECK=skip` checks only the block list and the
 built-in pattern).
 
 ### What it needs
@@ -146,8 +147,8 @@ module data of `ctpassstore`, category `passwordStore`, the value whose `personI
 
 Runs the extension's ChurchTools calls (the setup wizard's steps, the rights check, repair and revoke) against the real
 test instance **jeremia** (`extension/tests/contract/setup.contract.test.ts`, `extension/scripts/contract.sh`). It never
-runs in CI. It passed live on 2026-11-21 (6 of 6, with the operator's rights restored); the unit and browser tests run
-against the fake ChurchTools of ct-utils. The server's contract run above is separate.
+runs in CI. It passed live on 2026-11-21 (6 of 6, operator's rights restored) with the earlier password login; the
+login-token version has not run live yet. The unit and browser tests run against the fake ChurchTools of ct-utils. The server's contract run above is separate.
 
 - **Guard:** the instance comes from [`contract.local.json`](#the-credentials-file-contractlocaljson); the reader and
   the test both refuse before the first request unless the host is an https `jeremia` instance on `*.church.tools`.
