@@ -25,7 +25,7 @@ function setup(t, files, { env, terms, bare, noDist } = {}) {
   if (env !== undefined) writeFileSync(join(dir, '.env'), env);
   const e = { ...process.env, CT_PASS_STORE_DIR: join(dir, 'no-store') };
   delete e.CT_PRIVATE_TERMS;
-  delete e.CT_FIXTURES_DIR;
+  e.CT_CONTRACT_CONFIG = join(dir, 'no-contract.local.json'); // never the repository's real file
   if (terms !== undefined) {
     writeFileSync(join(dir, 'terms'), terms);
     e.CT_PRIVATE_TERMS = join(dir, 'terms');

@@ -20,7 +20,7 @@ working.
   remove one ID per call and verify by read-back, restoring anything else that vanished.
 - Guests: list, form, permanent access (needs server 1.1.0), print slip and share as text.
 - Demo mode (`npm run dev`, `?role=admin|manager|operator|operator-setup`), browser tests and screenshots
-  (`npm run test:browser`, `npm run docs:screenshots`), contract run (`npm run test:contract`, not run live yet).
+  (`npm run test:browser`, `npm run docs:screenshots`), contract run (`npm run test:contract`, reads `contract.local.json`; passed against the test instance on 2026-11-21).
 
 ## Known limitations
 

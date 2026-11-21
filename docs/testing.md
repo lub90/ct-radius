@@ -13,7 +13,7 @@ hand.
 | FreeRADIUS end to end | the login path with the real build of ct-radius against local fakes (12 scenarios, every ct-radius run under 8 s, no secret in any log) | `bash freeradius-configs/tests/run-eap-tests.sh --real` | CI |
 | Extension | typecheck, rule tests, view tests under jsdom, build and build check | `cd extension && npx tsc --noEmit && npm test && npm run build` | CI |
 | Secret scan | gitleaks over the whole history | `gitleaks git --config .gitleaks.toml --redact` | CI, and the pre-commit hook |
-| Privacy check | no private host or fixture value in a commit | `node scripts/check-private.mjs --staged` | the pre-commit hook; CI runs only its built-in pattern |
+| Privacy check | no private host or test person's name in a commit | `node scripts/check-private.mjs --staged` | the pre-commit hook; CI runs only its built-in pattern |
 | Contract run | the same client code against a real ChurchTools instance with a local ct-pass-store backend | `cd typescript && npm run test:contract` | by hand only |
 
 The workflows are `.github/workflows/ct-radius.yml` (typescript, freeradius-configs, setup, the guest part of the
@@ -54,16 +54,43 @@ ChurchTools **test** instance, with ct-pass-store's backend running locally as i
 CI, never against a production instance and never against a deployed backend. Files: `typescript/scripts/contract.sh`,
 `typescript/vitest.contract.config.ts`, `typescript/tests/contract/live/`.
 
+### The credentials file `contract.local.json`
+
+Both contract runs (this one and [the extension's](#the-extensions-contract-run)) read their instance, login tokens
+and test persons from one file at the repository root: `contract.local.json`, gitignored. Start from the template:
+
+    cp contract.local.example.json contract.local.json && chmod 600 contract.local.json
+
+| Key | What |
+| --- | --- |
+| `apiUrl` | `https://<instance>/api`; only the test instance jeremia (`jeremia` or `jeremia-…` on `*.church.tools`) is accepted |
+| `serviceToken` | ChurchTools login token of the service user (server run; stands in for ct-radius' own service user) |
+| `operator` | `id` and login `token` of an admin with "administer persons" (extension run) |
+| `admin` | optional, same shape; prepares the instance in the server run. Without it the operator does that; both may be the same person |
+| `normals` | `id` and `username` of at least one normal test person (two to fill both group roles); no passwords |
+| `persons` | `active`, `archived`, `deleted`: person IDs for the backend probe |
+
+`contract.sh` passes only the file's path (`CT_CONTRACT_CONFIG`, default the root's `contract.local.json`, relative
+paths against the root); `scripts/contract-config.mjs` reads it into memory. No token is ever in an environment
+variable, on a command line or printed. The reader refuses the file, naming every problem but never a value, when it
+is readable by group or others (it names the `chmod 600`), when the host isn't jeremia, or when a token or ID is
+missing. Each run checks with `GET /whoami` that the admin's or operator's token belongs to the `id` in the file before
+its first write.
+
+The privacy check (`scripts/check-private.mjs`) reads the host and every `username`, `firstName`, `lastName` and
+`email` in this file as forbidden terms. Keep each test person's username there, and add their names if they should
+be checked too. Without the file the pre-commit hook stops (`CT_PRIVATE_CHECK=skip` checks only the block list and the
+built-in pattern).
+
 ### What it needs
 
 | What | Where it comes from |
 | --- | --- |
 | ct-pass-store checkout | `CT_PASS_STORE_DIR`, default `../ct-pass-store` next to this repository; read only |
 | ct-pass-store's backend code | the commit pinned in `typescript/tests/contract/ct-pass-store.lock`, exported from that checkout with `git archive` into `typescript/tests/contract/.cache/ct-pass-store-<sha>/` (gitignored) and installed there with `composer install` (dev packages, `--no-plugins --no-scripts`, no credential in the environment). Reused while complete. |
-| `CT_API_URL`, `CT_API_TOKEN` | `$CT_PASS_STORE_DIR/backend/phpunit.xml`, read by `contract.sh` into the test process only; never printed, never on a command line, never in a file |
-| fixture users | `$CT_PASS_STORE_DIR/backend/tests/Contract/fixtures/` (`admin_users.json`, `normal_users.json`, `person_status.json`), or `CT_FIXTURES_DIR` |
+| instance, tokens, test persons | `contract.local.json` (above) |
 | tools | `php` (8.3 CLI), `composer`, `git`, `tar` on `PATH` |
-| on the instance | ct-pass-store's `settings` value with an https `backendUrl` and its `encryptionSettings` key (read, never written); the ct-radius extension installed, or the right to create a custom module; the service user may view the ctradius extension and its `guests` and `settings` categories (ct-radius' own service user needs that too); the first normal fixture user has no ct-pass-store entry, `person_status.json`'s active person exists without one, its deleted person is unknown |
+| on the instance | ct-pass-store's `settings` value with an https `backendUrl` and its `encryptionSettings` key (read, never written); the ct-radius extension installed, or the right to create a custom module; the service user may view the ctradius extension and its `guests` and `settings` categories (ct-radius' own service user needs that too); the first of the `normals` has no ct-pass-store entry, `persons.active` exists without one, `persons.deleted` is unknown |
 
 TODO(owner 2026-11-16): replace this lock + git-archive copy with a better sharing mechanism (e.g. a versioned release
 artifact or package from ct-pass-store). To move to a newer ct-pass-store, put its commit into the lock file; the run
@@ -77,8 +104,8 @@ sandbox start), and aborts with **one** list of everything missing; the run is n
 - **Removes leftovers first:** groups named `ct-radius contract test`, a `ctradius` module of that name, guest values
   with that username and settings values with `createdBy` of that name.
 - **ChurchTools cases** (`live/ct.live.test.ts`), with the service user's token as ct-radius uses its own. The admin
-  fixture user logs in once and creates: a team group `ct-radius contract test` with the first normal fixture user
-  (`active`), the second normal fixture user or the admin (`waiting`) and the service user (`active`, so it can read
+  (its own login token) creates: a team group `ct-radius contract test` with the first of the `normals`
+  (`active`), the second one or the admin (`waiting`) and the service user (`active`, so it can read
   the group); a second such group that is deleted right away (the "deleted group" case); a guest value with the
   username `ct-radius contract test`. If the ct-radius extension isn't installed it creates a module of that name
   with `guests` and `settings` categories (and a settings value when the category is empty), all removed afterwards.
@@ -90,15 +117,15 @@ sandbox start), and aborts with **one** list of everything missing; the run is n
   fresh JWT secret per start, two machine clients whose key pairs are made for the run and stay in memory (one with
   `entries:read`, one with none), and `requirePasswordForPasswordChange: false` in what the sandbox's backend reads.
   Requests to the instance's `backendUrl` are routed to the sandbox; anything else on that origin is refused, so the
-  deployed backend is never called. The first normal fixture user's entry is written through the sandbox (a user
+  deployed backend is never called. The first normal's entry is written through the sandbox (a user
   token signed with the sandbox's secret, a generated password that is never read) and deleted afterwards.
 - **Parity** (`live/parity.live.test.ts`, no ChurchTools call): the password-policy copy against its source at the
   pinned commit, and a fresh ciphertext of ct-pass-store's `RsaPasswordCipher` decrypted by `CtPasswordService`.
 - **Cleanup** runs at the end of the ChurchTools and the backend file, also after a failing case: last in, first out, every step even when one fails,
   then a read-only check that nothing named `ct-radius contract test` is left. Failures are printed and fail the run.
 
-Everything the run prints goes through `live/redact.ts`: the token, the instance host, the backend URL, the fixture
-user names and any `Login …`/`Bearer …` value are replaced by `<redacted>`; axios errors are reduced to method, URL,
+Everything the run prints goes through `live/redact.ts`: both tokens, the instance host, the backend URL, the
+usernames and any `Login …`/`Bearer …` value are replaced by `<redacted>`; axios errors are reduced to method, URL,
 status and body.
 
 **One contract run per instance at a time.** The run creates and deletes objects with fixed names; two runs on the
@@ -107,7 +134,7 @@ same instance would delete each other's objects.
 ### After a crash
 
 A killed run can leave its objects behind. The next run removes the groups, the module, the guest and the settings
-values itself. The fixture user's ct-pass-store entry is the exception: the next run refuses to start ("already has a
+values itself. The first normal's ct-pass-store entry is the exception: the next run refuses to start ("already has a
 backend entry"), because it never deletes an entry it did not write. Check that no real entry of that user is meant to
 stay, then delete it by hand: as that user in the ct-pass-store extension, or as an admin in ChurchTools' custom
 module data of `ctpassstore`, category `passwordStore`, the value whose `personId` is that user's id. Sandbox folders
@@ -119,14 +146,14 @@ module data of `ctpassstore`, category `passwordStore`, the value whose `personI
 
 Runs the extension's ChurchTools calls (the setup wizard's steps, the rights check, repair and revoke) against the real
 test instance **jeremia** (`extension/tests/contract/setup.contract.test.ts`, `extension/scripts/contract.sh`). It never
-runs in CI. **It has not been run live yet** (status of extension 1.0.0); the unit and browser tests run against the fake
-ChurchTools of ct-utils. The server's contract run above is separate.
+runs in CI. It passed live on 2026-11-21 (6 of 6, with the operator's rights restored); the unit and browser tests run
+against the fake ChurchTools of ct-utils. The server's contract run above is separate.
 
-- **Guard:** `contract.sh` reads `CT_API_URL` from `$CT_PASS_STORE_DIR/backend/phpunit.xml` (default `../ct-pass-store`,
-  read only, nothing is written there); the test refuses before its first request unless the host is an https
-  `jeremia` instance on `*.church.tools`. The token is not needed.
-- **Operator:** the first admin fixture user of ct-pass-store (`backend/tests/Contract/fixtures/admin_users.json`),
-  logged in with a cookie session and kept in memory only.
+- **Guard:** the instance comes from [`contract.local.json`](#the-credentials-file-contractlocaljson); the reader and
+  the test both refuse before the first request unless the host is an https `jeremia` instance on `*.church.tools`.
+  The service token is not needed.
+- **Operator:** the file's `operator`, an admin with "administer persons", by its own login token; checked with
+  `/whoami` before the first write.
 - **What it does:** removes leftovers of earlier runs, creates three temporary groups `ct-radius contract test …` and (if
   the extension isn't installed) a temporary `ctradius` module, runs the wizard's calls, the rights check and a revoke,
   and removes everything again (last in, first out). It keeps only the missing categories `settings`, `access`, `guests`
