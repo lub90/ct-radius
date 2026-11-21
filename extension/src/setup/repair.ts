@@ -65,7 +65,12 @@ export async function revokeOne(ct: CtApi, f: RightsFinding): Promise<void> {
     }
     const vanished = before.filter((x) => x !== id && !after.includes(x));
     if (vanished.length > 0) {
-        await ct.applyPermissions([{ domainType: r.domainType, domainId: r.domainId, operation: 'save', authId: r.authId, dataId: vanished }]);
+        // This may also re-grant an ID someone removed concurrently: intended, the rule is never to remove more than asked.
+        try {
+            await ct.applyPermissions([{ domainType: r.domainType, domainId: r.domainId, operation: 'save', authId: r.authId, dataId: vanished }]);
+        } catch (error) {
+            throw new Error(`ChurchTools removed more than the revoked ID ${id}: IDs ${vanished.join(', ')} vanished and could NOT be granted back; grant them again by hand`, { cause: error });
+        }
         throw new Error(`ChurchTools removed more than the revoked ID ${id}: IDs ${vanished.join(', ')} vanished and were granted back`);
     }
 }
