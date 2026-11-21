@@ -65,6 +65,8 @@ export interface HolderList {
 export interface DomainInput {
     domainType: PermissionDomain;
     domainId: number;
+    /** For a group role: its group (from the holder's source). Without it the role's entitlement can't be decided. */
+    groupId?: number;
     rights: DomainRight[] | Unknown;
 }
 
@@ -229,8 +231,12 @@ function extraFindings(input: RightsInput): RightsFinding[] {
                     }
                     const k = domainKey(s.domainType, s.domainId);
                     const known = domains.get(k);
-                    const domain: Domain = known ?? { domainType: s.domainType, domainId: s.domainId, rights: undefined, ...(s.domainType === 'group_role' ? { groupId: s.groupId } : {}) };
-                    if (s.domainType === 'group_role' && domain.groupId === undefined) domain.groupId = s.groupId;
+                    const groupId = s.domainType === 'group_role' ? s.groupId : undefined;
+                    const domain: Domain = !known
+                        ? { domainType: s.domainType, domainId: s.domainId, rights: undefined, ...(groupId === undefined ? {} : { groupId }) }
+                        : known.groupId === undefined && groupId !== undefined
+                          ? { ...known, groupId }
+                          : known;
                     const entry = via.get(k) ?? { domain, persons: new Set<number>() };
                     entry.persons.add(h.personId);
                     via.set(k, entry);
@@ -241,12 +247,23 @@ function extraFindings(input: RightsInput): RightsFinding[] {
         for (const [k, d] of candidates) {
             const direct = d.rights !== undefined && d.rights !== 'unknown' && holds(d.rights, authId, categoryId);
             if (!direct && !via.has(k)) continue;
+            // A role whose group isn't known could be a table group's own: never call it extra, never offer a revoke.
+            if (d.domainType === 'group_role' && (d.groupId ?? tableGroupOfRole(input, d.domainId)) === undefined) {
+                out.push({ kind: 'unknown', holder: holderOf(input, d), right, category });
+                continue;
+            }
             if (entitled(input, d, key, category)) continue;
             // The operator's own rights (O1) aren't reported: neither their person grant nor a role only they hold.
             if (d.domainType === 'person' && operators.has(d.domainId)) continue;
             const persons = via.get(k)?.persons;
             if (persons && persons.size > 0 && [...persons].every((p) => operators.has(p))) continue;
             const revoke = revokeOf(input, d, key, authId, categoryId);
+            // A revoke of "all categories" (-1) is one finding for all of them (no category): one button, one change.
+            if (revoke?.dataId?.[0] === -1) {
+                const same = (f: RightsFinding) => f.revoke !== undefined && JSON.stringify(f.revoke) === JSON.stringify(revoke);
+                if (!out.some(same)) out.push({ kind: 'extra', holder: holderOf(input, d), right, revoke });
+                continue;
+            }
             out.push({ kind: 'extra', holder: holderOf(input, d), right, category, ...(revoke ? { revoke } : {}) });
         }
         for (const personId of otherPersons) {
@@ -352,7 +369,7 @@ export async function loadRightsInput(ct: CtApi, ids: RightIds, access: Access):
     const domains: DomainInput[] = [];
     for (const [k, s] of sources) {
         if (known.has(k)) continue;
-        domains.push({ domainType: s.domainType, domainId: s.domainId, rights: await orElse(() => ct.domainPermissions(s.domainType, s.domainId), unknown) });
+        domains.push({ domainType: s.domainType, domainId: s.domainId, ...(s.groupId === undefined ? {} : { groupId: s.groupId }), rights: await orElse(() => ct.domainPermissions(s.domainType, s.domainId), unknown) });
     }
 
     // Names, for display only: a failed read leaves the ID as the name.

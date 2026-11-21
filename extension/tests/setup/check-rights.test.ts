@@ -1,7 +1,7 @@
 // Adapted from ct-pass-store extension/src/setup/check-rights.test.ts
 import { describe, expect, it } from 'vitest';
 import { CtForbiddenError, type CtApi } from 'ct-utils';
-import { checkRights, loadRightsInput } from '@/setup/check-rights';
+import { checkRights, loadRightsInput, type RightsFinding, type RightsInput } from '@/setup/check-rights';
 import { ACCESS, ADMINS, API_USER, IDS, MANAGERS, NO_API_USER, OPERATOR, OTHER, auth, check, granted, instance, notOk } from './rights-fixture';
 
 describe('checkRights', () => {
@@ -97,7 +97,7 @@ describe('checkRights', () => {
         expect(notOk(await check(ct))).toEqual([]);
     });
 
-    it('an "all categories" (-1) grant: revoked as -1 on another group, no revoke where the table needs the right', async () => {
+    it('an "all categories" (-1) grant: one finding revoking -1 on another group, no revoke where the table needs the right', async () => {
         const ct = instance();
         await granted(ct);
         const del = auth('ctradius:delete custom data');
@@ -107,9 +107,11 @@ describe('checkRights', () => {
         ]);
         const extras = notOk(await check(ct));
         const of = (roleId: number) => extras.filter((f) => typeof f.holder === 'object' && f.holder.roleId === roleId);
-        expect(of(120).map((f) => [f.category, f.revoke?.dataId])).toEqual([['settings', [-1]], ['access', [-1]], ['guests', [-1]]]);
+        expect(of(120)).toEqual([
+            { kind: 'extra', holder: { groupId: OTHER, roleId: 120, name: 'Technik (Leiter)' }, right: 'ctradius:delete custom data', revoke: { domainType: 'group_role', domainId: 120, operation: 'delete', authId: del, dataId: [-1] } },
+        ]);
         expect(of(110).map((f) => [f.category, f.revoke])).toEqual([['settings', undefined], ['access', undefined]]);
-        expect(extras).toHaveLength(5);
+        expect(extras).toHaveLength(3);
     });
 
     it('offers no revoke where the right comes both through the category and through -1', async () => {
@@ -118,7 +120,48 @@ describe('checkRights', () => {
         await ct.applyPermissions([{ domainType: 'group_role', domainId: 120, operation: 'save', authId: auth('ctradius:edit custom data'), dataId: [1, -1] }]);
         const extras = notOk(await check(ct));
         // settings: [1] and -1 both give it, one ID alone can't take it away; access and guests only through -1.
-        expect(extras.map((f) => [f.category, f.revoke?.dataId])).toEqual([['settings', undefined], ['access', [-1]], ['guests', [-1]]]);
+        expect(extras.map((f) => [f.category, f.revoke?.dataId])).toEqual([['settings', undefined], [undefined, [-1]]]);
+    });
+
+    describe('a role whose entitlement can’t be decided', () => {
+        async function unreadManagers() {
+            const ct = instance();
+            await granted(ct);
+            // Managers' role also holds create and delete on all categories: a table right through -1.
+            await ct.applyPermissions(['create custom data', 'delete custom data'].map((k) => ({ domainType: 'group_role' as const, domainId: 110, operation: 'save' as const, authId: auth(`ctradius:${k}`), dataId: [-1] })));
+            const failing: CtApi = Object.create(ct);
+            failing.groupRoles = async (groupId) => {
+                if (groupId === MANAGERS) throw new CtForbiddenError('Missing right: administer persons', 'administer persons');
+                return ct.groupRoles(groupId);
+            };
+            return { failing, input: await loadRightsInput(failing, IDS, ACCESS) };
+        }
+        const revokesOn110 = (f: RightsFinding[]) => f.filter((x) => x.revoke?.domainId === 110 || (typeof x.holder === 'object' && x.holder.roleId === 110 && x.revoke));
+
+        it('managers roles unread, the role seen through a holder: its group comes from the source, no revoke', async () => {
+            const { input } = await unreadManagers();
+            expect(input.domains.find((d) => d.domainId === 110)).toMatchObject({ domainType: 'group_role', groupId: MANAGERS });
+            const findings = checkRights(input);
+            expect(findings.filter((f) => f.holder === 'guestManagers').every((f) => f.kind === 'unknown')).toBe(true);
+            expect(revokesOn110(findings)).toEqual([]);
+        });
+
+        it('without a group for the role: unknown, never extra, never a revoke', async () => {
+            const { input } = await unreadManagers();
+            const strip = <T extends { groupId?: number }>(x: T): T => ({ ...x, groupId: undefined });
+            const blind: RightsInput = {
+                ...input,
+                domains: input.domains.map((d) => (d.domainId === 110 ? strip(d) : d)),
+                holderLists: input.holderLists.map((l) =>
+                    l.holders === 'unknown' ? l : { ...l, holders: l.holders.map((h) => ({ ...h, sources: h.sources?.map((s) => (s.domainType === 'group_role' && s.domainId === 110 ? (strip(s) as typeof s) : s)) })) },
+                ),
+            };
+            const findings = checkRights(blind);
+            const of110 = findings.filter((f) => typeof f.holder === 'object' && f.holder.roleId === 110);
+            expect(of110.length).toBeGreaterThan(0);
+            expect(of110.every((f) => f.kind === 'unknown' && f.revoke === undefined)).toBe(true);
+            expect(revokesOn110(findings)).toEqual([]);
+        });
     });
 
     it('every revoke deletes exactly one ID', async () => {

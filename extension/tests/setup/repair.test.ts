@@ -100,4 +100,18 @@ describe('revokeOne', () => {
         expect(calls[1]).toEqual([{ domainType: 'group_role', domainId: 120, operation: 'save', authId: edit, dataId: [3] }]);
         expect(await ct.domainPermissions('group_role', 120)).toEqual([{ authId: edit, dataId: [3] }]);
     });
+
+    it('names the IDs it could not grant back when restoring fails', async () => {
+        const { ct, finding } = await withExtra();
+        const broken: CtApi = Object.create(ct);
+        broken.applyPermissions = async (changes) => {
+            if (changes.some((c) => c.operation === 'save')) throw new Error('network down');
+            await ct.applyPermissions(changes.map((c) => ({ ...c, dataId: [] })));
+        };
+        const error = await revokeOne(broken, finding).catch((e: unknown) => e as Error);
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toMatch(/IDs 3 vanished and could NOT be granted back/);
+        expect((error as Error).cause).toEqual(new Error('network down'));
+        expect(await ct.domainPermissions('group_role', 120)).toEqual([]);
+    });
 });
