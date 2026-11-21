@@ -195,10 +195,10 @@ export function entryPrerequisites(p: { normal: EntryProbe; withoutEntry: EntryP
     missing.push(`the backend probe of the first of the normals answered ${said(p.normal)}, expected 404 entry-not-found`);
   }
   if (p.withoutEntry.slug !== "entry-not-found") {
-    missing.push(`person_status.json's active person must exist without a backend entry; the probe answered ${said(p.withoutEntry)}`);
+    missing.push(`persons.active (contract.local.json) must exist without a backend entry; the probe answered ${said(p.withoutEntry)}`);
   }
   if (p.unknown.slug !== "person-not-found") {
-    missing.push(`person_status.json's deleted person must be unknown to the backend; the probe answered ${said(p.unknown)}`);
+    missing.push(`persons.deleted (contract.local.json) must be unknown to the backend; the probe answered ${said(p.unknown)}`);
   }
   return missing;
 }

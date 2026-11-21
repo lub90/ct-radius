@@ -20,7 +20,7 @@ known limitations: [CHANGELOG.md](CHANGELOG.md).
 | `npm run check` | lint, typecheck, unit tests, build (what CI runs) |
 | `npm run test:browser` | Playwright tests against the demo mode |
 | `npm run docs:screenshots` | rewrites `docs/images/` from the demo mode |
-| `npm run test:contract` | live contract run against the test instance jeremia, not in CI; needs `contract.local.json` at the repository root; passed on 2026-11-21 ([docs/testing.md](../docs/testing.md#the-extensions-contract-run)) |
+| `npm run test:contract` | live contract run against the test instance jeremia, not in CI; needs `contract.local.json` at the repository root ([docs/testing.md](../docs/testing.md#the-extensions-contract-run)) |
 | `npm run deploy` | build and package into `releases/` |
 
 ## Development
