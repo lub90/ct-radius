@@ -1,5 +1,5 @@
 // Adapted from ct-pass-store extension/src/admin/useSettingsForm.ts (reduced to the one `settings` value of ct-radius)
-import { computed, onMounted, reactive, ref, type ComputedRef, type Ref } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch, type ComputedRef, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { z } from 'zod';
 import { useServices } from '@/app/services';
@@ -63,6 +63,10 @@ export function useSettingsForm<K extends keyof Settings>(fields: K[]): Settings
         }
     });
 
+    watch(form, () => {
+        saved.value = false;
+    }, { deep: true });
+
     const errors = computed<Record<string, string>>(() => {
         const out: Record<string, string> = {};
         const f = form as Partial<Settings>;
@@ -113,9 +117,12 @@ export function useSettingsForm<K extends keyof Settings>(fields: K[]): Settings
         try {
             const { schema: _schema, revision, ...rest } = full;
             void _schema;
-            const result = await store.saveSettings({ ...rest, ...normalized() }, revision);
+            const base = rest as Record<string, unknown>;
+            for (const k of fields) delete base[k];
+            const result = await store.saveSettings({ ...base, ...normalized() } as Omit<Settings, 'schema' | 'revision'>, revision);
             full = result;
             for (const k of fields) (form as Record<string, unknown>)[k] = copy(result[k]);
+            await nextTick(); // the watch reacting to the refreshed fields must not clear the message
             saved.value = true;
             conflict.value = false;
             await app.reload();
