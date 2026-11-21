@@ -5,8 +5,9 @@
 #    (default ../ct-pass-store next to this repository) with `git archive` into tests/contract/.cache/ and installs its
 #    composer packages there (dev packages included: the sandbox is autoload-dev), with no ChurchTools credential in the
 #    environment and without plugins or scripts. Nothing is ever written into $CT_PASS_STORE_DIR.
-# 2. Reads CT_API_URL and CT_API_TOKEN from $CT_PASS_STORE_DIR/backend/phpunit.xml into this process's environment
-#    only (never printed, never on a command line) and runs vitest with vitest.contract.config.ts.
+# 2. Passes the path of contract.local.json (repository root, gitignored, mode 600; override with CT_CONTRACT_CONFIG)
+#    as CT_CONTRACT_CONFIG and runs vitest with vitest.contract.config.ts. The tests read the file into memory:
+#    no token is ever in an environment variable or on a command line.
 # A step that can't run is skipped here; tests/contract/live/setup.ts then lists everything that is missing.
 set -euo pipefail
 
@@ -22,8 +23,8 @@ if [ ! -x "$vitest_bin" ]; then
   exit 1
 fi
 
-# No credential from the caller's environment: they come from phpunit.xml below, after the install step.
-unset CT_API_URL CT_API_TOKEN
+# No credential from the caller's environment: the tests read them from contract.local.json.
+unset CT_API_URL CT_API_TOKEN CT_FIXTURES_DIR
 
 cps_dir=${CT_PASS_STORE_DIR:-../ct-pass-store}
 case "$cps_dir" in /*) ;; *) cps_dir="$repo_dir/$cps_dir" ;; esac
@@ -56,15 +57,8 @@ if [ -n "$sha" ] && have git && have tar && git -C "$cps_dir" cat-file -e "${sha
   fi
 fi
 
-phpunit="$cps_dir/backend/phpunit.xml"
-read_env() {
-  # The value of <env name="$2" value="…"/> in phpunit.xml, on stdout into a variable; empty when unreadable.
-  have php && [ -f "$1" ] || return 0
-  php -r '$x = @simplexml_load_file($argv[1]); if ($x === false) exit(0);
-    foreach ($x->xpath("//env") as $e) { if ((string) $e["name"] === $argv[2]) { echo (string) $e["value"]; break; } }' "$1" "$2" 2>/dev/null || true
-}
-CT_API_URL=$(read_env "$phpunit" CT_API_URL)
-CT_API_TOKEN=$(read_env "$phpunit" CT_API_TOKEN)
-export CT_API_URL CT_API_TOKEN
+config=${CT_CONTRACT_CONFIG:-$repo_dir/contract.local.json}
+case "$config" in /*) ;; *) config="$repo_dir/$config" ;; esac
+export CT_CONTRACT_CONFIG="$config"
 
 exec "$vitest_bin" run --config vitest.contract.config.ts "$@"
