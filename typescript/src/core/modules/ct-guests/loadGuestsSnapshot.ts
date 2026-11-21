@@ -54,7 +54,7 @@ function parseEntry(entry: any): GuestUser {
 /** Warns when the VLAN rules would make authorize reject this guest (never logs the password). */
 function warnAboutVlanRules(guest: GuestUser, rules: VlanRules, logger: pino.Logger): void {
   // an expired guest is rejected anyway, a VLAN warning would only be noise
-  if (guest.valid.to.getTime() < Date.now()) return;
+  if (guest.valid.to !== null && guest.valid.to.getTime() < Date.now()) return;
   if (guest.assignedVlan === undefined) {
     if (rules.vlansRequired) {
       logger.warn(`Guest '${guest.username}' has no VLAN, but vlansRequired is true: this guest will be denied`);

@@ -166,12 +166,12 @@ export class CtGuestsModule implements AuthModule {
   }
 
   /**
-   * Check if a date range covers today
+   * Check if a date range covers today (to === null means no end)
    */
-  private isWithinValidityPeriod(from: Date, to: Date): boolean {
+  private isWithinValidityPeriod(from: Date, to: Date | null): boolean {
     try {
       const now = Date.now();
-      return now >= from.getTime() && now <= to.getTime();
+      return now >= from.getTime() && (to === null || now <= to.getTime());
     } catch (error) {
       throw new Error(
         `Invalid date format in guest user data: ${error instanceof Error ? error.message : String(error)

@@ -39,6 +39,12 @@ The guest list is reloaded every 15 minutes by the refresh job, and a login with
 
 Guests past their end date can still connect for up to 15 minutes after their last successful login (FreeRADIUS' answer cache). See the [full table](ct-groups.md#how-long-changes-take).
 
+## Permanent access
+
+A guest without an end date (`valid.to` is `null`) has permanent access: it stays valid from its start date until the guest is deleted. This is meant only for devices without a ChurchTools person (e.g. a TV or a printer).
+
+Rollout: Update the ct-radius server to 1.1.0 before creating permanent guests. An older server reads them as expired since 1970 and rejects them without a log entry.
+
 ## Configuration
 
 Below is a complete example configuration for the `ct-guests` module:
