@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Print, share and copy for one guest (spec 8.3). Printing renders the slip into a print-only container: no popup. */
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { StatusLine, Toggle } from 'ct-extension-utils';
 import { useServices } from '@/app/services';
@@ -34,16 +34,41 @@ const content = computed(() => {
     });
 });
 
+/** The body class that hides the page for the slip's print; set only while the slip is printed (spec 8.3). */
+const PRINTING_CLASS = 'ctr-printing';
+/** Fallback when a browser never sends `afterprint`. */
+const PRINT_FALLBACK_MS = 60_000;
+let fallback: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Ends the slip's print: removes the container and the body class. Phones (Android Chrome, iOS Safari) return from
+ * `window.print()` at once and render later, so this waits for `afterprint` (or the fallback), not for the return.
+ */
+function endPrint(): void {
+    window.removeEventListener('afterprint', endPrint);
+    if (fallback !== undefined) clearTimeout(fallback);
+    fallback = undefined;
+    document.body.classList.remove(PRINTING_CLASS);
+    printing.value = false;
+}
+
 async function print(): Promise<void> {
     if (!content.value) return;
+    endPrint();
     printing.value = true;
+    document.body.classList.add(PRINTING_CLASS);
+    window.addEventListener('afterprint', endPrint);
+    fallback = setTimeout(endPrint, PRINT_FALLBACK_MS);
     await nextTick();
     try {
         (services.print ?? (() => window.print()))();
-    } finally {
-        printing.value = false;
+    } catch (e) {
+        endPrint();
+        throw e;
     }
 }
+
+onBeforeUnmount(endPrint);
 
 function text(): string | null {
     if (!content.value) return null;
@@ -149,10 +174,10 @@ async function copy(): Promise<void> {
     margin: 20mm;
 }
 @media print {
-    body > *:not(.print-slip) {
+    body.ctr-printing > *:not(.print-slip) {
         display: none !important;
     }
-    body > .print-slip {
+    body.ctr-printing > .print-slip {
         display: block !important;
     }
 }
