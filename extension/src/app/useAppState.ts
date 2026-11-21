@@ -64,66 +64,82 @@ export function createAppState(ct: CtApi, store: Pick<RadiusStore, 'readSettings
         }),
     );
 
-    async function load(): Promise<void> {
+    /** Everything one load decides, assigned to the refs at once. */
+    interface Result {
+        settings: SettingsState | null;
+        settingsValue: Settings | null;
+        role: Role;
+        operator: boolean;
+        categoryIds: CategoryIds;
+        anonymous: boolean;
+        ctFailed: boolean;
+        error: unknown;
+    }
+    const NONE: CategoryIds = { settings: null, access: null, guests: null };
+    const empty = (over: Partial<Result> = {}): Result => ({
+        settings: null, settingsValue: null, role: 'none', operator: false, categoryIds: NONE,
+        anonymous: false, ctFailed: false, error: null, ...over,
+    });
+
+    async function load(): Promise<Result> {
         const me = (await ct.whoami()).id;
         const permissions = await ct.globalPermissions();
-        if (!permissions.view) {
-            // Without `view` nothing can be read; "no access" is the answer, not "not set up".
-            settings.value = 'ok';
-            settingsValue.value = null;
-            role.value = 'none';
-            operator.value = false;
-            return;
-        }
-        operator.value = await loadOperator(ct, me, permissions);
+        // Without `view` nothing can be read; "no access" is the answer, not "not set up".
+        if (!permissions.view) return empty({ settings: 'ok' });
+        const operatorNow = await loadOperator(ct, me, permissions);
         const moduleId = await ct.moduleId(EXTENSION_KEY);
         const categories = moduleId === null ? [] : await ct.categories(moduleId);
         const idOf = (name: string): number | null => categories.find((c) => c.name === name)?.id ?? null;
         const ids: CategoryIds = { settings: idOf('settings'), access: idOf('access'), guests: idOf('guests') };
-        categoryIds.value = ids;
-        role.value = ids.settings === null || ids.guests === null ? 'none' : roleOf(permissions, { settings: ids.settings, guests: ids.guests });
+        const roleNow: Role =
+            ids.settings === null || ids.guests === null ? 'none' : roleOf(permissions, { settings: ids.settings, guests: ids.guests });
+        const base = { operator: operatorNow, role: roleNow, categoryIds: ids };
         // Categories that aren't there (yet) are "settings missing": the setup creates them. `access` is required only
         // for those who see it (admin and operator); managers may not see it.
-        const needsAccess = role.value === 'admin' || operator.value;
+        const needsAccess = roleNow === 'admin' || operatorNow;
         if (ids.settings === null || ids.guests === null || (needsAccess && ids.access === null)) {
-            settings.value = 'missing';
-            settingsValue.value = null;
-            return;
+            return empty({ ...base, settings: 'missing' });
         }
         const read = await store.readSettings();
         // `access` matters here only for a newer schema or duplicates; one that can't be read stops nobody here.
         const access = await store.readAccess().catch(() => null);
-        settings.value = read.state;
-        settingsValue.value = read.state === 'ok' ? read.value : null;
-        if (access?.state === 'newer' || access?.state === 'duplicates') {
-            if (read.state !== 'newer') settings.value = access.state;
-        }
+        let settingsNow: SettingsState = read.state;
+        if ((access?.state === 'newer' || access?.state === 'duplicates') && read.state !== 'newer') settingsNow = access.state;
+        return empty({ ...base, settings: settingsNow, settingsValue: read.state === 'ok' ? read.value : null });
+    }
+
+    function apply(r: Result): void {
+        settings.value = r.settings;
+        settingsValue.value = r.settingsValue;
+        role.value = r.role;
+        operator.value = r.operator;
+        categoryIds.value = r.categoryIds;
+        anonymous.value = r.anonymous;
+        ctFailed.value = r.ctFailed;
+        error.value = r.error;
+        loading.value = false;
     }
 
     let started: Promise<void> | null = null;
-    /** Keeps showing the last result while reading again (no flicker through "loading"); every branch overwrites it. */
-    function reset(): void {
-        anonymous.value = false;
-        ctFailed.value = false;
-        error.value = null;
-    }
+    /** Only the latest load may write: an older one that finishes last must not overwrite a newer result. */
+    let generation = 0;
+
     function reload(): Promise<void> {
         started = null;
-        reset();
         return start();
     }
+
+    /** Keeps showing the last result while reading again (no flicker through "loading"). */
     function start(): Promise<void> {
         started ??= (async () => {
+            const mine = ++generation;
+            let result: Result;
             try {
-                await load();
+                result = await load();
             } catch (e) {
-                if (e instanceof NotAuthenticatedError) anonymous.value = true;
-                else {
-                    ctFailed.value = true;
-                    error.value = e;
-                }
+                result = e instanceof NotAuthenticatedError ? empty({ anonymous: true }) : empty({ ctFailed: true, error: e });
             }
-            loading.value = false;
+            if (mine === generation) apply(result);
         })();
         return started;
     }
