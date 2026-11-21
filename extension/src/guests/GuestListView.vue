@@ -8,6 +8,7 @@ import { useServices } from '@/app/services';
 import { useAppStateHandle } from '@/app/useAppState';
 import type { GuestUser } from '@/model/schemas';
 import type { GuestEntry } from '@/store/repository';
+import PrintShareBar from './PrintShareBar.vue';
 import { sortGuests } from './order';
 import { guestStatus, matchesFilter, statusLabel, type GuestFilter } from './status';
 
@@ -187,6 +188,7 @@ async function remove(valueId: number, name: string): Promise<void> {
                         {{ t('guests.delete') }}
                     </button>
                 </div>
+                <PrintShareBar :guest="card.guest" />
             </template>
             <template v-else>
                 <div class="rg-main">

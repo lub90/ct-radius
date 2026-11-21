@@ -7,6 +7,7 @@ import { Banner, PageHeader } from 'ct-extension-utils';
 import { useServices } from '@/app/services';
 import { useAppStateHandle } from '@/app/useAppState';
 import type { GuestUser } from '@/model/schemas';
+import PrintShareBar from './PrintShareBar.vue';
 
 const { t } = useI18n();
 const route = useRoute();
@@ -68,8 +69,7 @@ onMounted(async () => {
             </div>
         </dl>
 
-        <!-- Task 9: PrintShareBar goes here -->
-        <div data-test="share-slot" />
+        <PrintShareBar :guest="guest" />
 
         <div class="ceu-form-actions">
             <button
