@@ -78,8 +78,17 @@ export const ctCases: ContractCase<CtTarget>[] = [
         (members: unknown) => ({ members }),
         (error: unknown) => ({ error })
       );
-      if ("error" in outcome) assert.equal(statusOf(outcome.error), 404);
-      else assert.deepEqual(outcome.members, []);
+      if (!("error" in outcome)) return assert.deepEqual(outcome.members, []);
+      const status = statusOf(outcome.error);
+      if (status === 404) return;
+      // A non-admin gets 403 on a deleted group's members (measured 2026-11-22); loadGroupsSnapshot then asks for
+      // the group itself and treats only its 404 as deleted.
+      assert.equal(status, 403, "a deleted group's members answer 404, 403 or an empty list");
+      const lookup = await client.get(`/groups/${deletedGroupId}`).then(
+        () => ({ status: 200 }),
+        (error: unknown) => ({ status: statusOf(error) })
+      );
+      assert.equal(lookup.status, 404, "after a 403 on the members, GET /groups/{id} of the deleted group answers 404");
     }
   },
   {

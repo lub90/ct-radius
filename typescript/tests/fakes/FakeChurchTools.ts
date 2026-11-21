@@ -147,9 +147,14 @@ export class FakeChurchTools {
         [this.usernameField]: p.username
       }));
       this.sendPage(res, url, list);
+    } else if ((m = path.match(/^\/groups\/(\d+)$/))) {
+      const id = Number(m[1]);
+      if (this.groups.has(id)) this.send(res, 200, { data: { id } });
+      else this.send(res, 404, { message: "Not found", messageKey: "error.notfound", errorId: "fake-404" });
     } else if ((m = path.match(/^\/groups\/(\d+)\/members$/))) {
       const members = this.groups.get(Number(m[1]));
-      if (!members) this.send(res, 404, { message: "Group not found", translatedMessage: "Group not found", errorId: "fake-404" });
+      // as ChurchTools answers a non-admin for a deleted or unknown group (measured 2026-11-22)
+      if (!members) this.send(res, 403, { message: "Forbidden", messageKey: "error.forbidden.view", errorId: "fake-403" });
       else {
         this.sendPage(
           res,

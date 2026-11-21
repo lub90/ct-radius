@@ -41,9 +41,11 @@ const normalize = (name: string): string => name.trim().toLowerCase();
 const httpStatus = (error: any): number | undefined => error?.response?.status ?? error?.status;
 
 /**
- * One configured group's member list. A deleted group (404) counts as empty, so one stale group ID
- * in the config doesn't break every refresh; its members lose access and an error names it. Any
- * other failure (403, an answer that isn't a list) fails the refresh.
+ * One configured group's member list. A deleted group counts as empty, so one stale group ID in the config doesn't
+ * break every refresh; its members lose access and an error names it. ChurchTools answers the members of a deleted
+ * group with 404 for an admin but with 403 `error.forbidden.view` for other users, the same as for a group they can't
+ * see (measured 2026-11-22). So a 403 is followed by `GET /groups/{id}`: only its 404 marks the group as deleted. Any
+ * other failure (403 of a group that exists or can't be looked up, an answer that isn't a list) fails the refresh.
  */
 async function loadMembers(client: ChurchToolsClientType, groupId: number, logger: pino.Logger): Promise<any[]> {
   let members: unknown;
@@ -51,10 +53,10 @@ async function loadMembers(client: ChurchToolsClientType, groupId: number, logge
     members = await client.getAllPages(`/groups/${groupId}/members`);
   } catch (error) {
     const status = httpStatus(error);
-    if (status === 404) {
+    if (status === 404 || (status === 403 && (await groupIsGone(client, groupId)))) {
       logger.error(
         { groupId },
-        `Configured group ${groupId} was not found in ChurchTools (404); treating it as empty, its members lose access`
+        `Configured group ${groupId} was not found in ChurchTools (${status === 404 ? "404" : "403 on its members, 404 on the group"}); treating it as empty, its members lose access`
       );
       return [];
     }
@@ -65,6 +67,16 @@ async function loadMembers(client: ChurchToolsClientType, groupId: number, logge
     throw new Error(`Unrecognized members answer for group ${groupId}`);
   }
   return members;
+}
+
+/** Whether `GET /groups/{id}` answers 404 (the group is deleted or never existed); any other outcome is false. */
+async function groupIsGone(client: ChurchToolsClientType, groupId: number): Promise<boolean> {
+  try {
+    await client.get(`/groups/${groupId}`);
+    return false;
+  } catch (error) {
+    return httpStatus(error) === 404;
+  }
 }
 
 /** The member's person ID, or undefined when the entry has no usable personId/groupMemberStatus. */

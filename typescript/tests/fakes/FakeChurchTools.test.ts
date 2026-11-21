@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import pino from "pino";
+import { createChurchToolsClient } from "../../src/core/churchtoolsSetup.js";
+import { loadGroupsSnapshot } from "../../src/core/modules/ct-groups/loadGroupsSnapshot.js";
 import { FakeChurchTools } from "./FakeChurchTools.js";
 import { makeTestCa, trustTestCa } from "./testCa.js";
 
@@ -53,5 +56,18 @@ describe("FakeChurchTools", () => {
   it("down destroys the connection", async () => {
     fake.down = true;
     await expect(fetch(`${fake.url}/api/persons`, { headers: auth })).rejects.toThrow();
+  });
+
+  it("a deleted group: members 403, the group 404, and loadGroupsSnapshot treats it as empty", async () => {
+    fake.addGroup(40, [{ personId: 1, groupMemberStatus: "active" }]);
+    fake.addGroup(41, [{ personId: 2, groupMemberStatus: "active" }]);
+    fake.deleteGroup(41);
+    expect((await fetch(`${fake.url}/api/groups/41/members`, { headers: auth })).status).toBe(403);
+    expect((await fetch(`${fake.url}/api/groups/41`, { headers: auth })).status).toBe(404);
+    expect((await fetch(`${fake.url}/api/groups/40`, { headers: auth })).status).toBe(200);
+    const client = createChurchToolsClient(fake.url, TOKEN, 5_000);
+    const snap = await loadGroupsSnapshot(client, "cmsUserId", [40, 41], pino({ level: "silent" }));
+    expect(snap.entries.user1?.groups).toEqual([40]);
+    expect(snap.entries.user2?.groups).toEqual([]);
   });
 });
