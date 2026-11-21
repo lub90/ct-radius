@@ -87,13 +87,22 @@ export class RevokedMoreError extends Error {
  * Reads the domain's selection right before (the ID gone: `AlreadyChangedError`, nothing sent) and after; any other ID
  * that vanished with it is granted back at once (`save`) and reported (`RevokedMoreError`, `restored` says whether
  * that worked). A selection that can't be read back afterwards is `RevokeUnverifiedError`.
+ *
+ * `retryDelete` wraps the `delete` call alone (e.g. `withRightsRetry`): retrying the whole function would read the
+ * ID as gone after a `delete` that was applied but answered with an error, and skip the read-back.
  */
-export async function safeRevoke(ct: CtApi, domain: Pick<PermissionChange, 'domainType' | 'domainId'>, authId: number, id: number): Promise<void> {
+export async function safeRevoke(
+    ct: CtApi,
+    domain: Pick<PermissionChange, 'domainType' | 'domainId'>,
+    authId: number,
+    id: number,
+    retryDelete: (call: () => Promise<void>) => Promise<void> = (call) => call(),
+): Promise<void> {
     const { domainType, domainId } = domain;
     const selection = async () => (await ct.domainPermissions(domainType, domainId)).find((x) => x.authId === authId)?.dataId ?? [];
     const before = await selection();
     if (!before.includes(id)) throw new AlreadyChangedError(id);
-    await ct.applyPermissions([{ domainType, domainId, operation: 'delete', authId, dataId: [id] }]);
+    await retryDelete(() => ct.applyPermissions([{ domainType, domainId, operation: 'delete', authId, dataId: [id] }]));
     let after: number[];
     try {
         after = await selection();

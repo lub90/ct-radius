@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { MemoryKv, type CtApi, type PermissionChange } from 'ct-utils';
+import { CtForbiddenError, MemoryKv, type CtApi, type PermissionChange } from 'ct-utils';
 import type { Access } from '@/model/schemas';
 import { checkRights, loadRightsInput } from '@/setup/check-rights';
 import { changeGroup, GroupChangeError, InvalidTargetError } from '@/setup/group-change';
@@ -84,6 +84,39 @@ describe('changeGroup', () => {
         expect((error.cause as RevokedMoreError).restored).toBe(true);
         expect((await ct.domainPermissions('group_role', 100)).find((r) => r.authId === del)?.dataId).toContain(1);
         expect((await accessOf(store)).groups.admins.groupId).toBe(OTHER);
+    });
+
+    it('a 403 on a revoke retries only the delete: an over-removal answered with 403 is still read back and granted back', async () => {
+        vi.useFakeTimers();
+        try {
+            const { ct, store, applySpy } = await setup();
+            const del = auth('ctradius:delete custom data');
+            // Hand-granted on settings (1), besides the table's guests (3).
+            await ct.applyPermissions([{ domainType: 'group_role', domainId: 100, operation: 'save', authId: del, dataId: [1, 3] }]);
+            const apply = applySpy.getMockImplementation()!;
+            let once = true;
+            applySpy.mockImplementation(async (changes) => {
+                const c = changes[0]!;
+                if (once && c.operation === 'delete' && c.authId === del) {
+                    once = false;
+                    // ChurchTools drops the whole selection, then answers 403 (rights cache).
+                    await apply([{ ...c, dataId: [1, 3] }]);
+                    throw new CtForbiddenError();
+                }
+                return apply(changes);
+            });
+            const run = changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS).catch((e: unknown) => e);
+            await vi.runAllTimersAsync();
+            const error = (await run) as GroupChangeError;
+            expect(error).toBeInstanceOf(GroupChangeError);
+            expect(error.step).toBe('revoke');
+            expect(error.cause).toBeInstanceOf(RevokedMoreError);
+            expect((error.cause as RevokedMoreError).ids).toEqual([1]);
+            // The hand-granted settings ID is back; the revoke stopped at the report (a re-run finishes it).
+            expect((await ct.domainPermissions('group_role', 100)).find((r) => r.authId === del)).toEqual({ authId: del, dataId: [1] });
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('a failure after the save leaves access on the new group and reports the revoke as left; re-running finishes it', async () => {

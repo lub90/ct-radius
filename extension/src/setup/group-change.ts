@@ -183,7 +183,7 @@ async function revokeEach(ct: CtApi, changes: PermissionChange[]): Promise<void>
         }
         for (const id of c.dataId) {
             try {
-                await withRightsRetry(() => safeRevoke(ct, c, c.authId, id));
+                await safeRevoke(ct, c, c.authId, id, (call) => withRightsRetry(call));
             } catch (e) {
                 if (!(e instanceof AlreadyChangedError)) throw e;
             }
