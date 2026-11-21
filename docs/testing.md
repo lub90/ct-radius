@@ -129,12 +129,12 @@ Everything the run prints goes through `live/redact.ts`: both tokens, the instan
 usernames and any `Login …`/`Bearer …` value are replaced by `<redacted>`; axios errors are reduced to method, URL,
 status and body.
 
-**Last live run** (2026-11-22, login tokens): 17 of 18 cases, cleanup left nothing. The failing case is *a deleted
-group answers what loadGroupsSnapshot treats as empty*: for the service user ChurchTools answers
+**A deleted group, measured 2026-11-22:** for the service user (not an admin) ChurchTools answers
 `GET /groups/{id}/members` of a deleted group with **403** `error.forbidden.view`, not 404, the same as for a group
-that never existed or one the user can't see. `GET /groups/{id}` still tells them apart (404 `error.notfound` for a
-deleted or unknown group, 403 for an invisible one). An admin gets 404 on both. Open: ct-radius treats only a 404 as a
-deleted group.
+that never existed or one the user can't see. `GET /groups/{id}` tells them apart: 404 `error.notfound` for a deleted
+or unknown group, 403 for an invisible one; an admin gets 404 on both. So `loadGroupsSnapshot` follows a 403 on the
+members with `GET /groups/{id}` and treats only its 404 as a deleted group (members lose access, an error names it);
+any other answer still fails the refresh. The contract case and the fake ChurchTools follow that.
 
 **One contract run per instance at a time.** The run creates and deletes objects with fixed names; two runs on the
 same instance would delete each other's objects.

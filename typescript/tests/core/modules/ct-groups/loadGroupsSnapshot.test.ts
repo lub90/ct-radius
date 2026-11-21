@@ -116,6 +116,48 @@ describe("loadGroupsSnapshot", () => {
     await expect(loadGroupsSnapshot(client, "cmsUserId", [71], makeLogger())).rejects.toThrow(/group 71.*403/);
   });
 
+  // Measured on the test instance 2026-11-22: for a non-admin user ChurchTools answers the members of a deleted (or
+  // never existing) group with 403 error.forbidden.view, like those of a group it can't see; GET /groups/{id} tells
+  // them apart (404 error.notfound for a deleted one, 403 for an invisible one).
+  function forbiddenMembers(lookup: Error | object) {
+    const client = makeClient({ persons: [person(1, "anna"), person(2, "bob")], members: { 194: [member(2)] } });
+    const plain = client.getAllPages.getMockImplementation();
+    client.getAllPages.mockImplementation(async (url: string) => {
+      if (url === "/groups/71/members") throw httpError(403);
+      return plain(url);
+    });
+    const plainGet = client.get.getMockImplementation();
+    client.get.mockImplementation(async (url: string) => {
+      if (url === "/groups/71") {
+        if (lookup instanceof Error) throw lookup;
+        return lookup;
+      }
+      return plainGet(url);
+    });
+    return client;
+  }
+
+  it("403 on the members of a group ChurchTools no longer knows (lookup 404) counts as deleted", async () => {
+    const logger = makeLogger();
+    const client = forbiddenMembers(httpError(404));
+    const res = await loadGroupsSnapshot(client, "cmsUserId", [71, 194], logger);
+    expect(res.entries).toEqual({ anna: { id: 1, groups: [] }, bob: { id: 2, groups: [194] } });
+    expect(client.get).toHaveBeenCalledWith("/groups/71");
+    expect(logger.error).toHaveBeenCalledWith({ groupId: 71 }, expect.stringContaining("71"));
+  });
+
+  it("403 on the members of a group the user can't see (lookup 403) fails the refresh", async () => {
+    await expect(loadGroupsSnapshot(forbiddenMembers(httpError(403)), "cmsUserId", [71, 194], makeLogger())).rejects.toThrow(/group 71.*403/);
+  });
+
+  it("403 on the members of an existing group (lookup 200) fails the refresh", async () => {
+    await expect(loadGroupsSnapshot(forbiddenMembers({ id: 71 }), "cmsUserId", [71, 194], makeLogger())).rejects.toThrow(/group 71.*403/);
+  });
+
+  it("a failing lookup after a 403 fails the refresh with the 403", async () => {
+    await expect(loadGroupsSnapshot(forbiddenMembers(new Error("socket hang up")), "cmsUserId", [71, 194], makeLogger())).rejects.toThrow(/group 71.*403/);
+  });
+
   it("a members answer that isn't a list fails the refresh, naming the group (item 3)", async () => {
     const client = makeClient({ persons: [person(1, "anna")], members: { 71: { data: [] } as any } });
     await expect(loadGroupsSnapshot(client, "cmsUserId", [71], makeLogger())).rejects.toThrow(/group 71/);
