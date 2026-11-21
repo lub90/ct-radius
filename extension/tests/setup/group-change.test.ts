@@ -1,0 +1,139 @@
+import { describe, expect, it, vi } from 'vitest';
+import { MemoryKv, type CtApi, type PermissionChange } from 'ct-utils';
+import type { Access } from '@/model/schemas';
+import { checkRights, loadRightsInput } from '@/setup/check-rights';
+import { changeGroup, GroupChangeError, InvalidTargetError } from '@/setup/group-change';
+import { RadiusStore } from '@/store/repository';
+import { ACCESS, ADMINS, IDS, MANAGERS, OPERATOR, OTHER, auth, granted, instance, notOk } from './rights-fixture';
+
+async function setup() {
+    const ct = instance();
+    await granted(ct);
+    const store = new RadiusStore(new MemoryKv({ settings: [], access: [], guests: [] }));
+    await store.saveAccess({ groups: ACCESS.groups, apiUser: ACCESS.apiUser }, null);
+    const log: string[] = [];
+    const apply = ct.applyPermissions.bind(ct);
+    const applySpy = vi.spyOn(ct, 'applyPermissions').mockImplementation(async (changes: PermissionChange[]) => {
+        log.push(changes.every((c) => c.operation === 'save') ? 'grant' : changes.every((c) => c.operation === 'delete') ? 'revoke' : 'mixed');
+        return apply(changes);
+    });
+    const save = store.saveAccess.bind(store);
+    const saveSpy = vi.spyOn(store, 'saveAccess').mockImplementation(async (v, r) => {
+        log.push('save');
+        return save(v, r);
+    });
+    const deleteGroup = vi.spyOn(ct, 'deleteGroup');
+    return { ct, store, log, applySpy, saveSpy, deleteGroup };
+}
+const accessOf = async (store: RadiusStore): Promise<Access> => {
+    const r = await store.readAccess();
+    if (r.state !== 'ok') throw new Error(r.state);
+    return r.value;
+};
+const checkWith = async (ct: CtApi, access: Access) =>
+    notOk(checkRights(await loadRightsInput(ct, { ...IDS, managersGroupId: access.groups.guestManagers.groupId }, access)));
+
+describe('changeGroup', () => {
+    it('admins → existing group: grant, then save, then revoke the old roles; the check is clean afterwards', async () => {
+        const { ct, store, log, deleteGroup } = await setup();
+        const result = await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS);
+        expect(log).toEqual(['grant', 'save', 'revoke']);
+        expect(result.groups.admins.groupId).toBe(OTHER);
+        expect((await accessOf(store)).groups).toEqual({ admins: { groupId: OTHER }, guestManagers: { groupId: MANAGERS } });
+        expect(await ct.domainPermissions('group_role', 100)).toEqual([]);
+        expect(await ct.domainPermissions('group_role', 101)).toEqual([]);
+        expect(await checkWith(ct, result)).toEqual([]);
+        expect(deleteGroup).not.toHaveBeenCalled();
+    });
+
+    it('managers → existing group: the admins’ "view group" moves with it; old role keeps nothing of the table', async () => {
+        const { ct, store, log } = await setup();
+        const result = await changeGroup(ct, store, 'guestManagers', { kind: 'existing', groupId: OTHER }, IDS);
+        expect(log).toEqual(['grant', 'save', 'revoke']);
+        expect(result.groups.guestManagers.groupId).toBe(OTHER);
+        expect(await ct.domainPermissions('group_role', 110)).toEqual([]);
+        const viewGroup = (await ct.domainPermissions('group_role', 100)).find((r) => r.authId === auth('churchgroup:view group'));
+        expect(viewGroup?.dataId).toEqual([OTHER]);
+        expect(await checkWith(ct, result)).toEqual([]);
+    });
+
+    it('never touches rights outside the table on the old group', async () => {
+        const { ct, store } = await setup();
+        const del = auth('ctradius:delete custom data');
+        // Admins hold `delete custom data` on guests from the table; on settings it is hand-granted.
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 100, operation: 'save', authId: del, dataId: [1, 3] }]);
+        await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS);
+        expect(await ct.domainPermissions('group_role', 100)).toEqual([{ authId: del, dataId: [1] }]);
+    });
+
+    it('a failure after the save leaves access on the new group and reports the revoke as left; re-running finishes it', async () => {
+        const { ct, store, applySpy, saveSpy } = await setup();
+        const apply = applySpy.getMockImplementation()!;
+        applySpy.mockImplementation(async (changes) => {
+            if (changes.some((c) => c.operation === 'delete')) throw new Error('network');
+            return apply(changes);
+        });
+        const error = await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(GroupChangeError);
+        expect((error as GroupChangeError).step).toBe('revoke');
+        expect((error as GroupChangeError).oldGroupId).toBe(ADMINS);
+        expect((error as GroupChangeError).newGroupId).toBe(OTHER);
+        expect((await accessOf(store)).groups.admins.groupId).toBe(OTHER);
+        expect((await ct.domainPermissions('group_role', 100)).length).toBeGreaterThan(0);
+
+        applySpy.mockImplementation(apply);
+        saveSpy.mockClear();
+        const result = await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS, { from: ADMINS });
+        expect(saveSpy).not.toHaveBeenCalled();
+        expect(await ct.domainPermissions('group_role', 100)).toEqual([]);
+        expect(await checkWith(ct, result)).toEqual([]);
+    });
+
+    it('a failed grant writes no access and revokes nothing; re-running does it all', async () => {
+        const { ct, store, applySpy, log } = await setup();
+        const apply = applySpy.getMockImplementation()!;
+        applySpy.mockImplementationOnce(async () => {
+            log.push('grant-failed');
+            throw new Error('network');
+        });
+        const error = await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS).catch((e: unknown) => e);
+        expect((error as GroupChangeError).step).toBe('grant');
+        expect(log).toEqual(['grant-failed']);
+        expect((await accessOf(store)).groups.admins.groupId).toBe(ADMINS);
+        applySpy.mockImplementation(apply);
+        await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS);
+        expect((await accessOf(store)).groups.admins.groupId).toBe(OTHER);
+    });
+
+    it('a new admins group gets the members given; a failure after creating it names the group for the next try', async () => {
+        const { ct, store, applySpy } = await setup();
+        const apply = applySpy.getMockImplementation()!;
+        applySpy.mockImplementationOnce(async () => {
+            throw new Error('network');
+        });
+        const error = (await changeGroup(ct, store, 'admins', { kind: 'new', name: 'WLAN-Admins neu' }, IDS, { members: [OPERATOR] }).catch((e: unknown) => e)) as GroupChangeError;
+        expect(error.step).toBe('grant');
+        const created = error.createdGroupId!;
+        expect(created).toBeGreaterThan(0);
+        expect((await ct.groupMembers(created)).map((m) => m.id)).toEqual([OPERATOR]);
+        applySpy.mockImplementation(apply);
+        const result = await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: created }, IDS);
+        expect(result.groups.admins.groupId).toBe(created);
+        expect(await checkWith(ct, result)).toEqual([]);
+    });
+
+    it('refuses the same group and the other role’s group before writing anything', async () => {
+        const { ct, store, log } = await setup();
+        for (const [role, groupId, reason] of [
+            ['admins', ADMINS, 'same'],
+            ['admins', MANAGERS, 'other'],
+            ['guestManagers', ADMINS, 'other'],
+        ] as const) {
+            const error = (await changeGroup(ct, store, role, { kind: 'existing', groupId }, IDS).catch((e: unknown) => e)) as GroupChangeError;
+            expect(error.step).toBe('prepare');
+            expect(error.cause).toBeInstanceOf(InvalidTargetError);
+            expect((error.cause as InvalidTargetError).reason).toBe(reason);
+        }
+        expect(log).toEqual([]);
+    });
+});

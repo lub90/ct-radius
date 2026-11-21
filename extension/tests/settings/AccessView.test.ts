@@ -1,0 +1,231 @@
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { MemoryKv, type CtApi, type PermissionChange } from 'ct-utils';
+import { answerConfirm, pendingConfirm } from 'ct-extension-utils';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ref } from 'vue';
+import { createMemoryHistory } from 'vue-router';
+import { SERVICES_KEY, type Services } from '@/app/services';
+import { APP_STATE_KEY, type AppStateHandle } from '@/app/useAppState';
+import { createAppI18n } from '@/i18n';
+import type { Access } from '@/model/schemas';
+import { createAppRouter } from '@/router';
+import AccessView from '@/settings/AccessView.vue';
+import { RadiusStore } from '@/store/repository';
+import { ACCESS, NO_API_USER, OTHER, auth, granted, instance } from '../setup/rights-fixture';
+
+const BASE_URL = 'https://ct.example.org';
+/** Without the bidi isolates around ChurchTools names in sentences. */
+const plain = (text: string | undefined) => (text ?? '').replace(/[\u2068\u2069]/g, '');
+
+async function setup(opts: { operator?: boolean; access?: Access; prepare?: (ct: ReturnType<typeof instance>) => Promise<void> } = {}) {
+    const ct = instance({ viewAllGroups: true });
+    await granted(ct);
+    await opts.prepare?.(ct);
+    const access = opts.access ?? ACCESS;
+    const store = new RadiusStore(new MemoryKv({ settings: [], access: [], guests: [] }));
+    await store.saveAccess({ groups: access.groups, ...(access.apiUser ? { apiUser: access.apiUser } : {}) }, null);
+    const router = createAppRouter(createMemoryHistory());
+    await router.push('/settings/access');
+    const reload = vi.fn(async () => {});
+    const handle = {
+        operator: ref(opts.operator ?? false),
+        role: ref('admin'),
+        categoryIds: ref({ settings: 1, access: 2, guests: 3 }),
+        settings: ref(null),
+        reload,
+    } as unknown as AppStateHandle;
+    const services = { ct, store, language: 'de', ctBaseUrl: BASE_URL } as unknown as Services;
+    const wrapper = mount(AccessView, {
+        global: { plugins: [createAppI18n('de'), router], provide: { [SERVICES_KEY as symbol]: services, [APP_STATE_KEY as symbol]: handle } },
+    });
+    await flushPromises();
+    return { wrapper, ct, store, reload };
+}
+const button = (w: VueWrapper, text: string) => w.findAll('button').find((b) => b.text() === text);
+const buttons = (w: VueWrapper, text: string) => w.findAll('button').filter((b) => b.text() === text);
+const spyApply = (ct: CtApi) => {
+    const sent: PermissionChange[][] = [];
+    const apply = ct.applyPermissions.bind(ct);
+    vi.spyOn(ct, 'applyPermissions').mockImplementation(async (c) => {
+        sent.push(c);
+        return apply(c);
+    });
+    return sent;
+};
+const readAccess = async (store: RadiusStore) => {
+    const r = await store.readAccess();
+    if (r.state !== 'ok') throw new Error(r.state);
+    return r.value;
+};
+
+beforeEach(() => {
+    pendingConfirm.value = null;
+});
+
+describe('AccessView', () => {
+    it('shows both group cards, the API user and the warning banner', async () => {
+        const { wrapper } = await setup();
+        const admins = wrapper.find('[data-test=group-admins]');
+        expect(admins.text()).toContain('Admins');
+        expect(admins.text()).toContain('Gruppe „WLAN Admins“ · 2 Mitglieder');
+        expect(admins.text()).toContain('Mitglieder verwaltest du in ChurchTools.');
+        const link = admins.find('a');
+        expect(link.text()).toBe('In ChurchTools öffnen ↗');
+        expect(link.attributes('href')).toBe(`${BASE_URL}/groups/10`);
+        const managers = wrapper.find('[data-test=group-guestManagers]');
+        expect(managers.text()).toContain('WLAN-Verwalter');
+        expect(managers.text()).toContain('1 Mitglied');
+        expect(managers.find('a').attributes('href')).toBe(`${BASE_URL}/groups/11`);
+        // The API user (person 9) is in no group an admin sees: shown by ID.
+        expect(wrapper.find('[data-test=api-user]').text()).toContain('Person 9');
+        expect(wrapper.text()).toContain('Wer die Mitglieder der Admin-Gruppe ändern kann, entscheidet, wer den WLAN-Zugang verwaltet.');
+    });
+
+    it('admins who are no operator get no actions and no rights check', async () => {
+        let definitions: ReturnType<typeof vi.fn> | undefined;
+        const { wrapper } = await setup({
+            prepare: async (c) => {
+                // An extra right that the operator could revoke.
+                await c.applyPermissions([{ domainType: 'group_role', domainId: 120, operation: 'save', authId: auth('ctradius:edit custom data'), dataId: [1] }]);
+                definitions = vi.spyOn(c, 'permissionDefinitions') as unknown as ReturnType<typeof vi.fn>;
+            },
+        });
+        for (const text of ['Gruppe ändern', 'Reparieren', 'Recht entziehen', 'Rechte prüfen']) expect(button(wrapper, text)).toBeUndefined();
+        expect(wrapper.text()).toContain('Die Rechteprüfung kann nur ein ChurchTools-Admin ausführen.');
+        expect(definitions).not.toHaveBeenCalled();
+    });
+
+    it('operator: the API user by name, the check result, and "Gruppe ändern" on both cards', async () => {
+        const { wrapper } = await setup({ operator: true });
+        expect(wrapper.find('[data-test=api-user]').text()).toContain('P9 X');
+        expect(wrapper.find('[data-test=rights-check]').text()).toContain('Alles wie vorgesehen');
+        expect(buttons(wrapper, 'Gruppe ändern')).toHaveLength(2);
+        expect(button(wrapper, 'Reparieren')).toBeUndefined();
+    });
+
+    it('"Reparieren" sends only save changes and checks again', async () => {
+        const { wrapper, ct } = await setup({
+            operator: true,
+            prepare: (c) => c.applyPermissions([{ domainType: 'group_role', domainId: 110, operation: 'delete', authId: auth('ctradius:delete custom data'), dataId: [3] }]),
+        });
+        expect(wrapper.find('[data-test=rights-check]').text()).toContain('Fehlt');
+        const sent = spyApply(ct);
+        await button(wrapper, 'Reparieren')!.trigger('click');
+        await flushPromises();
+        expect(sent).toHaveLength(1);
+        expect(sent[0]!.every((c) => c.operation === 'save')).toBe(true);
+        expect(wrapper.find('[data-test=rights-check]').text()).toContain('Alles wie vorgesehen');
+    });
+
+    it('"Recht entziehen" asks first, naming holder and right; only a confirm revokes, then the check runs again', async () => {
+        const edit = auth('ctradius:edit custom data');
+        const { wrapper, ct } = await setup({
+            operator: true,
+            prepare: (c) => c.applyPermissions([{ domainType: 'group_role', domainId: 120, operation: 'save', authId: edit, dataId: [1] }]),
+        });
+        const check = plain(wrapper.find('[data-test=rights-check]').text());
+        expect(check).toContain('Zusätzlich: Technik (Leiter) hat ctradius:edit custom data auf „settings“.');
+        const sent = spyApply(ct);
+        await button(wrapper, 'Recht entziehen')!.trigger('click');
+        expect(pendingConfirm.value?.danger).toBe(true);
+        expect(pendingConfirm.value?.subject?.name).toContain('Technik (Leiter)');
+        expect(plain(pendingConfirm.value?.text)).toBe('Technik (Leiter) verliert ctradius:edit custom data auf „settings“. Sonst ändert sich nichts.');
+        answerConfirm({ confirmed: false });
+        await flushPromises();
+        expect(sent).toEqual([]);
+
+        await button(wrapper, 'Recht entziehen')!.trigger('click');
+        answerConfirm({ confirmed: true });
+        await flushPromises();
+        expect(sent).toEqual([[{ domainType: 'group_role', domainId: 120, operation: 'delete', authId: edit, dataId: [1] }]]);
+        expect(await ct.domainPermissions('group_role', 120)).toEqual([]);
+        expect(wrapper.find('[data-test=rights-check]').text()).toContain('Alles wie vorgesehen');
+    });
+
+    it('a right revoked meanwhile: "bereits erledigt", and the check is reloaded', async () => {
+        const edit = auth('ctradius:edit custom data');
+        const { wrapper, ct } = await setup({
+            operator: true,
+            prepare: (c) => c.applyPermissions([{ domainType: 'group_role', domainId: 120, operation: 'save', authId: edit, dataId: [1] }]),
+        });
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 120, operation: 'delete', authId: edit, dataId: [1] }]);
+        await button(wrapper, 'Recht entziehen')!.trigger('click');
+        answerConfirm({ confirmed: true });
+        await flushPromises();
+        expect(wrapper.text()).toContain('Bereits erledigt, Prüfung wird neu geladen.');
+        expect(wrapper.find('[data-test=rights-check]').text()).toContain('Alles wie vorgesehen');
+    });
+
+    it('ruling R10: without an API user in access, a person’s extra right gets no revoke button, only the hint', async () => {
+        const grant = (c: CtApi) => c.applyPermissions([{ domainType: 'person', domainId: 4, operation: 'save', authId: auth('ctradius:edit custom data'), dataId: [1] }]);
+        const without = await setup({ operator: true, access: NO_API_USER, prepare: grant });
+        const check = plain(without.wrapper.find('[data-test=rights-check]').text());
+        expect(check).toContain('P4 X hat ctradius:edit custom data');
+        expect(button(without.wrapper, 'Recht entziehen')).toBeUndefined();
+        expect(check).toContain('Das kannst du nur in ChurchTools ändern.');
+        const withUser = await setup({ operator: true, prepare: grant });
+        expect(button(withUser.wrapper, 'Recht entziehen')).toBeDefined();
+    });
+
+    it('labels a grant on all categories (-1) and holders that couldn’t be read', async () => {
+        const { wrapper } = await setup({
+            operator: true,
+            prepare: async (c) => {
+                await c.applyPermissions([{ domainType: 'group_role', domainId: 120, operation: 'save', authId: auth('ctradius:delete custom data'), dataId: [-1] }]);
+                const holders = c.permissionHolders.bind(c);
+                vi.spyOn(c, 'permissionHolders').mockImplementation(async (authId, dataId) => {
+                    if (authId === auth('ctradius:view custom data') && dataId === 2) throw new Error('network');
+                    return holders(authId, dataId);
+                });
+            },
+        });
+        const check = plain(wrapper.find('[data-test=rights-check]').text());
+        expect(check).toContain('Technik (Leiter) hat ctradius:delete custom data auf alle Kategorien');
+        expect(check).toContain('Wer ctradius:view custom data auf „access“ hat, konnte nicht gelesen werden');
+    });
+
+    it('"Gruppe ändern" to an existing group: looks it up, asks, changes access and reloads the app', async () => {
+        const { wrapper, store, reload } = await setup({ operator: true });
+        const card = () => wrapper.find('[data-test=group-admins]');
+        await card().findAll('button').find((b) => b.text() === 'Gruppe ändern')!.trigger('click');
+        await card().find('input[type=radio][value=existing]').setValue(true);
+        await card().find('[data-test=group-id]').setValue(String(OTHER));
+        await card().find('[data-test=lookup]').trigger('click');
+        await flushPromises();
+        expect(card().text()).toContain('Gruppe „Technik“ · 1 Mitglied');
+        await card().find('[data-test=change-submit]').trigger('click');
+        expect(plain(pendingConfirm.value?.text)).toContain('alte Gruppe „WLAN Admins“');
+        answerConfirm({ confirmed: true });
+        await flushPromises();
+        expect((await readAccess(store)).groups.admins.groupId).toBe(OTHER);
+        expect(reload).toHaveBeenCalled();
+        expect(wrapper.text()).toContain('Die Gruppe wurde geändert.');
+        expect(wrapper.find('[data-test=group-admins]').text()).toContain('Gruppe „Technik“');
+    });
+
+    it('a group change that stops after saving says what is left and finishes with "Fortsetzen"', async () => {
+        const { wrapper, ct, store } = await setup({ operator: true });
+        const apply = ct.applyPermissions.bind(ct);
+        let fail = true;
+        vi.spyOn(ct, 'applyPermissions').mockImplementation(async (c) => {
+            if (fail && c.some((x) => x.operation === 'delete')) throw new Error('network');
+            return apply(c);
+        });
+        const card = () => wrapper.find('[data-test=group-admins]');
+        await card().findAll('button').find((b) => b.text() === 'Gruppe ändern')!.trigger('click');
+        await card().find('input[type=radio][value=existing]').setValue(true);
+        await card().find('[data-test=group-id]').setValue(String(OTHER));
+        await card().find('[data-test=lookup]').trigger('click');
+        await flushPromises();
+        await card().find('[data-test=change-submit]').trigger('click');
+        answerConfirm({ confirmed: true });
+        await flushPromises();
+        expect((await readAccess(store)).groups.admins.groupId).toBe(OTHER);
+        expect(plain(card().text())).toContain('Der alten Gruppe „WLAN Admins“ konnten die Rechte noch nicht entzogen werden.');
+        fail = false;
+        await card().findAll('button').find((b) => b.text() === 'Fortsetzen')!.trigger('click');
+        await flushPromises();
+        expect(await ct.domainPermissions('group_role', 100)).toEqual([]);
+        expect(wrapper.text()).toContain('Die Gruppe wurde geändert.');
+    });
+});
