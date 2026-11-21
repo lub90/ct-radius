@@ -1,0 +1,42 @@
+/**
+ * The systems the app talks to, injected so that tests can replace them. `main.ts` provides the real ones; app tests
+ * mount with fakes. Adapted from ct-pass-store extension/src/app/services.ts.
+ */
+import { inject, provide, type App, type InjectionKey } from 'vue';
+import { createClient, createCtApi, type CtApi } from 'ct-utils';
+import { EXTENSION_KEY } from '../config';
+import type { Language } from '../i18n';
+
+export interface Services {
+    /** ChurchTools: `createCtApi(client, EXTENSION_KEY)`. */
+    ct: CtApi;
+    store: unknown; // replaced in Task 3
+    language: Language;
+    /** Default `() => new Date()`. */
+    now?: () => Date;
+    /** The ChurchTools base URL for links „In ChurchTools öffnen“. */
+    ctBaseUrl?: string;
+    share?: unknown; // replaced in Task 9
+    /** Default `window.print`. */
+    print?: () => void;
+}
+
+export const SERVICES_KEY: InjectionKey<Services> = Symbol('services');
+
+/** Inside a component's setup, or for the whole app when `app` is given (`main.ts`). */
+export function provideServices(services: Services, app?: App): void {
+    if (app) app.provide(SERVICES_KEY, services);
+    else provide(SERVICES_KEY, services);
+}
+
+export function useServices(): Services {
+    const services = inject(SERVICES_KEY, null);
+    if (!services) throw new Error('No services provided');
+    return services;
+}
+
+/** The real systems: ChurchTools of the page. */
+export function createServices(language: Language): Services {
+    const ct = createCtApi(createClient(), EXTENSION_KEY);
+    return { ct, store: undefined, language };
+}

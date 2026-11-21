@@ -1,32 +1,44 @@
 {
     "name": "ctradius",
     "private": true,
-    "version": "0.0.1",
+    "version": "1.0.0",
     "type": "module",
     "scripts": {
         "dev": "vite",
-        "build": "tsc && vite build && node scripts/check-dist.mjs",
+        "build": "vite build && node scripts/check-dist.mjs",
         "preview": "vite preview",
         "deploy": "npm run build && node scripts/package.js",
-        "test": "vitest run && node --test scripts/check-dist.test.mjs"
+        "test": "vitest run && node --test scripts/check-dist.test.mjs",
+        "test:browser": "playwright test",
+        "docs:screenshots": "playwright test e2e/docs-screenshots.spec.ts",
+        "lint": "eslint .",
+        "typecheck": "vue-tsc --noEmit",
+        "check": "npm run lint && npm run typecheck && npm test && npm run build"
     },
     "devDependencies": {
-        "@churchtools/churchtools-client": "^1.4.0",
+        "@eslint/js": "^10.0.1",
+        "@playwright/test": "1.64.1",
         "@types/node": "^24.3.0",
+        "@vue/eslint-config-typescript": "^14.9.0",
         "@vue/test-utils": "^2.6.0",
+        "eslint": "^10.15.0",
+        "eslint-plugin-vue": "^10.12.1",
         "jsdom": "^29.1.1",
         "typescript": "^5.9.2",
+        "typescript-eslint": "^8.72.2",
         "vite": "^7.1.2",
-        "vitest": "^5.1.0"
+        "vitest": "^5.1.0",
+        "vue-tsc": "^3.3.14"
     },
     "dependencies": {
-        "@fontsource/roboto": "^5.2.9",
-        "@mdi/font": "^7.4.47",
+        "@churchtools/churchtools-client": "^1.7.3",
+        "@mdi/js": "^7.4.47",
         "@vitejs/plugin-vue": "^6.0.3",
-        "vite-plugin-vuetify": "^2.1.2",
+        "ct-extension-utils": "github:lub90/ct-extension-utils#v0.1.0",
+        "ct-utils": "github:lub90/ct-utils#v0.1.0",
         "vue": "^3.5.45",
+        "vue-i18n": "^11.4.19",
         "vue-router": "^4.6.4",
-        "vuetify": "^3.11.6",
         "zod": "^4.3.5"
     }
 }
