@@ -6,6 +6,10 @@ import GuestFormView from './guests/GuestFormView.vue';
 import GuestListView from './guests/GuestListView.vue';
 import GuestResultView from './guests/GuestResultView.vue';
 import NotFoundView from './views/NotFoundView.vue';
+import GuestSettingsView from './settings/GuestSettingsView.vue';
+import SettingsView from './settings/SettingsView.vue';
+import SlipSettingsView from './settings/SlipSettingsView.vue';
+import VlanSettingsView from './settings/VlanSettingsView.vue';
 import PlaceholderView from './views/PlaceholderView.vue';
 
 declare module 'vue-router' {
@@ -22,10 +26,10 @@ export const routes: RouteRecordRaw[] = [
     { path: '/guests/new', component: GuestFormView },
     { path: '/guests/:id/edit', component: GuestFormView },
     { path: '/guests/:id/done', component: GuestResultView },
-    { path: '/settings', component: PlaceholderView, meta: admin },
-    { path: '/settings/guests', component: PlaceholderView, meta: admin },
-    { path: '/settings/vlans', component: PlaceholderView, meta: admin },
-    { path: '/settings/slip', component: PlaceholderView, meta: admin },
+    { path: '/settings', component: SettingsView, meta: admin },
+    { path: '/settings/guests', component: GuestSettingsView, meta: admin },
+    { path: '/settings/vlans', component: VlanSettingsView, meta: admin },
+    { path: '/settings/slip', component: SlipSettingsView, meta: admin },
     { path: '/settings/access', component: PlaceholderView, meta: admin },
     { path: '/settings/setup', component: PlaceholderView, meta: { requires: 'operator' } },
     { path: '/about', component: AboutView },
