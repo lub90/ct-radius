@@ -10,6 +10,7 @@
         "deploy": "npm run build && node scripts/package.js",
         "test": "vitest run && node --test scripts/check-dist.test.mjs",
         "test:browser": "playwright test",
+        "test:contract": "bash scripts/contract.sh",
         "docs:screenshots": "RADIUS_SCREENSHOTS=1 playwright test e2e/docs-screenshots.spec.ts --project=chromium-desktop --project=chromium-phone",
         "lint": "eslint .",
         "typecheck": "vue-tsc --noEmit",
