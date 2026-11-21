@@ -33,7 +33,7 @@ const blank = (s: string | undefined): boolean => s === undefined || s.trim() ==
 /**
  * The field messages of the settings form, by path (`usernameLength`, `allowedVlans.1.id`, `defaultVlan` …), for the
  * `fields` a page edits. Shared with the setup wizard's step 6. The default VLAN must be in a non-empty list (an empty
- * list means "no VLAN", docs/ct-guests.md).
+ * list means "no VLAN", docs/ct-guests.md), and an empty list can't be required.
  */
 export function settingsErrors(f: Partial<Settings>, fields: readonly (keyof Settings)[], t: (key: string) => string): Record<string, string> {
     const out: Record<string, string> = {};
@@ -59,6 +59,10 @@ export function settingsErrors(f: Partial<Settings>, fields: readonly (keyof Set
     }
     if (has('defaultVlan') && has('allowedVlans') && f.allowedVlans && f.allowedVlans.length > 0 && !f.allowedVlans.some((v) => v.id === f.defaultVlan)) {
         out.defaultVlan = t('settings.errDefaultVlan');
+    }
+    // docs/ct-guests.md: required with an empty list is a configuration error (no guest could log in).
+    if (has('vlanRequired') && has('allowedVlans') && f.vlanRequired === true && f.allowedVlans?.length === 0) {
+        out.vlanRequired = t('settings.errVlanRequiredEmpty');
     }
     return out;
 }

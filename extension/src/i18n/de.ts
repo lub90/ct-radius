@@ -209,7 +209,7 @@ export default {
     },
     setup: {
         title: 'Einrichtung',
-        intro: 'Der Assistent richtet ct-radius in ChurchTools ein oder übernimmt eine bestehende Installation. Jeder Schritt wird sofort in ChurchTools gespeichert. Vorhandene Gäste bleiben, wie sie sind.',
+        intro: 'Der Assistent richtet ct-radius in ChurchTools ein oder übernimmt eine bestehende Installation. Die Schritte 2 bis 5 speichern sofort in ChurchTools; die Einstellungen aus Schritt 6 werden erst am Ende gespeichert. Vorhandene Gäste bleiben, wie sie sind.',
         stepOf: 'Schritt {n} von {total}: {name}',
         steps: {
             requirements: 'Voraussetzungen',
@@ -311,6 +311,8 @@ export default {
             finished: 'ct-radius ist eingerichtet.',
             others: 'Die Rechteprüfung hat außerdem {n} Abweichung gefunden. Du findest sie unter Einstellungen → Zugriff. | Die Rechteprüfung hat außerdem {n} Abweichungen gefunden. Du findest sie unter Einstellungen → Zugriff.',
             toGuests: 'Zu den WLAN-Gästen',
+            conflict: 'Jemand hat die Einstellungen geändert, seit du Schritt 6 geöffnet hast. Es wurde nichts überschrieben. Lade die Einstellungen neu und prüfe sie noch einmal.',
+            reloadSettings: 'Einstellungen neu laden',
         },
     },
     settings: {
@@ -329,6 +331,7 @@ export default {
         errVlanName: 'Gib dem VLAN einen Namen.',
         errVlanDuplicate: 'Diese VLAN-ID steht schon in der Liste.',
         errDefaultVlan: 'Das Standard-VLAN muss in der Liste der erlaubten VLANs stehen.',
+        errVlanRequiredEmpty: 'Ohne erlaubte VLANs kann „VLAN ist Pflicht“ nicht eingeschaltet sein: Kein Gast könnte sich anmelden.',
         cards: {
             guests: { title: 'Gäste', text: 'Benutzername, Passwortlänge und Sonderzeichen.' },
             vlans: { title: 'VLANs', text: 'Erlaubte VLANs, Standard und ob eines Pflicht ist.' },

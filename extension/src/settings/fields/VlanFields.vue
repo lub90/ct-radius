@@ -118,9 +118,21 @@ function remove(index: number): void {
         :label="t('settings.vlans.required')"
         :help="t('settings.vlans.requiredHelp')"
     />
+    <p
+        v-if="errors.vlanRequired"
+        class="rg-vlans__error"
+        role="alert"
+        data-test="vlan-required-error"
+    >
+        {{ errors.vlanRequired }}
+    </p>
 </template>
 
 <style scoped>
+.rg-vlans__error {
+    margin: 0;
+    color: var(--ceu-danger);
+}
 .rg-vlans {
     display: flex;
     flex-direction: column;

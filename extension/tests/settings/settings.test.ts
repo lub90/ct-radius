@@ -155,6 +155,16 @@ describe('VLANs', () => {
         expect(read.value.vlanRequired).toBe(true);
     });
 
+    it('refuses "VLAN ist Pflicht" with an empty list (docs/ct-guests.md: no guest could log in); an empty list alone is fine', async () => {
+        const { wrapper } = await setup(VlanSettingsView);
+        for (const b of wrapper.findAll('[data-test=vlan-remove]').reverse()) await b.trigger('click');
+        expect(wrapper.findAll('[data-test=vlan-row]')).toHaveLength(0);
+        expect(wrapper.find('[data-test=save]').attributes('disabled')).toBeUndefined();
+        await wrapper.find('[role=switch]').trigger('click');
+        expect(wrapper.find('[data-test=vlan-required-error]').text()).toContain('Ohne erlaubte VLANs kann „VLAN ist Pflicht“ nicht eingeschaltet sein');
+        expect(wrapper.find('[data-test=save]').attributes('disabled')).toBeDefined();
+    });
+
     it('refuses a default VLAN that is not in the list', async () => {
         const { wrapper } = await setup(VlanSettingsView);
         await wrapper.findAll('[data-test=vlan-remove]')[1]!.trigger('click'); // removes 30, the default

@@ -2,8 +2,8 @@
 /**
  * Step 6 „Gäste & VLANs & Zettel“ (spec 8.5): the settings, prefilled from the stored value (a legacy value of an
  * existing installation, or the current one on a re-run), else default values. Same fields and rules as the settings
- * pages (`settings/fields/*`, `settingsErrors`). Nothing is written here: the values go to the session, and step 7
- * writes them with `schema`, last.
+ * pages (`settings/fields/*`, `settingsErrors`). Nothing is written here: the values go to the session with the
+ * revision they were loaded at, and step 7 writes them with `schema`, last, only if nobody changed them meanwhile.
  */
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -14,9 +14,9 @@ import SlipFields from '@/settings/fields/SlipFields.vue';
 import VlanFields from '@/settings/fields/VlanFields.vue';
 import { normalizeSettings, settingsErrors } from '@/settings/useSettingsForm';
 import type { Settings } from '@/model/schemas';
-import type { SettingsInput } from '../session';
+import type { SettingsDraft, SettingsInput } from '../session';
 
-const emit = defineEmits<{ done: [settings: SettingsInput] }>();
+const emit = defineEmits<{ done: [draft: SettingsDraft] }>();
 const { t } = useI18n();
 const { store } = useServices();
 
@@ -43,6 +43,8 @@ function withoutMeta(value: Settings): SettingsInput {
 
 const form = reactive<SettingsInput>(copy(DEFAULTS));
 const ready = ref(false);
+/** The base for step 7: the loaded revision of an `ok` value, else `null`. */
+let expected: number | null = null;
 const source = ref<'stored' | 'invalid' | 'defaults'>('defaults');
 
 onMounted(async () => {
@@ -50,6 +52,7 @@ onMounted(async () => {
         const read = await store.readSettings();
         if (read.state === 'legacy' || read.state === 'ok') {
             Object.assign(form, copy(read.state === 'ok' ? withoutMeta(read.value) : { ...read.value, slip: {} }));
+            if (read.state === 'ok') expected = read.value.revision;
             source.value = 'stored';
         } else if (read.state === 'invalid') source.value = 'invalid';
     } catch {
@@ -64,7 +67,7 @@ const valid = computed(() => Object.keys(errors.value).length === 0);
 
 function submit(): void {
     if (!valid.value) return;
-    emit('done', normalizeSettings(copy(form)));
+    emit('done', { values: normalizeSettings(copy(form)), expected });
 }
 </script>
 
