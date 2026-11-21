@@ -4,7 +4,7 @@
  */
 import { expect, type Page } from '@playwright/test';
 
-export type Role = 'admin' | 'manager' | 'operator-setup';
+export type Role = 'admin' | 'manager' | 'operator' | 'operator-setup';
 
 /** Opens `path` (relative to `/ccm/ctradius/`) as `role` and waits for the frame. */
 export async function openDemo(page: Page, role: Role, path = 'guests'): Promise<void> {

@@ -6,8 +6,8 @@
 import type { CtApi, CtValue, Permissions } from 'ct-utils';
 import type { FakeCtSeed } from 'ct-utils/fake';
 
-export type DemoRole = 'admin' | 'manager' | 'operator-setup';
-export const DEMO_ROLES: readonly DemoRole[] = ['admin', 'manager', 'operator-setup'];
+export type DemoRole = 'admin' | 'manager' | 'operator' | 'operator-setup';
+export const DEMO_ROLES: readonly DemoRole[] = ['admin', 'manager', 'operator', 'operator-setup'];
 
 export const DEMO_CT_URL = 'https://gemeinde.demo.invalid';
 
@@ -114,6 +114,8 @@ export function demoSeed(role: DemoRole, now: Date): FakeCtSeed {
         role === 'manager'
             ? { ...NO_RIGHTS, view: true, 'view custom category': [1, 3], 'view custom data': [1, 3], 'create custom data': [3], 'edit custom data': [3], 'delete custom data': [3] }
             : role === 'admin'
+              ? { ...NO_RIGHTS, view: true, 'view custom category': all, 'view custom data': all, 'create custom data': [3], 'edit custom data': all, 'delete custom data': [3] }
+              : role === 'operator'
               ? { ...NO_RIGHTS, view: true, 'create custom category': true, 'view custom category': all, 'view custom data': all, 'create custom data': all, 'edit custom data': all, 'delete custom data': all }
               : { ...NO_RIGHTS, view: true, 'create custom category': true };
     return {
@@ -127,7 +129,7 @@ export function demoSeed(role: DemoRole, now: Date): FakeCtSeed {
         ],
         // Before the setup only the admins' group exists (rights granted by hand); the wizard creates the managers'.
         groups: [
-            { id: ADMINS, name: 'WLAN-Admins', memberIds: role === 'admin' ? [ME] : [3] },
+            { id: ADMINS, name: 'WLAN-Admins', memberIds: role === 'admin' || role === 'operator' ? [ME] : [3] },
             ...(setup ? [] : [{ id: MANAGERS, name: 'WLAN-Verwalter', memberIds: role === 'manager' ? [ME] : [] }]),
         ],
         groupRoles: [{ id: ADMIN_ROLE, groupId: ADMINS, isDefault: true }, { id: MANAGER_ROLE, groupId: MANAGERS, isDefault: true }],
@@ -136,15 +138,15 @@ export function demoSeed(role: DemoRole, now: Date): FakeCtSeed {
         permissions,
         viewAllGroups: setup,
         viewGroupIds: [ADMINS, MANAGERS],
-        // The demo admin is also the operator (a super admin who ran the wizard): the rights check and the API user's
+        // The demo operator is a super admin who ran the wizard; the plain admin is not: the rights check and the API user's
         // name work. The manager sees only what a manager sees.
-        ...(setup ? { superAdminIds: [ME], grants: HAND_GRANTS } : role === 'admin' ? { superAdminIds: [ME], grants: wizardGrants() } : {}),
+        ...(setup ? { superAdminIds: [ME], grants: HAND_GRANTS } : role === 'operator' ? { superAdminIds: [ME], grants: wizardGrants() } : {}),
     };
 }
 
 /**
  * The one right of the admin setup the fake's seed can't hold: `churchgroup:view group` on the managers group (table
- * row A4), granted to the admins' role. Only for the demo admin; started right away, ahead of the app's first request.
+ * row A4), granted to the admins' role. Only for the demo operator; started right away, ahead of the app's first request.
  */
 export async function grantDemoGroupView(ct: CtApi): Promise<void> {
     const authId = (await ct.permissionDefinitions()).get('churchgroup:view group');

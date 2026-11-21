@@ -16,7 +16,7 @@ known limitations: [CHANGELOG.md](CHANGELOG.md).
 
 | Command | What |
 | --- | --- |
-| `npm run dev` | Dev server in demo mode: fake ChurchTools with invented data, `?role=admin` (admin and operator), `?role=manager`, `?role=operator-setup` (the wizard). `npm run dev -- --mode real` uses a real instance (see Configuration below). |
+| `npm run dev` | Dev server in demo mode: fake ChurchTools with invented data, `?role=admin` (plain admin), `?role=manager`, `?role=operator` (set up, super admin with the wizard's rights), `?role=operator-setup` (the wizard). `npm run dev -- --mode real` uses a real instance (see Configuration below). |
 | `npm run check` | lint, typecheck, unit tests, build (what CI runs) |
 | `npm run test:browser` | Playwright tests against the demo mode |
 | `npm run docs:screenshots` | rewrites `docs/images/` from the demo mode |
