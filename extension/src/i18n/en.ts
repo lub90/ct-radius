@@ -18,6 +18,14 @@ const en: Messages<typeof de> = {
         intro: 'Information about this extension.',
         extensionVersion: 'Extension version: {version}',
     },
+    status: {
+        active: 'Active until {to}',
+        upcoming: 'From {from} · until {to}',
+        upcomingOpen: 'From {from}',
+        expired: 'Expired on {to}',
+        permanentSince: 'Permanent access · since {date}',
+        permanentFrom: 'Permanent access · from {from}',
+    },
 };
 
 export default en;
