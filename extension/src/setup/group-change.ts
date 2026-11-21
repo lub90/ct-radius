@@ -9,14 +9,15 @@
  *
  * Resumable: every step decides from ChurchTools and `access` what is still to do. The grant is a `save` (granting
  * again changes nothing), the save is skipped when `access` holds the new group already, and the revoke reads the old
- * roles' rights first and only sends what they still hold. After a failed revoke `access` no longer names the old
- * group, so the next run gets it as `from` (`GroupChangeError.oldGroupId`).
+ * roles' rights first and only sends what they still hold, one ID per call (`safeRevoke`, ruling R11). After a
+ * failed revoke `access` no longer names the old group, so the next run gets it as `from` (`GroupChangeError.oldGroupId`).
  */
 import { CtHttpError, type CtApi, type DomainRight, type PermissionChange } from 'ct-utils';
 import type { Access } from '@/model/schemas';
 import type { RadiusStore } from '@/store/repository';
 import { ensureGroup, type GroupChoice } from './provision/groups';
 import { withRightsRetry } from './provision/retry';
+import { AlreadyChangedError, safeRevoke } from './repair';
 import { authIdOf, changesFor, type RightIds } from './rights';
 
 export type GroupRole = 'admins' | 'guestManagers';
@@ -134,6 +135,27 @@ async function apply(ct: CtApi, changes: PermissionChange[]): Promise<void> {
 }
 
 /**
+ * The revoke, one change at a time (ruling R11): a flag is deleted as a whole (it has no selection to lose); a
+ * selection loses one ID per call through `safeRevoke`, which reads before and after and grants back anything else
+ * that vanished. An ID gone meanwhile is what the revoke wanted anyway.
+ */
+async function revokeEach(ct: CtApi, changes: PermissionChange[]): Promise<void> {
+    for (const c of changes) {
+        if (c.dataId === undefined) {
+            await withRightsRetry(() => ct.applyPermissions([c]));
+            continue;
+        }
+        for (const id of c.dataId) {
+            try {
+                await withRightsRetry(() => safeRevoke(ct, c, c.authId, id));
+            } catch (e) {
+                if (!(e instanceof AlreadyChangedError)) throw e;
+            }
+        }
+    }
+}
+
+/**
  * Moves `role` to the chosen group and returns `access` as stored afterwards. Every failure is a `GroupChangeError`
  * naming the step it stopped at; re-running with the same arguments (with `from` once `access` holds the new group,
  * and the created group as `existing`) does the remaining steps.
@@ -193,7 +215,7 @@ export async function changeGroup(
         if (from === otherGroupId) table = minus(table, rowsOf(other, oldRoleIds, ids, managersAfter));
         const current = new Map<number, DomainRight[]>();
         for (const id of new Set(table.map((c) => c.domainId))) current.set(id, await ct.domainPermissions('group_role', id));
-        await apply(ct, stillHeld(table, current));
+        await revokeEach(ct, stillHeld(table, current));
         return saved;
     } catch (e) {
         throw new GroupChangeError(step, e, {

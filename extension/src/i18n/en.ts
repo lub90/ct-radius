@@ -207,6 +207,8 @@ const en: Messages<typeof de> = {
             failed: 'The group wasn’t changed. Please try again.',
             failedGrant: 'The new group may hold some of the rights already, but the old one is still stored. Please try again.',
             failedRevoke: 'The {role} use the new group now. The rights couldn’t be revoked from the old group "{old}" yet.',
+            revokedMore: 'ChurchTools took more from the old group than intended (IDs {ids}); that was granted again. Check the rights afterwards.',
+            revokedMoreLost: 'ChurchTools took more from the old group than intended (IDs {ids}), and that couldn’t be granted again. Grant it by hand in ChurchTools.',
             resume: 'Continue',
             reused: 'The new group "{name}" exists already. The next try uses it.',
             conflict: 'Someone changed access meanwhile. Reload the page.',

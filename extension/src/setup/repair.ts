@@ -42,35 +42,82 @@ export function repairChanges(findings: RightsFinding[], ids: RightIds, access: 
     return [...merged.values()];
 }
 
+/** The ID to revoke was no longer selected when read right before: someone changed it meanwhile; nothing was sent. */
+export class AlreadyChangedError extends Error {
+    readonly id: number;
+    constructor(id: number) {
+        super(`The right was already changed in ChurchTools: ID ${id} is no longer selected; check again`);
+        this.name = 'AlreadyChangedError';
+        this.id = id;
+    }
+}
+
+/** The revoke was sent, but the selection couldn't be read back afterwards (unknown whether more vanished). */
+export class RevokeUnverifiedError extends Error {
+    constructor(cause: unknown) {
+        super('The right was revoked, but the remaining selection couldn’t be read back; check again', { cause });
+        this.name = 'RevokeUnverifiedError';
+    }
+}
+
 /**
- * Revokes the one extra right of a finding: its `revoke`, a `delete` of exactly one ID (ruling R8). Throws before any
- * request for anything else (a `delete` without `dataId` would remove the whole right). Reads the domain's selection
- * right before and after: an ID already gone means someone changed it meanwhile (nothing is done); any other ID that
- * vanished with the revoke is granted back at once (`save`) and reported as an error.
+ * ChurchTools removed more than the one ID: `ids` vanished with it. `restored`: they were granted back at once;
+ * otherwise granting them back failed (`cause`) and they must be granted again by hand.
+ */
+export class RevokedMoreError extends Error {
+    readonly id: number;
+    readonly ids: number[];
+    readonly restored: boolean;
+    constructor(id: number, ids: number[], restored: boolean, cause?: unknown) {
+        super(
+            restored
+                ? `ChurchTools removed more than the revoked ID ${id}: IDs ${ids.join(', ')} vanished and were granted back`
+                : `ChurchTools removed more than the revoked ID ${id}: IDs ${ids.join(', ')} vanished and could NOT be granted back; grant them again by hand`,
+            cause === undefined ? undefined : { cause },
+        );
+        this.name = 'RevokedMoreError';
+        this.id = id;
+        this.ids = ids;
+        this.restored = restored;
+    }
+}
+
+/**
+ * The one safe way to take a selected ID away (ruling R8/R11): one `delete` of exactly one ID, in a call of its own.
+ * Reads the domain's selection right before (the ID gone: `AlreadyChangedError`, nothing sent) and after; any other ID
+ * that vanished with it is granted back at once (`save`) and reported (`RevokedMoreError`, `restored` says whether
+ * that worked). A selection that can't be read back afterwards is `RevokeUnverifiedError`.
+ */
+export async function safeRevoke(ct: CtApi, domain: Pick<PermissionChange, 'domainType' | 'domainId'>, authId: number, id: number): Promise<void> {
+    const { domainType, domainId } = domain;
+    const selection = async () => (await ct.domainPermissions(domainType, domainId)).find((x) => x.authId === authId)?.dataId ?? [];
+    const before = await selection();
+    if (!before.includes(id)) throw new AlreadyChangedError(id);
+    await ct.applyPermissions([{ domainType, domainId, operation: 'delete', authId, dataId: [id] }]);
+    let after: number[];
+    try {
+        after = await selection();
+    } catch (error) {
+        throw new RevokeUnverifiedError(error);
+    }
+    const vanished = before.filter((x) => x !== id && !after.includes(x));
+    if (vanished.length === 0) return;
+    // This may also re-grant an ID someone removed concurrently: intended, the rule is never to remove more than asked.
+    try {
+        await ct.applyPermissions([{ domainType, domainId, operation: 'save', authId, dataId: vanished }]);
+    } catch (error) {
+        throw new RevokedMoreError(id, vanished, false, error);
+    }
+    throw new RevokedMoreError(id, vanished, true);
+}
+
+/**
+ * Revokes the one extra right of a finding: its `revoke`, a `delete` of exactly one ID, through `safeRevoke`. Throws
+ * before any request for anything else (a `delete` without `dataId` would remove the whole right).
  */
 export async function revokeOne(ct: CtApi, f: RightsFinding): Promise<void> {
     const r = f.revoke;
     if (f.kind !== 'extra' || !r) throw new Error('Only an extra right with a revoke can be revoked');
     if (r.operation !== 'delete' || !Array.isArray(r.dataId) || r.dataId.length !== 1) throw new Error('A revoke must delete exactly one selected ID');
-    const id = r.dataId[0]!;
-    const selection = async () => (await ct.domainPermissions(r.domainType, r.domainId)).find((x) => x.authId === r.authId)?.dataId ?? [];
-    const before = await selection();
-    if (!before.includes(id)) throw new Error(`The right was already changed in ChurchTools: ID ${id} is no longer selected; check again`);
-    await ct.applyPermissions([{ domainType: r.domainType, domainId: r.domainId, operation: 'delete', authId: r.authId, dataId: [id] }]);
-    let after: number[];
-    try {
-        after = await selection();
-    } catch (error) {
-        throw new Error('The right was revoked, but the remaining selection couldn’t be read back; check again', { cause: error });
-    }
-    const vanished = before.filter((x) => x !== id && !after.includes(x));
-    if (vanished.length > 0) {
-        // This may also re-grant an ID someone removed concurrently: intended, the rule is never to remove more than asked.
-        try {
-            await ct.applyPermissions([{ domainType: r.domainType, domainId: r.domainId, operation: 'save', authId: r.authId, dataId: vanished }]);
-        } catch (error) {
-            throw new Error(`ChurchTools removed more than the revoked ID ${id}: IDs ${vanished.join(', ')} vanished and could NOT be granted back; grant them again by hand`, { cause: error });
-        }
-        throw new Error(`ChurchTools removed more than the revoked ID ${id}: IDs ${vanished.join(', ')} vanished and were granted back`);
-    }
+    await safeRevoke(ct, r, r.authId, r.dataId[0]!);
 }

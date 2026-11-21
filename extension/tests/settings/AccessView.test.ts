@@ -228,4 +228,27 @@ describe('AccessView', () => {
         expect(await ct.domainPermissions('group_role', 100)).toEqual([]);
         expect(wrapper.text()).toContain('Die Gruppe wurde geändert.');
     });
+
+    it('a ChurchTools that takes more than one ID during the group change: restored and reported (ruling R11)', async () => {
+        const del = auth('ctradius:delete custom data');
+        const { wrapper, ct } = await setup({
+            operator: true,
+            prepare: (c) => c.applyPermissions([{ domainType: 'group_role', domainId: 100, operation: 'save', authId: del, dataId: [1, 3] }]),
+        });
+        const apply = ct.applyPermissions.bind(ct);
+        vi.spyOn(ct, 'applyPermissions').mockImplementation(async (c) => apply(c.map((x) => (x.operation === 'delete' && x.dataId ? { ...x, dataId: [] } : x))));
+        const card = () => wrapper.find('[data-test=group-admins]');
+        await card().findAll('button').find((b) => b.text() === 'Gruppe ändern')!.trigger('click');
+        await card().find('input[type=radio][value=existing]').setValue(true);
+        await card().find('[data-test=group-id]').setValue(String(OTHER));
+        await card().find('[data-test=lookup]').trigger('click');
+        await flushPromises();
+        await card().find('[data-test=change-submit]').trigger('click');
+        answerConfirm({ confirmed: true });
+        await flushPromises();
+        // It stops at the first revoke that took more; whatever vanished is back.
+        expect(plain(card().text())).toMatch(/ChurchTools hat der alten Gruppe mehr genommen als vorgesehen \(IDs [\d, ]+\); das wurde wieder vergeben\./);
+        expect((await ct.domainPermissions('group_role', 100)).find((r) => r.authId === del)?.dataId).toContain(1);
+        expect(button(wrapper, 'Fortsetzen')).toBeDefined();
+    });
 });
