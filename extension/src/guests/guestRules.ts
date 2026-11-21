@@ -3,23 +3,15 @@ import {
     getInvalidChars,
     isAllowedString
 } from "../../../typescript/src/types/isAllowedString";
-/** Settings the guest rules read (local shape until Task 3 replaces it with the model). */
-export interface Settings {
-    allowedVlans: { id: number; name: string }[];
-    defaultVlan: number;
-    vlanRequired: boolean;
-    passwordLength: number;
-    usernameLength: number;
-    usernamePrefix: string;
-    guestSSID: string;
-    specialChars?: string;
-}
+import type { LegacySettings } from "../model/schemas";
+/** What the guest rules read of the settings (`Settings` and the legacy value both fit). */
+export type RuleSettings = LegacySettings;
 
 /** Guest as held by the form (username without prefix, dates as Date). */
 export interface GuestFormValue {
     username: string;
     password: string;
-    valid: { from: Date; to: Date };
+    valid: { from: Date; to: Date | null };
     assignedVlan?: number | null;
     comment?: string;
 }
@@ -29,7 +21,7 @@ export interface GuestRecord {
     username: string;
     password: string;
     assignedVlan?: number;
-    valid: { from: string; to: string };
+    valid: { from: string; to: string | null };
     comment: string;
 }
 
@@ -37,23 +29,23 @@ const LETTERS_LOWER = "abcdefghijklmnopqrstuvwxyz";
 const LETTERS = LETTERS_LOWER + LETTERS_LOWER.toUpperCase();
 const DIGITS = "0123456789";
 
-export function vlanField(settings: Settings): { visible: boolean; required: boolean } {
+export function vlanField(settings: RuleSettings): { visible: boolean; required: boolean } {
     const visible = settings.allowedVlans.length > 0;
     return { visible, required: visible && settings.vlanRequired };
 }
 
 /** Pre-filled VLAN of the create form: the default only if it is offered (VLAN 0 counts), else none. */
-export function initialVlan(settings: Settings): number | null {
+export function initialVlan(settings: RuleSettings): number | null {
     return settings.allowedVlans.some(v => v.id === settings.defaultVlan) ? settings.defaultVlan : null;
 }
 
-export function allowedSpecialChars(settings: Settings): string {
+export function allowedSpecialChars(settings: RuleSettings): string {
     const configured = settings.specialChars ?? SYMBOLS;
     const kept = [...configured].filter(c => SYMBOLS.includes(c)).join("");
     return kept.length > 0 ? kept : SYMBOLS;
 }
 
-export function passwordProblems(password: string, settings: Settings): string[] {
+export function passwordProblems(password: string, settings: RuleSettings): string[] {
     const problems: string[] = [];
     if (password.length < settings.passwordLength) problems.push("too-short");
     if (!/\d/.test(password)) problems.push("no-digit");
@@ -75,7 +67,7 @@ export function toLocalInput(date: Date): string {
 export function fromLocalInput(value: string): Date {
     const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value);
     if (!m) return new Date(NaN);
-    const [y, mo, d, h, mi] = m.slice(1).map(Number);
+    const [y = 0, mo = 1, d = 1, h = 0, mi = 0] = m.slice(1).map(Number);
     return new Date(y, mo - 1, d, h, mi);
 }
 
@@ -83,10 +75,12 @@ export function fromLocalInput(value: string): Date {
 function cryptoRandom(n: number): number {
     const limit = Math.floor(0x100000000 / n) * n;
     const buf = new Uint32Array(1);
+    let value: number;
     do {
         crypto.getRandomValues(buf);
-    } while (buf[0] >= limit);
-    return buf[0] % n;
+        value = buf[0] ?? 0;
+    } while (value >= limit);
+    return value % n;
 }
 
 type Random = (n: number) => number;
@@ -126,7 +120,7 @@ export function toSavedGuest(form: GuestFormValue): GuestRecord {
         password: form.password,
         valid: {
             from: form.valid.from.toISOString(),
-            to: form.valid.to.toISOString()
+            to: form.valid.to === null ? null : form.valid.to.toISOString()
         },
         comment: form.comment ?? ""
     };
