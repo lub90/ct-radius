@@ -36,7 +36,7 @@ async function mountAt(path: string, opts: Opts) {
     const services = { ct, store, language: 'de' } as unknown as Services;
     const wrapper = mount(App, { global: { plugins: [createAppI18n('de'), router], provide: { [SERVICES_KEY as symbol]: services } } });
     await flushPromises();
-    return Object.assign(wrapper, { current, router });
+    return Object.assign(wrapper, { current, router, store });
 }
 
 describe('App frame', () => {
@@ -91,5 +91,30 @@ describe('App frame', () => {
         await flushPromises();
         expect(wrapper.find('nav').text()).toContain('Einstellungen');
         expect(wrapper.text()).not.toContain(WAITING);
+    });
+
+    it('overlapping reload()s: the older one finishing last does not overwrite the newer result', async () => {
+        const wrapper = await mountAt('/about', { settings: 'missing', role: 'admin' });
+        expect(wrapper.text()).toContain(WAITING);
+        const gates: (() => void)[] = [];
+        const results = ['missing', 'ok'] as const;
+        let call = 0;
+        wrapper.store.readSettings = async () => {
+            const mine = results[call++]!;
+            await new Promise<void>((resolve) => gates.push(resolve));
+            return { state: mine, value: {}, valueId: 1 } as unknown as Read<Settings>;
+        };
+        const provides = (wrapper.vm.$ as unknown as { provides: Record<symbol, AppStateHandle> }).provides;
+        const handle = provides[APP_STATE_KEY as symbol]!;
+        const first = handle.reload();
+        await flushPromises();
+        const second = handle.reload();
+        await flushPromises();
+        gates[1]!();
+        await second;
+        gates[0]!();
+        await first;
+        await flushPromises();
+        expect(handle.state.value).toBe('admin');
     });
 });
