@@ -7,6 +7,8 @@
 //   - any https://<x>.church.tools host with x other than the placeholders xyz and example;
 //   - the value of VITE_BASE_URL, VITE_USERNAME or VITE_PASSWORD from the local .env (if present; a generic VITE_USERNAME
 //     such as "churchtools" is skipped, it occurs in library text);
+//   - the fake marker of ct-utils (FAKE_MARKER): every fake ChurchTools carries it, so the demo mode (src/dev/) and any
+//     other use of a fake must not be in a production bundle;
 //   - any private term (see ../scripts/check-private.mjs).
 // Values and terms are never printed, only which source matched. Without .env and terms (CI) only the built-in
 // pattern runs ("CI mode"). Exit 2: usage error, or a dist folder
@@ -14,6 +16,7 @@
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FAKE_MARKER } from 'ct-utils/fake';
 import { loadTerms } from '../../scripts/check-private.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -100,6 +103,7 @@ function main() {
     const shown = hitsPath(rel) ? '(path withheld)' : rel;
     HOST.lastIndex = 0;
     if (HOST.test(text)) out.push(`${shown}: contains a church.tools host other than the placeholders`);
+    if (text.includes(FAKE_MARKER)) out.push(`${shown}: contains FAKE_MARKER (demo or fake code in the bundle)`);
     for (const r of rules) if (r.test(text)) out.push(`${shown}: matches ${r.label}`);
   }
   if (out.length > 0) {

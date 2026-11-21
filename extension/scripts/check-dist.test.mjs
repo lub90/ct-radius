@@ -7,6 +7,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FAKE_MARKER } from 'ct-utils/fake';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'check-dist.mjs');
 
@@ -91,4 +92,11 @@ test('short or generic password and base URL are still searched', (t) => {
   assert.equal(pw.status, 1);
   assert.match(pw.stdout, /VITE_PASSWORD/);
   assert.equal(setup(t, bundle, { env: 'VITE_BASE_URL=a.b\n' }).status, 1);
+});
+
+test('FAKE_MARKER of ct-utils in a bundle fails', (t) => {
+  const r = setup(t, { 'assets/a.js': `Object.defineProperty(o,"${FAKE_MARKER}",{value:!0})` });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /FAKE_MARKER/);
+  assert.equal(setup(t, { 'assets/a.js': 'x=1' }).status, 0);
 });
