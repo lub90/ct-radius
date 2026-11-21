@@ -117,6 +117,18 @@ describe("CtGuestsModule.authorize()", () => {
     expect(String(result)).toBe("Auth-Type := Reject");
   });
 
+  it("permanent guest is accepted after valid.from", async () => {
+    mockGet.mockResolvedValue({ username: "tv", password: "pw123", valid: { from: new Date("2020-01-01"), to: null } });
+    const result = await module.authorize({ username: "tv", requestedVlanId: undefined });
+    expect(result).toBeInstanceOf(ChallengeResponse);
+  });
+
+  it("permanent guest is rejected before valid.from", async () => {
+    mockGet.mockResolvedValue({ username: "tv", password: "pw123", valid: { from: new Date("2099-01-01"), to: null } });
+    const result = await module.authorize({ username: "tv", requestedVlanId: undefined });
+    expect(result).toBeInstanceOf(RejectResponse);
+  });
+
   // ---------------------------------------------------------------------------
   // VLAN HANDLING
   // ---------------------------------------------------------------------------

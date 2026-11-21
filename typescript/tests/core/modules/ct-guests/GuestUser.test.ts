@@ -702,4 +702,23 @@ describe("GuestUser", () => {
             }
         });
     });
+    describe("Permanent guests", () => {
+        const base = { username: "dev", password: "pw" };
+
+        it("accepts valid.to null as permanent", () => {
+            const r = GuestUserSchema.parse({ ...base, valid: { from: "2026-01-01T00:00:00Z", to: null } });
+            expect(r.valid.to).toBeNull();
+        });
+
+        it("rejects a missing valid.to", () => {
+            const r = GuestUserSchema.safeParse({ ...base, valid: { from: "2026-01-01T00:00:00Z" } });
+            expect(r.success).toBe(false);
+        });
+
+        it("still coerces an ISO string", () => {
+            const r = GuestUserSchema.parse({ ...base, valid: { from: "2026-01-01T00:00:00Z", to: "2026-02-01T00:00:00Z" } });
+            expect(r.valid.to).toBeInstanceOf(Date);
+            expect(r.valid.to!.toISOString()).toBe("2026-02-01T00:00:00.000Z");
+        });
+    });
 });

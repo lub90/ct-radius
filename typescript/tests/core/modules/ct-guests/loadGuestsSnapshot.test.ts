@@ -162,3 +162,23 @@ describe("loadGuestsSnapshot refresh warnings, extra cases", () => {
     expect(msgs.some((m: string) => m.includes("pässword"))).toBe(false);
   });
 });
+
+describe("loadGuestsSnapshot permanent guests", () => {
+  const perm = (username: string, extra: object = {}) => ({
+    id: 1,
+    value: JSON.stringify({ username, password: "secret-pw", valid: { from: "2025-01-01T00:00:00Z", to: null }, ...extra })
+  });
+
+  it("keeps permanent guests", async () => {
+    const snap = await loadGuestsSnapshot(makeClient({ values: [perm("tv")] }), makeLogger(), noRules);
+    expect(snap.entries["tv"]!.valid.to).toBeNull();
+  });
+
+  it("warns about VLAN rules of a permanent guest without throwing", async () => {
+    const logger = makeLogger();
+    const snap = await loadGuestsSnapshot(makeClient({ values: [perm("tv", { assignedVlan: 99 })] }), logger, { allowedVlans: [10], vlansRequired: true });
+    expect(Object.keys(snap.entries)).toEqual(["tv"]);
+    const msgs = logger.warn.mock.calls.map((c: any[]) => c.join(" "));
+    expect(msgs.some((m: string) => m.includes("tv") && m.includes("99"))).toBe(true);
+  });
+});
