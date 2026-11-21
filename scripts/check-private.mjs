@@ -7,22 +7,22 @@
 //
 // Forbidden terms come from local files outside this repository and are NEVER printed:
 //   1. the block list $CT_PRIVATE_TERMS, else $CT_PASS_STORE_DIR/.private-terms (default dir ../ct-pass-store);
-//   2. the host of every https:// value in $CT_PASS_STORE_DIR/backend/phpunit.xml;
-//   3. the strings named username, firstName, lastName or email in the JSON files of
-//      $CT_FIXTURES_DIR (default $CT_PASS_STORE_DIR/backend/tests/Contract/fixtures).
+//   2. the contract runs' credentials file $CT_CONTRACT_CONFIG (default contract.local.json at the repository root,
+//      relative paths against it): the host of its apiUrl, and every string named username, firstName, lastName or
+//      email anywhere in it.
 // Built in: any *.church.tools host whose instance label is not an allowed one (xyz, example, www, forum, your).
 // A hit prints "<file>:<line>: matches <source> entry #<n>" (exit 1). Exit 2: usage or git error, or, in --staged
 // mode, a source that can't be read (CT_PRIVATE_CHECK=skip turns that into a warning). In --all/--range mode
 // without any source (CI) only the built-in pattern runs.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SEPARATORS = '[\\s._-]';
 const GENERIC_WORDS = ['churchtools', 'ctradius', 'ct-radius', 'admin', 'test'];
-const MIN_FIXTURE_LENGTH = 4;
-const FIXTURE_FIELDS = new Set(['username', 'firstName', 'lastName', 'email']);
+const MIN_PERSON_LENGTH = 4;
+const PERSON_FIELDS = new Set(['username', 'firstName', 'lastName', 'email']);
 
 class UsageError extends Error {}
 
@@ -80,15 +80,6 @@ function globToRegExp(glob) {
   return new RegExp(`^${re}$`);
 }
 
-function decodeXml(s) {
-  return s
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&');
-}
-
 function readBlockList(file, entries) {
   readFileSync(file, 'utf8')
     .split(/\r?\n/)
@@ -110,40 +101,30 @@ function readBlockList(file, entries) {
     });
 }
 
-function readPhpunit(file, entries) {
-  let n = 0;
-  for (const tag of readFileSync(file, 'utf8').matchAll(/<env\b([^>]*)>/g)) {
-    const value = /\bvalue\s*=\s*"([^"]*)"/.exec(tag[1]) || /\bvalue\s*=\s*'([^']*)'/.exec(tag[1]);
-    if (!value) continue;
-    const text = decodeXml(value[1]).trim();
-    if (!/^https:\/\//i.test(text)) continue;
-    let host;
-    try {
-      host = new URL(text).hostname;
-    } catch {
-      continue;
-    }
-    if (host) entries.push({ source: 'phpunit host', n: ++n, pattern: escapeRegExp(host), allow: [] });
-  }
-}
-
 // Returns the number of skipped generic values.
-function readFixtures(dir, entries) {
+function readContract(file, entries) {
+  const data = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); // the parser's message may quote content: caller hides it
+  if (typeof data?.apiUrl === 'string') {
+    let host = '';
+    try {
+      host = new URL(data.apiUrl.trim()).hostname;
+    } catch {
+      // no host term from an unreadable URL
+    }
+    if (host) entries.push({ source: 'contract host', n: 1, pattern: escapeRegExp(host), allow: [] });
+  }
   let n = 0;
   let skipped = 0;
-  for (const name of readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
-    const data = JSON.parse(readFileSync(join(dir, name), 'utf8')); // the parser's message may quote content: caller hides it
-    const walk = (v, key) => {
-      if (Array.isArray(v)) v.forEach((x) => walk(x, key));
-      else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, k);
-      else if (typeof v === 'string' && FIXTURE_FIELDS.has(key)) {
-        const value = v.trim();
-        if (value.length < MIN_FIXTURE_LENGTH || GENERIC_WORDS.includes(value.toLowerCase())) skipped++;
-        else entries.push({ source: 'fixture', n: ++n, pattern: escapeRegExp(value), allow: [] });
-      }
-    };
-    walk(data, undefined);
-  }
+  const walk = (v, key) => {
+    if (Array.isArray(v)) v.forEach((x) => walk(x, key));
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, k);
+    else if (typeof v === 'string' && PERSON_FIELDS.has(key)) {
+      const value = v.trim();
+      if (value.length < MIN_PERSON_LENGTH || GENERIC_WORDS.includes(value.toLowerCase())) skipped++;
+      else entries.push({ source: 'contract person', n: ++n, pattern: escapeRegExp(value), allow: [] });
+    }
+  };
+  walk(data, undefined);
   return skipped;
 }
 
@@ -166,16 +147,14 @@ function loadEntries(root, env) {
   let found = 0;
   const storeDir = resolve(root, env.CT_PASS_STORE_DIR || '../ct-pass-store');
   const termsFile = env.CT_PRIVATE_TERMS || join(storeDir, '.private-terms');
-  const phpunit = join(storeDir, 'backend', 'phpunit.xml');
-  const fixtures = env.CT_FIXTURES_DIR || join(storeDir, 'backend', 'tests', 'Contract', 'fixtures');
+  const contract = resolve(root, env.CT_CONTRACT_CONFIG || 'contract.local.json');
   const sources = [
     ['block list (.private-terms)', termsFile, readBlockList],
-    ['phpunit.xml', phpunit, readPhpunit],
     [
-      'contract fixtures',
-      fixtures,
-      (dir, list) => {
-        notes.push(`check-private: skipped ${readFixtures(dir, list)} generic fixture terms`);
+      'contract.local.json',
+      contract,
+      (file, list) => {
+        notes.push(`check-private: skipped ${readContract(file, list)} generic contract terms`);
       },
     ],
   ];
@@ -333,7 +312,7 @@ function main() {
       process.stderr.write(`check-private: warning: cannot read ${list}; those sources are NOT checked (CT_PRIVATE_CHECK=skip)\n`);
     } else {
       process.stderr.write(
-        `check-private: cannot read ${list}. Set CT_PASS_STORE_DIR / CT_PRIVATE_TERMS to the private sources, or set CT_PRIVATE_CHECK=skip to check only the built-in pattern.\n`,
+        `check-private: cannot read ${list}. Set CT_PASS_STORE_DIR / CT_PRIVATE_TERMS / CT_CONTRACT_CONFIG to the private sources, or set CT_PRIVATE_CHECK=skip to check only the built-in pattern.\n`,
       );
       return 2;
     }
