@@ -19,7 +19,7 @@ import GroupPage from './pages/GroupPage.vue';
 import RequirementsPage from './pages/RequirementsPage.vue';
 import SettingsPage from './pages/SettingsPage.vue';
 import { nextStep, STEPS, type SetupFacts, type StepId } from './plan';
-import { newSession, type CreatedObject, type SetupSession, type SettingsInput } from './session';
+import { newSession, type CreatedObject, type SetupSession, type SettingsDraft } from './session';
 
 const { t } = useI18n();
 const services = useServices();
@@ -67,8 +67,14 @@ function adminsChosen(groupId: number): void {
     session.admins = { groupId };
 }
 
-function settingsDone(values: SettingsInput): void {
-    session.settings = values;
+function settingsDone(draft: SettingsDraft): void {
+    session.settings = draft;
+}
+
+/** The settings changed since step 6: step 6 loads them again. */
+function settingsStale(): void {
+    session.settings = undefined;
+    void refresh();
 }
 
 function finish(): void {
@@ -172,6 +178,7 @@ onBeforeUnmount(() => (alive = false));
                 :session="session"
                 :recheck="recheck"
                 @finished="finish"
+                @stale="settingsStale"
             />
         </template>
         <footer

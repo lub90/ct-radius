@@ -213,7 +213,7 @@ const en: Messages<typeof de> = {
     },
     setup: {
         title: 'Setup',
-        intro: 'The wizard sets ct-radius up in ChurchTools or adopts an existing installation. Every step is saved in ChurchTools right away. Existing guests stay as they are.',
+        intro: 'The wizard sets ct-radius up in ChurchTools or adopts an existing installation. Steps 2 to 5 save to ChurchTools right away; the settings of step 6 are saved only at the end. Existing guests stay as they are.',
         stepOf: 'Step {n} of {total}: {name}',
         steps: {
             requirements: 'Requirements',
@@ -315,6 +315,8 @@ const en: Messages<typeof de> = {
             finished: 'ct-radius is set up.',
             others: 'The rights check also found {n} deviation. You find it under Settings → Access. | The rights check also found {n} deviations. You find them under Settings → Access.',
             toGuests: 'To the WiFi guests',
+            conflict: 'Someone changed the settings since you opened step 6. Nothing was overwritten. Reload the settings and check them again.',
+            reloadSettings: 'Reload settings',
         },
     },
     settings: {
@@ -333,6 +335,7 @@ const en: Messages<typeof de> = {
         errVlanName: 'Give the VLAN a name.',
         errVlanDuplicate: 'This VLAN ID is already in the list.',
         errDefaultVlan: 'The default VLAN must be in the list of allowed VLANs.',
+        errVlanRequiredEmpty: 'Without allowed VLANs, “VLAN required” can’t be on: no guest could ever log in.',
         cards: {
             guests: { title: 'Guests', text: 'User name, password length and special characters.' },
             vlans: { title: 'VLANs', text: 'Allowed VLANs, the default and whether one is required.' },

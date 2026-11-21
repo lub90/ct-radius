@@ -16,9 +16,11 @@ import type { RightsFinding } from '../check-rights';
 import type { SetupContext } from '../facts';
 import { blocking, finishSetup, RightsMissingError } from '../provision/finish';
 import type { SetupSession } from '../session';
+import { ConflictError } from '@/store/repository';
 
 const props = defineProps<{ context: SetupContext; session: SetupSession; recheck: () => Promise<boolean> }>();
-const emit = defineEmits<{ finished: [] }>();
+/** `stale`: the settings changed since step 6, which has to load them again. */
+const emit = defineEmits<{ finished: []; stale: [] }>();
 const { t } = useI18n();
 const { ct, store } = useServices();
 const app = useAppStateHandle();
@@ -29,6 +31,7 @@ const finished = ref(false);
 const error = ref<string | null>(null);
 const missing = shallowRef<RightsFinding[]>([]);
 const others = ref(0);
+const conflict = ref(false);
 
 const holderName = (h: RightsFinding['holder']): string => (typeof h === 'string' ? t(`access.check.holders.${h}`) : isolate(h.name));
 function findingText(f: RightsFinding): string {
@@ -37,14 +40,15 @@ function findingText(f: RightsFinding): string {
 }
 
 async function run(): Promise<void> {
-    const settings = props.session.settings;
-    if (running.value || !settings) return;
+    const draft = props.session.settings;
+    if (running.value || !draft) return;
     running.value = true;
     error.value = null;
+    conflict.value = false;
     missing.value = [];
     try {
         if (!(await props.recheck())) return;
-        const result = await finishSetup(ct, store, props.context.moduleId, settings);
+        const result = await finishSetup(ct, store, props.context.moduleId, draft);
         others.value = result.findings.filter((f) => f.kind !== 'ok').length;
         finished.value = true;
         emit('finished');
@@ -57,6 +61,9 @@ async function run(): Promise<void> {
                 return !seen.has(key) && (seen.add(key), true);
             });
             error.value = t('setup.done.missing');
+        } else if (e instanceof ConflictError) {
+            conflict.value = true;
+            error.value = t('setup.done.conflict');
         } else error.value = e instanceof CtForbiddenError ? t('setup.forbidden') : t('setup.failed');
     } finally {
         running.value = false;
@@ -114,6 +121,16 @@ async function toGuests(): Promise<void> {
         </Banner>
         <div class="ceu-form-actions">
             <button
+                v-if="conflict"
+                type="button"
+                class="ceu-btn ceu-btn--primary"
+                data-test="reload-settings"
+                @click="emit('stale')"
+            >
+                {{ t('setup.done.reloadSettings') }}
+            </button>
+            <button
+                v-else
                 type="button"
                 class="ceu-btn ceu-btn--primary"
                 data-test="finish"

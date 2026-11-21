@@ -9,7 +9,8 @@ const ACCESS: Access = { schema: SCHEMA_VERSION, revision: 1, groups: { admins: 
 const GROUPS_ONLY: Access = { schema: ACCESS.schema, revision: 1, groups: ACCESS.groups };
 const ALL = { settings: true, access: true, guests: true };
 const SETTINGS = {
-    allowedVlans: [], defaultVlan: 0, vlanRequired: false, passwordLength: 8, usernameLength: 6, usernamePrefix: 'g-', guestSSID: 'guest', slip: {},
+    values: { allowedVlans: [], defaultVlan: 0, vlanRequired: false, passwordLength: 8, usernameLength: 6, usernamePrefix: 'g-', guestSSID: 'guest', slip: {} },
+    expected: null,
 };
 
 const facts = (over: Partial<SetupFacts> = {}): SetupFacts => ({

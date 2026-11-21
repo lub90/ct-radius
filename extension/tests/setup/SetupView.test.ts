@@ -201,6 +201,46 @@ describe('SetupView: migrating an existing installation', () => {
     });
 });
 
+describe('SetupView: settings changed between steps 6 and 7', () => {
+    it('shows the conflict, overwrites nothing, and step 6 loads the new value', async () => {
+        const ct = legacyInstance();
+        const { wrapper, store } = await mountWizard(ct);
+        await click(wrapper, '[data-test=categories-run]');
+        await wrapper.find(`[data-test=suggestion-${TECHNIK}] input`).setValue(true);
+        await click(wrapper, '[data-test=group-submit]');
+        await wrapper.find('[data-test=kind-new] input').setValue(true);
+        await click(wrapper, '[data-test=group-submit]');
+        await wrapper.find('input[role=combobox]').setValue('Radius');
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await settle();
+        await wrapper.find('[role=option]').trigger('click');
+        await click(wrapper, '[data-test=api-user-submit]');
+        await click(wrapper, '[data-test=settings-submit]');
+        expect(title(wrapper)).toBe('Schritt 7 von 7: Fertig');
+
+        // A second tab finishes the wizard meanwhile.
+        const read = await store.readSettings();
+        if (read.state !== 'legacy') throw new Error(read.state);
+        await store.saveSettings({ ...read.value, guestSSID: 'Anderer Tab', slip: {} }, null);
+
+        await click(wrapper, '[data-test=finish]');
+        expect(wrapper.find('[data-test=finished]').exists()).toBe(false);
+        expect(wrapper.text()).toContain('Jemand hat die Einstellungen geändert, seit du Schritt 6 geöffnet hast. Es wurde nichts überschrieben.');
+        const after = await store.readSettings();
+        expect(after.state === 'ok' && after.value.guestSSID).toBe('Anderer Tab');
+
+        await click(wrapper, '[data-test=reload-settings]');
+        expect(title(wrapper)).toBe('Schritt 6 von 7: Gäste & VLANs & Zettel');
+        expect((wrapper.find('[data-test=ssid]').element as HTMLInputElement).value).toBe('Anderer Tab');
+        await click(wrapper, '[data-test=settings-submit]');
+        await click(wrapper, '[data-test=finish]');
+        expect(wrapper.find('[data-test=finished]').exists()).toBe(true);
+        const final = await store.readSettings();
+        expect(final.state === 'ok' && final.value.revision).toBe(2);
+        wrapper.unmount();
+    });
+});
+
 describe('SetupView: resuming', () => {
     it('a stored admin group that was deleted is chosen again; the stored managers group is kept', async () => {
         const ct = legacyInstance();
