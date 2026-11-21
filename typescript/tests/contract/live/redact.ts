@@ -2,7 +2,7 @@ import { loggableError } from "../../../src/errors/loggableError.js";
 
 /**
  * Everything the live contract run prints goes through here: the ChurchTools token, the instance host, the backend
- * URL and the fixture user names are replaced by `<redacted>`, and so is the value of any `Login …` or `Bearer …`
+ * URL and the usernames of contract.local.json are replaced by `<redacted>`, and so is the value of any `Login …` or `Bearer …`
  * header. Matching ignores case. Secrets shorter than 3 characters are skipped (they would shred the text and can't
  * identify anything).
  */
@@ -71,7 +71,7 @@ export function redactError(e: unknown, secrets: readonly string[]): string {
   return redact(describe(e, 0), secrets);
 }
 
-/** The secrets of this process (token, host, fixture names, later the backend URL). */
+/** The secrets of this process (token, host, usernames, later the backend URL). */
 const registry = new Set<string>();
 
 export function registerSecrets(...values: (string | undefined | null)[]): void {

@@ -202,7 +202,7 @@ async function ensureModule(admin: AdminApi, cleanup: Cleanup): Promise<{ module
 
 async function categoryId(admin: AdminApi, moduleId: number, name: string): Promise<number> {
   const c = (await categories(admin, moduleId)).find((x) => x.name === name);
-  if (!c) throw new Error(`the ${EXTENSION_KEY} category ${name} is not visible to the admin fixture user`);
+  if (!c) throw new Error(`the ${EXTENSION_KEY} category ${name} is not visible to the admin`);
   return c.id;
 }
 
@@ -269,32 +269,28 @@ export async function prepareInstance(
 // ---------------------------------------------------------------------------------------------------------------
 // The admin's session on the instance
 
-const waitSeconds = (seconds: number) => new Promise<void>((r) => setTimeout(r, seconds * 1000));
-
-/** The wait a `429` asks for: its `Retry-After` seconds (60 when missing or unreadable), at most 90. */
-export function retryAfterSeconds(header: string | null): number {
-  const seconds = header !== null && /^\d+$/.test(header.trim()) ? Number(header.trim()) : 60;
-  return Math.min(seconds, 90);
-}
-
 /**
- * A ChurchTools session of a fixture user (cookie jar and CSRF token), as ct-pass-store's contract run uses it.
+ * An admin's ChurchTools session by login token (`Authorization: Login <token>`), with a cookie jar and a CSRF token
+ * for writes as ct-utils keeps them under a login token.
  * Talks only to the test instance; redirects are never followed; errors carry method, path and status only.
  */
 export class CtSession implements AdminApi {
   private cookies = new Map<string, string>();
   private csrf: string | null = null;
-  private lastRetryAfter: string | null = null;
   private readonly realFetch: typeof fetch;
 
-  constructor(private readonly root: string, realFetch: typeof fetch = globalThis.fetch) {
+  constructor(
+    private readonly root: string,
+    private readonly token: string,
+    realFetch: typeof fetch = globalThis.fetch
+  ) {
     this.realFetch = realFetch;
   }
 
   async request(method: string, path: string, options: { json?: unknown; csrf?: boolean } = {}): Promise<Answer> {
     const url = `${this.root}/api${path}`;
     if (new URL(url).origin !== this.root) throw new Error("CtSession only talks to the test instance");
-    const headers: Record<string, string> = { Accept: "application/json" };
+    const headers: Record<string, string> = { Accept: "application/json", Authorization: `Login ${this.token}` };
     if (this.cookies.size > 0) headers.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
     if (options.csrf) headers["CSRF-Token"] = await this.csrfToken();
     let body: string | undefined;
@@ -315,21 +311,15 @@ export class CtSession implements AdminApi {
     } catch {
       json = undefined;
     }
-    this.lastRetryAfter = response.headers.get("Retry-After");
     return { status: response.status, json };
   }
 
-  /** `POST /login`; a `429` is waited out (`Retry-After`, at most 90 s) and tried again, twice at most. */
-  async login(user: { id: number; username: string; pwd: string }, wait = waitSeconds): Promise<this> {
-    const body = { json: { username: user.username, password: user.pwd } };
-    let a = await this.request("POST", "/login", body);
-    for (let retry = 0; retry < 2 && a.status === 429; retry++) {
-      await wait(retryAfterSeconds(this.lastRetryAfter));
-      a = await this.request("POST", "/login", body);
-    }
-    if (a.status !== 200 || dataOf(a).status !== "success") throw new Error(`login of fixture person ${user.id} answered ${a.status}`);
-    this.csrf = null;
-    return this;
+  /** `GET /whoami`: the id of the person the token belongs to. */
+  async whoamiId(): Promise<number> {
+    const a = await this.request("GET", "/whoami");
+    const id = (dataOf(a) as { id?: unknown }).id;
+    if (a.status !== 200 || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) throw new Error(`GET /whoami answered ${a.status} without a person id`);
+    return id;
   }
 
   private async csrfToken(): Promise<string> {

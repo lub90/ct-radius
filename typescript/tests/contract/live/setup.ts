@@ -1,12 +1,13 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { ContractConfigError, loadContractConfig, type ContractConfig, type Person, type TokenPerson } from "../../../../scripts/contract-config.mjs";
 
 /**
- * What the live contract run needs, checked before any case (docs/testing.md, "The contract run"). `CT_API_URL` and
- * `CT_API_TOKEN` come from `$CT_PASS_STORE_DIR/backend/phpunit.xml` (scripts/contract.sh reads them into this
- * process only), the fixture users from that checkout's gitignored `backend/tests/Contract/fixtures/` (or
- * `CT_FIXTURES_DIR`). The backend sandbox is the pinned commit of ct-pass-store (`ct-pass-store.lock`), exported by
+ * What the live contract run needs, checked before any case (docs/testing.md, "The contract run"). The instance,
+ * the login tokens and the test persons come from `contract.local.json` at the repository root (gitignored, mode 600;
+ * scripts/contract.sh passes its path as `CT_CONTRACT_CONFIG`, read by scripts/contract-config.mjs into memory only).
+ * The backend sandbox is the pinned commit of ct-pass-store (`ct-pass-store.lock`), exported by
  * contract.sh into `.cache/ct-pass-store-<sha>/`. Without all of it the run aborts naming every missing piece; it is
  * never reported as passed. The entries name what is missing, never a value.
  */
@@ -16,24 +17,20 @@ export const TYPESCRIPT_DIR = path.resolve(CONTRACT_DIR, "../..");
 export const REPO_DIR = path.resolve(TYPESCRIPT_DIR, "..");
 export const LOCK_FILE = path.join(CONTRACT_DIR, "ct-pass-store.lock");
 
-export interface FixtureUser {
-  id: number;
-  username: string;
-  pwd: string;
-}
-
 export interface ContractEnv {
   /** `https://<instance>/api`, without a trailing slash. */
   apiUrl: string;
   /** `https://<instance>`. */
   root: string;
   host: string;
+  /** The service user's login token. */
   apiToken: string;
-  admin: FixtureUser;
-  /** The first normal fixture user. */
-  normal: FixtureUser;
-  /** The second normal fixture user, or the admin fixture user when there is only one. */
-  second: FixtureUser;
+  /** The admin who prepares the instance (the file's `admin`, else its `operator`). */
+  admin: TokenPerson;
+  /** The first of the file's `normals`. */
+  normal: Person;
+  /** The second of the file's `normals`, or the admin when there is only one. */
+  second: { id: number; username?: string };
   persons: { active: number; archived: number; deleted: number };
   ctPassStoreDir: string;
   commit: string;
@@ -53,7 +50,8 @@ export class ContractSetupError extends Error {
 
 /** Where the files and tools are; a parameter so the checks can be unit-tested. */
 export interface SetupDeps {
-  fixturesDir: string;
+  /** Reads `contract.local.json`; throws `ContractConfigError`. */
+  loadConfig: (file: string) => ContractConfig;
   /** The exported ct-pass-store tree; `null` commit means the lock is unreadable. */
   sandboxDir: string;
   commit: string | null;
@@ -87,7 +85,7 @@ export const defaultDeps = (env: NodeJS.ProcessEnv = process.env): SetupDeps => 
   const dir = ctPassStoreDir(env);
   const commit = readLock();
   return {
-    fixturesDir: env.CT_FIXTURES_DIR || path.join(dir, "backend/tests/Contract/fixtures"),
+    loadConfig: loadContractConfig,
     sandboxDir: sandboxDirFor(commit),
     commit,
     onPath: (command) => spawnSync("sh", ["-c", 'command -v "$1" >/dev/null', "sh", command], { stdio: "ignore" }).status === 0,
@@ -95,48 +93,6 @@ export const defaultDeps = (env: NodeJS.ProcessEnv = process.env): SetupDeps => 
       commit !== null &&
       spawnSync("git", ["-C", dir, "cat-file", "-e", `${commit}^{commit}`], { stdio: "ignore", env: { PATH: process.env.PATH ?? "" } }).status === 0
   };
-};
-
-const FIXTURES = ["admin_users.json", "normal_users.json", "person_status.json"] as const;
-
-const positiveId = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
-
-function readJson(file: string): unknown {
-  return JSON.parse(fs.readFileSync(file, "utf8"));
-}
-
-function usersOf(file: string): FixtureUser[] | null {
-  try {
-    const list = readJson(file);
-    if (!Array.isArray(list)) return null;
-    const users = list.filter(
-      (u): u is FixtureUser =>
-        u && positiveId(u.id) && typeof u.username === "string" && u.username !== "" && typeof u.pwd === "string" && u.pwd !== ""
-    );
-    // the first entry must be usable; later broken ones are just not used
-    return users.length > 0 && users[0] === list[0] ? users : null;
-  } catch {
-    return null;
-  }
-}
-
-function personIds(file: string): ContractEnv["persons"] | null {
-  try {
-    const s = readJson(file) as Record<string, unknown>;
-    if (positiveId(s.active) && positiveId(s.archived) && positiveId(s.deleted)) return { active: s.active, archived: s.archived, deleted: s.deleted };
-  } catch {
-    // reported by the caller
-  }
-  return null;
-}
-
-const apiUrlOk = (raw: string): boolean => {
-  try {
-    const u = new URL(raw);
-    return u.protocol === "https:" && u.username === "" && u.password === "" && /^\/api\/?$/.test(u.pathname) && u.search === "" && u.hash === "";
-  } catch {
-    return false;
-  }
 };
 
 const SANDBOX_SOURCES = ["backend/tests/Sandbox/router.php", "backend/tests/Sandbox/SandboxChurchTools.php"];
@@ -151,22 +107,25 @@ function supportsMachineClients(sandboxDir: string): boolean {
   });
 }
 
-/** Every missing variable, file, fixture content, tool and sandbox piece, in one list (empty when all is there). */
+/** The config, or null with its problems added to `missing`. */
+function configOf(env: NodeJS.ProcessEnv, deps: SetupDeps, missing: string[]): ContractConfig | null {
+  if (!env.CT_CONTRACT_CONFIG) {
+    missing.push("environment variable CT_CONTRACT_CONFIG (npm run test:contract sets it)");
+    return null;
+  }
+  try {
+    return deps.loadConfig(env.CT_CONTRACT_CONFIG);
+  } catch (e) {
+    if (e instanceof ContractConfigError) missing.push(...e.problems);
+    else missing.push("a readable contract.local.json"); // never the message: it could quote content
+    return null;
+  }
+}
+
+/** Every missing variable, file, contract.local.json problem, tool and sandbox piece, in one list (empty when all is there). */
 export function missingPrerequisites(env: NodeJS.ProcessEnv = process.env, deps: SetupDeps = defaultDeps(env)): string[] {
   const missing: string[] = [];
-  for (const name of ["CT_API_URL", "CT_API_TOKEN"]) {
-    if (!env[name]) missing.push(`environment variable ${name} (the value from $CT_PASS_STORE_DIR/backend/phpunit.xml; npm run test:contract reads it)`);
-  }
-  if (env.CT_API_URL && !apiUrlOk(env.CT_API_URL)) missing.push("CT_API_URL as https://<instance>/api");
-
-  for (const f of FIXTURES) {
-    const file = path.join(deps.fixturesDir, f);
-    const label = `fixtures folder/${f}`;
-    if (!fs.existsSync(file)) missing.push(`fixture ${label} ($CT_PASS_STORE_DIR/backend/tests/Contract/fixtures or CT_FIXTURES_DIR)`);
-    else if (f === "person_status.json" ? personIds(file) === null : usersOf(file) === null) {
-      missing.push(f === "person_status.json" ? `positive integer active, archived and deleted ids in ${label}` : `a first user with integer id, username and pwd in ${label}`);
-    }
-  }
+  configOf(env, deps, missing);
 
   for (const command of ["php", "composer", "git", "tar"]) {
     if (!deps.onPath(command)) missing.push(`the ${command} command on PATH`);
@@ -192,28 +151,26 @@ export function missingPrerequisites(env: NodeJS.ProcessEnv = process.env, deps:
 export function loadContractEnv(env: NodeJS.ProcessEnv = process.env, deps: SetupDeps = defaultDeps(env)): ContractEnv {
   const missing = missingPrerequisites(env, deps);
   if (missing.length > 0) throw new ContractSetupError(missing);
-  const apiUrl = env.CT_API_URL!.replace(/\/+$/, "");
-  const url = new URL(apiUrl);
-  const admin = usersOf(path.join(deps.fixturesDir, "admin_users.json"))![0]!;
-  const normals = usersOf(path.join(deps.fixturesDir, "normal_users.json"))!;
+  const config = configOf(env, deps, [])!;
   return {
-    apiUrl,
-    root: url.origin,
-    host: url.host,
-    apiToken: env.CT_API_TOKEN!,
-    admin,
-    normal: normals[0]!,
-    second: normals[1] ?? admin,
-    persons: personIds(path.join(deps.fixturesDir, "person_status.json"))!,
+    apiUrl: config.apiUrl,
+    root: config.root,
+    host: config.host,
+    apiToken: config.serviceToken,
+    admin: config.admin,
+    normal: config.normals[0]!,
+    second: config.normals[1] ?? config.admin,
+    persons: config.persons,
     ctPassStoreDir: ctPassStoreDir(env),
     commit: deps.commit!,
     sandboxDir: deps.sandboxDir
   };
 }
 
-/** The values every redaction of this run hides: token, host and the fixture users' names. */
+/** The values every redaction of this run hides: both tokens, the host and the persons' usernames. */
 export function secretsOf(env: ContractEnv): string[] {
-  return [env.apiToken, env.host, env.apiUrl, env.root, env.admin.username, env.normal.username, env.second.username];
+  const all = [env.apiToken, env.admin.token, env.host, env.apiUrl, env.root, env.normal.username, env.admin.username, env.second.username];
+  return all.filter((s): s is string => typeof s === "string" && s !== "");
 }
 
 /** How the sandbox answered `GET /v1/entries/{id}` for one probe person. */
@@ -223,7 +180,7 @@ export interface EntryProbe {
 }
 
 /**
- * What the backend probe says about the persons the backend cases use: the first normal fixture user must have no
+ * What the backend probe says about the persons the backend cases use: the first of the normals must have no
  * entry yet (the run writes one and deletes it; it never touches a real entry), `persons.active` must exist without
  * an entry, `persons.deleted` must be unknown to the backend.
  */
@@ -232,10 +189,10 @@ export function entryPrerequisites(p: { normal: EntryProbe; withoutEntry: EntryP
   const said = (a: EntryProbe) => `${a.status}${a.slug ? ` ${a.slug}` : ""}`;
   if (p.normal.status === 200) {
     missing.push(
-      "the first normal fixture user already has a backend entry; the run doesn't touch real entries (if a crashed contract run left it, delete it as docs/testing.md says)"
+      "the first of the normals (contract.local.json) already has a backend entry; the run doesn't touch real entries (if a crashed contract run left it, delete it as docs/testing.md says)"
     );
   } else if (p.normal.slug !== "entry-not-found") {
-    missing.push(`the backend probe of the first normal fixture user answered ${said(p.normal)}, expected 404 entry-not-found`);
+    missing.push(`the backend probe of the first of the normals answered ${said(p.normal)}, expected 404 entry-not-found`);
   }
   if (p.withoutEntry.slug !== "entry-not-found") {
     missing.push(`person_status.json's active person must exist without a backend entry; the probe answered ${said(p.withoutEntry)}`);
@@ -314,14 +271,14 @@ async function readInstanceFacts(env: ContractEnv): Promise<{ facts: InstanceFac
 }
 
 /**
- * The service user (`CT_API_TOKEN`) stands in for ct-radius' own service user, so it needs what that one needs:
+ * The service user (`serviceToken` of contract.local.json) stands in for ct-radius' own service user, so it needs what that one needs:
  * `view` on the ct-radius extension and its guests and settings categories (measured 2026-11-16: without it
  * `GET /custommodules/ctradius` answers 401 naming the permission). A missing module is fine: the run creates it.
  */
 export async function serviceUserPrerequisites(client: { get(path: string): Promise<any> }): Promise<string[]> {
   const status = (e: any): number | undefined => e?.response?.status ?? e?.status;
   const right =
-    'the service user (CT_API_TOKEN) needs the ChurchTools permission "view" of the ct-radius extension (ctradius) and of its guests and settings categories, as ct-radius\' own service user does';
+    'the service user (serviceToken of contract.local.json) needs the ChurchTools permission "view" of the ct-radius extension (ctradius) and of its guests and settings categories, as ct-radius\' own service user does';
   let mod: any;
   try {
     mod = await client.get("/custommodules/ctradius");

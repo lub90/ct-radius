@@ -16,7 +16,7 @@ import { createMachineToken } from "../../../src/core/modules/ct-groups/MachineT
  * sandbox against the test instance. `PassStoreBackendClient` is given the instance's real `backendUrl` (so `aud`
  * matches what the backend expects); `fetch` sends requests below it to the sandbox and refuses anything else on
  * that origin, so the deployed backend is never called. Two machine clients made for this run (key pairs in memory
- * only): one with `entries:read`, one with none. The first normal fixture user's entry is written through the sandbox
+ * only): one with `entries:read`, one with none. The first of the normals's entry is written through the sandbox
  * with a user token signed with the sandbox's per-run secret, and deleted again.
  */
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 300_000 });
@@ -63,7 +63,7 @@ beforeAll(() =>
     cleanup.add("fetch restored", async () => void vi.unstubAllGlobals());
 
     // The global setup made sure the user has no entry, so whatever is there after this is the run's own.
-    cleanup.add(`entry of the first normal fixture user deleted`, async () => {
+    cleanup.add(`entry of the first of the normals deleted`, async () => {
       const d = await entryCall("DELETE", box.jwtSecret);
       await d.arrayBuffer();
       if (d.status !== 204 && d.status !== 404) throw new Error(`DELETE answered ${d.status}`);
@@ -73,7 +73,7 @@ beforeAll(() =>
     const put = await entryCall("PUT", box.jwtSecret);
     // a generated password comes back once (200); it is not read, kept or printed
     await put.arrayBuffer();
-    if (put.status !== 200 && put.status !== 204) throw new Error(`writing the fixture user's entry answered ${put.status}`);
+    if (put.status !== 200 && put.status !== 204) throw new Error(`writing the first normal's entry answered ${put.status}`);
 
     target = {
       backendUrl,

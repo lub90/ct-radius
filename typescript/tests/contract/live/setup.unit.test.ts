@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ContractSetupError, entryPrerequisites, loadContractEnv, missingPrerequisites, readLock, serviceUserPrerequisites, type SetupDeps } from "./setup.js";
+import { ContractConfigError, type ContractConfig } from "../../../../scripts/contract-config.mjs";
+import { ContractSetupError, entryPrerequisites, loadContractEnv, missingPrerequisites, readLock, secretsOf, serviceUserPrerequisites, type SetupDeps } from "./setup.js";
 
 // Invented values only: no instance, no token, no fixture person of the real test instance.
 const SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -15,13 +16,19 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function completeDeps(): SetupDeps {
+const CONFIG: ContractConfig = {
+  apiUrl: "https://ct.example/api",
+  root: "https://ct.example",
+  host: "ct.example",
+  serviceToken: "invented-service-token",
+  operator: { id: 11, token: "invented-operator-token", username: "ada" },
+  admin: { id: 11, token: "invented-operator-token", username: "ada" },
+  normals: [{ id: 12, username: "bob" }],
+  persons: { active: 13, archived: 14, deleted: 15 }
+};
+
+function completeDeps(config: ContractConfig = CONFIG): SetupDeps {
   const root = fs.mkdtempSync(path.join(dir, "deps-"));
-  const fixtures = path.join(root, "fixtures");
-  fs.mkdirSync(fixtures);
-  fs.writeFileSync(path.join(fixtures, "admin_users.json"), JSON.stringify([{ id: 11, username: "ada", pwd: "x1" }]));
-  fs.writeFileSync(path.join(fixtures, "normal_users.json"), JSON.stringify([{ id: 12, username: "bob", pwd: "x2" }]));
-  fs.writeFileSync(path.join(fixtures, "person_status.json"), JSON.stringify({ active: 13, archived: 14, deleted: 15 }));
   const sandbox = path.join(root, "cache");
   fs.mkdirSync(path.join(sandbox, "backend/vendor"), { recursive: true });
   fs.mkdirSync(path.join(sandbox, "backend/tests/Sandbox"), { recursive: true });
@@ -29,7 +36,7 @@ function completeDeps(): SetupDeps {
   fs.writeFileSync(path.join(sandbox, "backend/tests/Sandbox/router.php"), "<?php\n");
   fs.writeFileSync(path.join(sandbox, "backend/tests/Sandbox/SandboxChurchTools.php"), "<?php // CPS_SANDBOX_MACHINE_CLIENTS\n");
   return {
-    fixturesDir: fixtures,
+    loadConfig: () => config,
     sandboxDir: sandbox,
     commit: SHA,
     onPath: () => true,
@@ -37,18 +44,27 @@ function completeDeps(): SetupDeps {
   };
 }
 
-const ENV = { CT_API_URL: "https://ct.example/api", CT_API_TOKEN: "invented-token" };
+const ENV = { CT_CONTRACT_CONFIG: "/invented/contract.local.json" };
 
 describe("missingPrerequisites", () => {
   it("is empty when everything is there", () => {
     expect(missingPrerequisites(ENV, completeDeps())).toEqual([]);
     const env = loadContractEnv(ENV, completeDeps());
-    expect(env).toMatchObject({ root: "https://ct.example", host: "ct.example", normal: { id: 12 }, admin: { id: 11 }, persons: { active: 13, deleted: 15 } });
+    expect(env).toMatchObject({
+      root: "https://ct.example",
+      host: "ct.example",
+      apiToken: "invented-service-token",
+      normal: { id: 12, username: "bob" },
+      admin: { id: 11, token: "invented-operator-token" },
+      persons: { active: 13, deleted: 15 }
+    });
   });
 
   it("lists every missing prerequisite at once", () => {
     const deps: SetupDeps = {
-      fixturesDir: path.join(dir, "no-fixtures"),
+      loadConfig: () => {
+        throw new Error("not called without CT_CONTRACT_CONFIG");
+      },
       sandboxDir: path.join(dir, "no-cache"),
       commit: SHA,
       onPath: () => false,
@@ -56,11 +72,7 @@ describe("missingPrerequisites", () => {
     };
     const missing = missingPrerequisites({}, deps);
     const expected = [
-      /CT_API_URL/,
-      /CT_API_TOKEN/,
-      /admin_users\.json/,
-      /normal_users\.json/,
-      /person_status\.json/,
+      /CT_CONTRACT_CONFIG \(npm run test:contract sets it\)/,
       /\bphp\b/,
       /\bcomposer\b/,
       /\bgit\b/,
@@ -85,17 +97,34 @@ describe("missingPrerequisites", () => {
     expect(missingPrerequisites(ENV, { ...completeDeps(), commit: null })).toEqual([expect.stringMatching(/ct-pass-store\.lock/)]);
   });
 
-  it("rejects a non-https CT_API_URL", () => {
-    for (const url of ["http://ct.example/api", "https://ct.example/", "https://user:pw@ct.example/api", "not a url"]) {
-      const missing = missingPrerequisites({ ...ENV, CT_API_URL: url }, completeDeps());
-      expect(missing).toEqual(["CT_API_URL as https://<instance>/api"]);
-    }
+  it("turns config problems into missing items", () => {
+    const deps: SetupDeps = {
+      ...completeDeps(),
+      loadConfig: () => {
+        throw new ContractConfigError(["operator.token is missing or empty", "persons.deleted must be a positive integer"]);
+      }
+    };
+    expect(missingPrerequisites(ENV, deps)).toEqual(["operator.token is missing or empty", "persons.deleted must be a positive integer"]);
   });
 
-  it("names a fixture file without a usable first user", () => {
-    const deps = completeDeps();
-    fs.writeFileSync(path.join(deps.fixturesDir, "normal_users.json"), JSON.stringify([{ id: "12", username: "bob" }]));
-    expect(missingPrerequisites(ENV, deps)).toEqual([expect.stringMatching(/first user .*normal_users\.json/)]);
+  it("passes the CT_CONTRACT_CONFIG path to the reader", () => {
+    const seen: string[] = [];
+    const deps: SetupDeps = { ...completeDeps(), loadConfig: (file) => (seen.push(file), CONFIG) };
+    loadContractEnv(ENV, deps);
+    expect(seen.every((f) => f === "/invented/contract.local.json") && seen.length > 0).toBe(true);
+  });
+
+  it("second falls back to admin", () => {
+    expect(loadContractEnv(ENV, completeDeps()).second).toEqual({ id: 11, token: "invented-operator-token", username: "ada" });
+    const two = { ...CONFIG, normals: [...CONFIG.normals, { id: 16, username: "cleo" }] };
+    expect(loadContractEnv(ENV, completeDeps(two)).second).toEqual({ id: 16, username: "cleo" });
+  });
+
+  it("secretsOf holds both tokens and every username, nothing undefined", () => {
+    const config = { ...CONFIG, admin: { id: 17, token: "invented-admin-token" } };
+    const secrets = secretsOf(loadContractEnv(ENV, completeDeps(config)));
+    for (const s of ["invented-service-token", "invented-admin-token", "ct.example", "https://ct.example/api", "https://ct.example", "bob"]) expect(secrets).toContain(s);
+    expect(secrets.every((s) => typeof s === "string" && s !== "")).toBe(true);
   });
 });
 
@@ -110,9 +139,9 @@ describe("entryPrerequisites", () => {
     expect(entryPrerequisites(ok)).toEqual([]);
   });
 
-  it("reports an existing entry of the fixture user", () => {
+  it("reports an existing entry of the first normal", () => {
     const missing = entryPrerequisites({ ...ok, normal: { status: 200 } });
-    expect(missing).toEqual([expect.stringMatching(/first normal fixture user already has a backend entry/)]);
+    expect(missing).toEqual([expect.stringMatching(/first of the normals \(contract.local.json\) already has a backend entry/)]);
   });
 
   it("reports unexpected answers for the other probe persons", () => {

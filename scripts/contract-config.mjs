@@ -52,7 +52,7 @@ function apiUrlOf(raw, problems) {
   }
   const path = url.pathname.replace(/\/+$/, '');
   if (url.protocol !== 'https:') problems.push('apiUrl must be https');
-  else if (path !== '/api' || url.search || url.hash) problems.push('apiUrl must be https://<instance>/api');
+  else if (path !== '/api' || url.search || url.hash || url.username || url.password) problems.push('apiUrl must be https://<instance>/api');
   else if (!isJeremiaHost(url.hostname)) problems.push('apiUrl is not the jeremia test instance');
   else return { apiUrl: `${url.origin}/api`, root: url.origin, host: url.hostname.toLowerCase() };
   return null;

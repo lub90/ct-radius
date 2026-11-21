@@ -13,7 +13,7 @@ import { ContractSetupError, loadContractEnv } from "./setup.js";
 
 /**
  * ct-radius' ChurchTools contract cases against the test instance, with the service user's login token
- * (`CT_API_TOKEN`) as ct-radius uses its own. The admin fixture user sets up a temporary group, a guest value and,
+ * (`serviceToken` of contract.local.json) as ct-radius uses its own. The admin (its own login token, checked with `/whoami`) sets up a temporary group, a guest value and,
  * when the ct-radius extension isn't installed, a temporary module (instance.ts); all of it is removed afterwards.
  */
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 600_000 });
@@ -29,7 +29,8 @@ beforeAll(() =>
     const me: any = await client.get("/whoami");
     const servicePersonId = Number(me?.id);
     if (!Number.isSafeInteger(servicePersonId) || servicePersonId <= 0) throw new Error("GET /whoami with the service token gave no person id");
-    const admin = await new CtSession(env.root).login(env.admin);
+    const admin = new CtSession(env.root, env.admin.token);
+    if ((await admin.whoamiId()) !== env.admin.id) throw new Error(`contract: the admin token is not person ${env.admin.id}`);
     let prepared;
     try {
       prepared = await prepareInstance(admin, cleanup, { activePersonId: env.normal.id, waitingPersonId: env.second.id, servicePersonId });

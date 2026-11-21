@@ -114,7 +114,7 @@ test('isJeremiaHost', () => {
 });
 
 test('rejects http, a path other than /api, and a non-jeremia host', (t) => {
-  for (const apiUrl of [`http://${HOST}/api`, `https://${HOST}/`, `https://${HOST}/api/v2`, `https://other.${CLOUD}/api`, 'not a url']) {
+  for (const apiUrl of [`http://${HOST}/api`, `https://u:p@${HOST}/api`, `https://${HOST}/`, `https://${HOST}/api/v2`, `https://other.${CLOUD}/api`, 'not a url']) {
     const e = problemsOf(() => loadContractConfig(writeConfig(t, { ...valid(), apiUrl })));
     assert.deepEqual(e.problems.filter((p) => p.startsWith('apiUrl')).length, 1, `${apiUrl}: ${e.message}`);
   }
