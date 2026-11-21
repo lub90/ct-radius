@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PermissionChange } from 'ct-utils';
+import type { CtApi, PermissionChange } from 'ct-utils';
 import type { RightsFinding } from '@/setup/check-rights';
 import { repairChanges, revokeOne } from '@/setup/repair';
 import { ACCESS, IDS, NO_API_USER, auth, check, granted, instance, notOk, tableChanges } from './rights-fixture';
@@ -63,5 +63,41 @@ describe('revokeOne', () => {
         await expect(revokeOne(ct, { ...base, kind: 'missing', revoke: { domainType: 'group_role', domainId: 1, operation: 'delete', authId: edit, dataId: [1] } })).rejects.toThrow();
         await expect(revokeOne(ct, { ...base, revoke: { domainType: 'group_role', domainId: 1, operation: 'delete', authId: edit } })).rejects.toThrow();
         await expect(revokeOne(ct, { ...base, revoke: { domainType: 'group_role', domainId: 1, operation: 'replace', authId: edit, dataId: [] } })).rejects.toThrow();
+        await expect(revokeOne(ct, { ...base, revoke: { domainType: 'group_role', domainId: 1, operation: 'delete', authId: edit, dataId: [] } })).rejects.toThrow();
+        await expect(revokeOne(ct, { ...base, revoke: { domainType: 'group_role', domainId: 1, operation: 'delete', authId: edit, dataId: [1, 3] } })).rejects.toThrow(/exactly one/);
+    });
+
+    async function withExtra() {
+        const ct = instance();
+        await granted(ct);
+        const edit = auth('ctradius:edit custom data');
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 120, operation: 'save', authId: edit, dataId: [1, 3] }]);
+        const finding = (await check(ct)).find((f) => f.kind === 'extra' && f.category === 'settings')!;
+        return { ct, edit, finding };
+    }
+
+    it('does nothing when the ID was already removed meanwhile', async () => {
+        const { ct, edit, finding } = await withExtra();
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 120, operation: 'delete', authId: edit, dataId: [1] }]);
+        const calls: PermissionChange[][] = [];
+        const spy: CtApi = Object.create(ct);
+        spy.applyPermissions = async (changes) => void calls.push(changes);
+        await expect(revokeOne(spy, finding)).rejects.toThrow(/already changed/);
+        expect(calls).toEqual([]);
+        expect(await ct.domainPermissions('group_role', 120)).toEqual([{ authId: edit, dataId: [3] }]);
+    });
+
+    it('grants vanished IDs back at once when ChurchTools removes more than the one ID', async () => {
+        const { ct, edit, finding } = await withExtra();
+        const calls: PermissionChange[][] = [];
+        const greedy: CtApi = Object.create(ct);
+        // A misbehaving ChurchTools: a delete with one ID drops the whole selection.
+        greedy.applyPermissions = async (changes) => {
+            calls.push(changes);
+            await ct.applyPermissions(changes.map((c) => (c.operation === 'delete' ? { ...c, dataId: [] } : c)));
+        };
+        await expect(revokeOne(greedy, finding)).rejects.toThrow(/3 vanished and were granted back/);
+        expect(calls[1]).toEqual([{ domainType: 'group_role', domainId: 120, operation: 'save', authId: edit, dataId: [3] }]);
+        expect(await ct.domainPermissions('group_role', 120)).toEqual([{ authId: edit, dataId: [3] }]);
     });
 });

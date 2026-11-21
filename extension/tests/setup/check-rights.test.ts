@@ -1,7 +1,8 @@
 // Adapted from ct-pass-store extension/src/setup/check-rights.test.ts
 import { describe, expect, it } from 'vitest';
 import { CtForbiddenError, type CtApi } from 'ct-utils';
-import { ADMINS, API_USER, MANAGERS, NO_API_USER, OPERATOR, OTHER, auth, check, granted, instance, notOk } from './rights-fixture';
+import { checkRights, loadRightsInput } from '@/setup/check-rights';
+import { ACCESS, ADMINS, API_USER, IDS, MANAGERS, NO_API_USER, OPERATOR, OTHER, auth, check, granted, instance, notOk } from './rights-fixture';
 
 describe('checkRights', () => {
     it('reports only ok when the table is granted', async () => {
@@ -109,6 +110,47 @@ describe('checkRights', () => {
         expect(of(120).map((f) => [f.category, f.revoke?.dataId])).toEqual([['settings', [-1]], ['access', [-1]], ['guests', [-1]]]);
         expect(of(110).map((f) => [f.category, f.revoke])).toEqual([['settings', undefined], ['access', undefined]]);
         expect(extras).toHaveLength(5);
+    });
+
+    it('offers no revoke where the right comes both through the category and through -1', async () => {
+        const ct = instance();
+        await granted(ct);
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 120, operation: 'save', authId: auth('ctradius:edit custom data'), dataId: [1, -1] }]);
+        const extras = notOk(await check(ct));
+        // settings: [1] and -1 both give it, one ID alone can't take it away; access and guests only through -1.
+        expect(extras.map((f) => [f.category, f.revoke?.dataId])).toEqual([['settings', undefined], ['access', [-1]], ['guests', [-1]]]);
+    });
+
+    it('every revoke deletes exactly one ID', async () => {
+        const ct = instance();
+        await granted(ct);
+        const keys = ['create custom data', 'edit custom data', 'delete custom data', 'view custom data'];
+        await ct.applyPermissions([
+            ...keys.map((k) => ({ domainType: 'group_role' as const, domainId: 120, operation: 'save' as const, authId: auth(`ctradius:${k}`), dataId: [1, 2, 3] })),
+            ...keys.map((k) => ({ domainType: 'person' as const, domainId: API_USER, operation: 'save' as const, authId: auth(`ctradius:${k}`), dataId: [-1] })),
+        ]);
+        const revokes = (await check(ct)).flatMap((f) => (f.revoke ? [f.revoke] : []));
+        expect(revokes.length).toBeGreaterThan(0);
+        expect(revokes.every((r) => r.operation === 'delete' && r.dataId?.length === 1)).toBe(true);
+    });
+
+    it('a category without a known ID is unknown, and its holders are not asked without one', async () => {
+        const ct = instance();
+        await granted(ct);
+        const asked: (number | undefined)[] = [];
+        const spy: CtApi = Object.create(ct);
+        spy.permissionHolders = async (authId, dataId) => {
+            asked.push(dataId);
+            return ct.permissionHolders(authId, dataId);
+        };
+        const ids = { ...IDS, categories: { ...IDS.categories, access: undefined as unknown as number } };
+        const findings = checkRights(await loadRightsInput(spy, ids, ACCESS));
+        const accessExtras = findings.filter((f) => typeof f.holder === 'object' && f.category === 'access');
+        expect(accessExtras.map((f) => [f.kind, f.right])).toEqual([
+            ['unknown', 'ctradius:create custom data'], ['unknown', 'ctradius:edit custom data'], ['unknown', 'ctradius:delete custom data'], ['unknown', 'ctradius:view custom data'],
+        ]);
+        expect(findings.some((f) => f.kind === 'extra')).toBe(false);
+        expect(asked.filter((d) => d === undefined)).toHaveLength(2); // only the operator check's two flag rights
     });
 
     it('reports a deleted managers group as group-missing', async () => {
