@@ -6,7 +6,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ConfirmDialog, PageFrame } from 'ct-extension-utils';
 import { navFor, routeView } from '@/app/app-state';
 import { useServices } from '@/app/services';
-import { createAppState } from '@/app/useAppState';
+import { createAppState, provideAppState } from '@/app/useAppState';
 import StateView from '@/views/StateView.vue';
 
 const { t } = useI18n();
@@ -15,6 +15,7 @@ const route = useRoute();
 const { ct, store } = useServices();
 
 const app = createAppState(ct, store);
+provideAppState(app);
 void app.start();
 
 const ITEMS = {
