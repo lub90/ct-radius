@@ -22,7 +22,10 @@ authenticate with ChurchTools login tokens only. No passwords are needed.
   - the service token stands in for ct-radius' own service user (server run);
   - the operator token belongs to an admin person who prepares the instance (server run) and holds the rights the
     extension run changes.
-  - Each token is sent as `Authorization: Login <token>`. Cookies, `/login` and the CSRF token are no longer used.
+  - Each token is sent as `Authorization: Login <token>`. `POST /login` and every password are no longer used.
+  - *My call (plan):* the server run's `CtSession` keeps its cookie jar and its CSRF token for writes. ct-utils also
+    fetches one for writes under a login token, and dropping it is a risk to the run with no gain. The extension run
+    uses ct-utils' `createClient({ loginToken })`, which handles both itself.
 - Before the first write, a run checks the operator token with `GET /whoami`. If the returned person ID differs from
   the `operator.id` in the file, the run aborts. A mixed-up token therefore cannot change the wrong account.
 - `scripts/check-private.mjs` also reads the host and every username from the new file, so the commit guard keeps
