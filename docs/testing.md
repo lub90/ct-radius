@@ -112,3 +112,28 @@ backend entry"), because it never deletes an entry it did not write. Check that 
 stay, then delete it by hand: as that user in the ct-pass-store extension, or as an admin in ChurchTools' custom
 module data of `ctpassstore`, category `passwordStore`, the value whose `personId` is that user's id. Sandbox folders
 (`$TMPDIR/ct-radius-sandbox-*`) of a crashed run are removed by the next run.
+
+## The extension's contract run
+
+    cd extension && npm run test:contract
+
+Runs the extension's ChurchTools calls (the setup wizard's steps, the rights check, repair and revoke) against the real
+test instance **jeremia** (`extension/tests/contract/setup.contract.test.ts`, `extension/scripts/contract.sh`). It never
+runs in CI. **It has not been run live yet** (status of extension 1.0.0); the unit and browser tests run against the fake
+ChurchTools of ct-utils. The server's contract run above is separate.
+
+- **Guard:** `contract.sh` reads `CT_API_URL` from `$CT_PASS_STORE_DIR/backend/phpunit.xml` (default `../ct-pass-store`,
+  read only, nothing is written there); the test refuses before its first request unless the host is an https
+  `jeremia` instance on `*.church.tools`. The token is not needed.
+- **Operator:** the first admin fixture user of ct-pass-store (`backend/tests/Contract/fixtures/admin_users.json`),
+  logged in with a cookie session and kept in memory only.
+- **What it does:** removes leftovers of earlier runs, creates three temporary groups `ct-radius contract test …` and (if
+  the extension isn't installed) a temporary `ctradius` module, runs the wizard's calls, the rights check and a revoke,
+  and removes everything again (last in, first out). It keeps only the missing categories `settings`, `access`, `guests`
+  of an installed module, and puts the operator's own rights back exactly as they were.
+- **The snapshot file blocks re-runs:** before its first change the run records the operator's own ctradius grants in
+  `extension/tests/contract/.cache/operator-rights-snapshot.json` (gitignored) and deletes the file only after the
+  restore is verified. If a run was killed or the restore failed, the file stays, the next run refuses to start and the
+  output names the grants to **restore by hand** (person, rights and category IDs). Do that in ChurchTools, then delete
+  the file and start again.
+- **One run per instance at a time**, as for the server's run.

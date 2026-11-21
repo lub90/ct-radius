@@ -1,8 +1,29 @@
-# ChurchTools Extension Boilerplate
+# ct-radius ChurchTools extension
 
-This project provides a boilerplate for building your own extension for [ChurchTools](https://www.church.tools).
+The ChurchTools extension of [ct-radius](../README.md) (version 1.0.0, module key `ctradius`). Staff create WiFi
+guests in ChurchTools (time-limited or permanent), print them as a slip or share them as text; the ct-radius server
+reads them (see [docs/ct-guests.md](../docs/ct-guests.md)).
 
-## Getting Started
+**Setup:** update the ct-radius server to 1.1.0 first, install the extension, then the operator (a ChurchTools super
+admin with the module rights `view` and `create custom category`) runs the setup wizard. Roles, wizard steps, granted
+rights, migration and the access page are described in [docs/ct-guests.md](../docs/ct-guests.md#setup). Changes and
+known limitations: [CHANGELOG.md](CHANGELOG.md).
+
+![Guest list](docs/images/guests-list-desktop.png)
+![Access page](docs/images/access-desktop.png)
+
+## Commands
+
+| Command | What |
+| --- | --- |
+| `npm run dev` | Dev server in demo mode: fake ChurchTools with invented data, `?role=admin` (admin and operator), `?role=manager`, `?role=operator-setup` (the wizard). `npm run dev -- --mode real` uses a real instance (see Configuration below). |
+| `npm run check` | lint, typecheck, unit tests, build (what CI runs) |
+| `npm run test:browser` | Playwright tests against the demo mode |
+| `npm run docs:screenshots` | rewrites `docs/images/` from the demo mode |
+| `npm run test:contract` | live contract run against the test instance jeremia, not in CI, not run live yet ([docs/testing.md](../docs/testing.md#the-extensions-contract-run)) |
+| `npm run deploy` | build and package into `releases/` |
+
+## Development
 
 ### Prerequisites
 
@@ -91,7 +112,7 @@ This command will:
 
 You can find the package in the `releases` directory.
 
-## API
+## ChurchTools API
 
 Following endpoints are available. Permissions are possible per route. Types are documented in `ct-types.d.ts` (CustomModuleCreate, CustomModuleDataCategoryCreate, CustomModuleDataValueCreate)
 

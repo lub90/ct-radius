@@ -3,7 +3,7 @@
  * (`gast-k7m2p`, `gast-q3x9a`, `gast-semester`, `gast-beamer-saal`, one expired); their dates are relative to `now`
  * so that the pills always look right. Plain data and pure functions, nothing runs at the top level.
  */
-import type { CtValue, Permissions } from 'ct-utils';
+import type { CtApi, CtValue, Permissions } from 'ct-utils';
 import type { FakeCtSeed } from 'ct-utils/fake';
 
 export type DemoRole = 'admin' | 'manager' | 'operator-setup';
@@ -41,6 +41,28 @@ const HAND_GRANTS: NonNullable<FakeCtSeed['grants']> = [
     { domainType: 'group_role', domainId: ADMIN_ROLE, right: 'view' },
     ...['view custom category', 'view custom data', 'edit custom data'].map((right) => ({ domainType: 'group_role' as const, domainId: ADMIN_ROLE, right, ids: [1, 3] })),
 ];
+
+/**
+ * The rights of an installation the wizard has set up, as the rights table gives them (spec section 5), so that the
+ * demo admin's rights check finds nothing to repair. Role IDs: `ADMIN_ROLE`, `MANAGER_ROLE`.
+ */
+function wizardGrants(): NonNullable<FakeCtSeed['grants']> {
+    const group = (domainId: number, rights: Record<string, number[]>) => [
+        { domainType: 'group_role' as const, domainId, right: 'view' },
+        ...Object.entries(rights).map(([right, ids]) => ({ domainType: 'group_role' as const, domainId, right, ids })),
+    ];
+    const data = (rights: string[], ids: number[]) => Object.fromEntries(rights.map((r) => [r, ids]));
+    const write = ['create custom data', 'edit custom data', 'delete custom data'];
+    const view = ['view custom category', 'view custom data'];
+    return [
+        ...group(ADMIN_ROLE, { ...data(view, [1, 2, 3]), ...data(['create custom data', 'delete custom data'], [3]), 'edit custom data': [1, 2, 3] }),
+        ...group(MANAGER_ROLE, { ...data(view, [1, 3]), ...data(write, [3]) }),
+        { domainType: 'person', domainId: API_USER, right: 'view' },
+        ...Object.entries(data(view, [1, 3])).map(([right, ids]) => ({ domainType: 'person' as const, domainId: API_USER, right, ids })),
+        // The operator (O1), granted by the wizard to the administrator who ran it.
+        ...Object.entries(data([...view, ...write], [1, 2, 3])).map(([right, ids]) => ({ domainType: 'person' as const, domainId: ME, right, ids })),
+    ];
+}
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -92,7 +114,7 @@ export function demoSeed(role: DemoRole, now: Date): FakeCtSeed {
         role === 'manager'
             ? { ...NO_RIGHTS, view: true, 'view custom category': [1, 3], 'view custom data': [1, 3], 'create custom data': [3], 'edit custom data': [3], 'delete custom data': [3] }
             : role === 'admin'
-              ? { ...NO_RIGHTS, view: true, 'view custom category': all, 'view custom data': all, 'create custom data': [3], 'edit custom data': all, 'delete custom data': [3] }
+              ? { ...NO_RIGHTS, view: true, 'create custom category': true, 'view custom category': all, 'view custom data': all, 'create custom data': all, 'edit custom data': all, 'delete custom data': all }
               : { ...NO_RIGHTS, view: true, 'create custom category': true };
     return {
         moduleKey: 'ctradius',
@@ -114,6 +136,18 @@ export function demoSeed(role: DemoRole, now: Date): FakeCtSeed {
         permissions,
         viewAllGroups: setup,
         viewGroupIds: [ADMINS, MANAGERS],
-        ...(setup ? { superAdminIds: [ME], grants: HAND_GRANTS } : {}),
+        // The demo admin is also the operator (a super admin who ran the wizard): the rights check and the API user's
+        // name work. The manager sees only what a manager sees.
+        ...(setup ? { superAdminIds: [ME], grants: HAND_GRANTS } : role === 'admin' ? { superAdminIds: [ME], grants: wizardGrants() } : {}),
     };
+}
+
+/**
+ * The one right of the admin setup the fake's seed can't hold: `churchgroup:view group` on the managers group (table
+ * row A4), granted to the admins' role. Only for the demo admin; started right away, ahead of the app's first request.
+ */
+export async function grantDemoGroupView(ct: CtApi): Promise<void> {
+    const authId = (await ct.permissionDefinitions()).get('churchgroup:view group');
+    if (authId === undefined) return;
+    await ct.applyPermissions([{ domainType: 'group_role', domainId: ADMIN_ROLE, operation: 'save', authId, dataId: [MANAGERS] }]);
 }

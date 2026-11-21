@@ -59,18 +59,15 @@ test('guests: list, form, result', async ({ page }) => {
     await shot(page, 'guest-result');
 });
 
-test('manager: guest list', async ({ page }) => {
-    await open(page, 'manager', 'guests');
-    await expect(page.locator('[data-test=guest-card]').first()).toBeVisible();
-    await shot(page, 'guests-list-manager');
-});
-
 test('settings and access', async ({ page }) => {
     await open(page, 'admin', 'settings');
     await expect(page.getByText('Zettel & Teilen').first()).toBeVisible();
     await shot(page, 'settings');
     await open(page, 'admin', 'settings/access');
     await expect(page.locator('main')).toContainText('WLAN-Admins');
+    // The demo admin is also the operator: wait for the rights check and the API user's name.
+    await expect(page.locator('[data-test=rights-check]')).toContainText('Alles wie vorgesehen');
+    await expect(page.locator('[data-test=api-user]')).toContainText('Radius Server');
     await shot(page, 'access');
 });
 

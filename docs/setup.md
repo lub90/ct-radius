@@ -24,6 +24,8 @@ Create a new ChurchTools user (the name is only for identification and will not 
 - See all persons and their usernames  
 - See all groups and their members (at least the groups configured in `wifiAccessGroups` and `vlanMapping`: ct-radius reads these groups and their members every 15 minutes, and the refresh fails without this right)  
 
+If you use guests (the [ct-guests](./ct-guests.md) module), this user also needs read access to the ctradius extension's data (`view` on the module, view category and view data on the categories `settings` and `guests`). **You don't grant these by hand:** the extension's setup wizard grants them to the person you pick in its step 5 (see [ct-guests Setup](./ct-guests.md#setup)). The group-read rights above stay yours to give.
+
 This user needs no rights on the categories of the [ct-pass-store extension](https://github.com/lub90/ct-pass-store) any more (previously it had to be added as a `Read Access User`). ct-radius now gets the encrypted passwords from the ct-pass-store backend as its own registered machine client, see [Create the machine client key](#create-the-machine-client-key-and-register-it-in-ct-pass-store) below.
 
 
