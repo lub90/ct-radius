@@ -11,7 +11,7 @@ import {
     vlanField
 } from "@/guests/guestRules";
 import { ALLOWED_CHARS, SYMBOLS } from "@/../../typescript/src/types/isAllowedString";
-import type { Settings } from "@/guests/guestRules";
+import type { Settings } from "@/model/schemas";
 
 function settings(over: Record<string, unknown> = {}): Settings {
     return {
@@ -23,7 +23,7 @@ function settings(over: Record<string, unknown> = {}): Settings {
         usernamePrefix: "g-",
         guestSSID: "guest",
         ...over
-    } as Settings;
+    } as unknown as Settings;
 }
 
 describe("vlanField", () => {
