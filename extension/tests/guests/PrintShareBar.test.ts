@@ -27,6 +27,7 @@ const button = (w: ReturnType<typeof mountBar>, label: string) => w.findAll('but
 
 afterEach(() => {
     document.body.innerHTML = '';
+    document.body.className = '';
 });
 
 describe('PrintShareBar', () => {
@@ -52,12 +53,36 @@ describe('PrintShareBar', () => {
         expect(seen).toContain('16.11.2026, 08:00 bis 18.11.2026, 22:00');
         expect(seen).not.toContain('Band');
         expect(seen).not.toMatch(/vlan/i);
+        // Phones return from print() before rendering: the slip stays until `afterprint`.
+        expect(document.body.querySelector('.print-slip')).not.toBeNull();
+        expect(document.body.classList.contains('ctr-printing')).toBe(true);
+        window.dispatchEvent(new Event('afterprint'));
+        await flushPromises();
         expect(document.body.querySelector('.print-slip')).toBeNull();
+        expect(document.body.classList.contains('ctr-printing')).toBe(false);
 
         await w.find('[role=switch]').trigger('click');
         await button(w, 'Zettel drucken').trigger('click');
         await flushPromises();
         expect(seen).toContain('Band');
+    });
+
+    it('ends the print after 60 s without `afterprint`', async () => {
+        vi.useFakeTimers();
+        try {
+            const w = mountBar(guest(), { print: vi.fn() });
+            await button(w, 'Zettel drucken').trigger('click');
+            await flushPromises();
+            vi.advanceTimersByTime(59_000);
+            await flushPromises();
+            expect(document.body.querySelector('.print-slip')).not.toBeNull();
+            vi.advanceTimersByTime(1_000);
+            await flushPromises();
+            expect(document.body.querySelector('.print-slip')).toBeNull();
+            expect(document.body.classList.contains('ctr-printing')).toBe(false);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('shares the text, with the note when toggled, and shows a status', async () => {
