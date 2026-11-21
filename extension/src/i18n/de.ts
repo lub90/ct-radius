@@ -14,4 +14,12 @@ export default {
         intro: 'Informationen zu dieser Erweiterung.',
         extensionVersion: 'Version der Erweiterung: {version}',
     },
+    status: {
+        active: 'Aktiv bis {to}',
+        upcoming: 'Ab {from} · bis {to}',
+        upcomingOpen: 'Ab {from}',
+        expired: 'Abgelaufen am {to}',
+        permanentSince: 'Dauerzugang · seit {date}',
+        permanentFrom: 'Dauerzugang · ab {from}',
+    },
 };
