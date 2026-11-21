@@ -16,7 +16,7 @@ known limitations: [CHANGELOG.md](CHANGELOG.md).
 
 | Command | What |
 | --- | --- |
-| `npm run dev` | Dev server in demo mode: fake ChurchTools with invented data, `?role=admin` (plain admin), `?role=manager`, `?role=operator` (set up, super admin with the wizard's rights), `?role=operator-setup` (the wizard). `npm run dev -- --mode real` uses a real instance (see Configuration below). |
+| `npm run dev` | Dev server in demo mode: fake ChurchTools with invented data, `?role=admin` (plain admin), `?role=manager`, `?role=operator` (set up, super admin with the wizard's rights), `?role=operator-setup` (the wizard). Demo mode only: running the dev server against a real instance is not supported (see Configuration below). |
 | `npm run check` | lint, typecheck, unit tests, build (what CI runs) |
 | `npm run test:browser` | Playwright tests against the demo mode |
 | `npm run docs:screenshots` | rewrites `docs/images/` from the demo mode |
@@ -51,35 +51,21 @@ The container includes the tools mentioned in the prerequisites pre-installed an
 
 ## Configuration
 
-Copy `.env-example` to `.env` and fill in your data.
-
-In the `.env` file, configure the necessary constants for your project. This file is included in `.gitignore` to prevent sensitive data from being committed to version control.
+None for development: `npm run dev` runs in demo mode only, against an in-memory fake ChurchTools with invented
+data; no request leaves the browser. Running the dev server against a real ChurchTools instance (a dev proxy with
+login) is not ported to this version, so `--mode real` and `.env`/`VITE_*` values have no working setup; see the
+known limitations in [CHANGELOG.md](CHANGELOG.md). To try the extension with real data, build and install it
+(`npm run deploy`).
 
 ## Development and Deployment
 
 ### Development Server
 
-Start a development server with hot-reload:
+Start the development server in demo mode, with hot-reload:
 
 ```bash
 npm run dev
 ```
-
-> **Note:** For local development, make sure to configure CORS in your ChurchTools
-> instance to allow requests from your local development server
-> (typically `http://localhost:5173`).
-> This can be done in the ChurchTools admin settings under:
-> "System Settings" > "Integrations" > "API" > "Cross-Origin Resource Sharing"
->
-> If login works in Chrome but not in Safari, the issue is usually that Safari has stricter cookie handling:
-> - Safari blocks `Secure; SameSite=None` cookies on `http://localhost` (Chrome allows them in dev).
-> - Safari also blocks cookies if the API is on another domain (third‑party cookies).
->
-> **Fix:**
-> 1. Use a Vite proxy so API calls go through your local server (`/api → https://xyz.church.tools`). This makes cookies look first‑party.
-> 2. Run your dev server with **HTTPS**. You can generate a local trusted certificate with [mkcert](https://github.com/FiloSottile/mkcert).
->
-> With proxy + HTTPS, Safari will accept and store cookies just like Chrome.
 
 ### Building for Production
 
