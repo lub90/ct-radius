@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'check-private.mjs');
 
 const baseEnv = { ...process.env, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' };
-for (const k of ['CT_PRIVATE_TERMS', 'CT_PASS_STORE_DIR', 'CT_FIXTURES_DIR', 'CT_PRIVATE_CHECK']) delete baseEnv[k];
+for (const k of ['CT_PRIVATE_TERMS', 'CT_PASS_STORE_DIR', 'CT_CONTRACT_CONFIG', 'CT_PRIVATE_CHECK']) delete baseEnv[k];
 const gitEnv = {
   ...baseEnv,
   GIT_AUTHOR_NAME: 'Test',
@@ -43,20 +43,19 @@ function makeRepo(t) {
   return repo;
 }
 
-// A pass-store directory with the three term sources; each part is optional.
-function makeStore(t, { terms, phpunit, fixtures }) {
+// A pass-store directory with the block list and, beside it, a contract.local.json; each part is optional.
+function makeStore(t, { terms, contract }) {
   const dir = tmp(t, 'check-private-store-');
   if (terms !== undefined) write(dir, '.private-terms', terms);
-  if (phpunit !== undefined) write(dir, 'backend/phpunit.xml', phpunit);
-  if (fixtures !== undefined) {
-    mkdirSync(join(dir, 'backend/tests/Contract/fixtures'), { recursive: true });
-    for (const [name, data] of Object.entries(fixtures)) write(dir, `backend/tests/Contract/fixtures/${name}`, JSON.stringify(data));
-  }
+  if (contract !== undefined) write(dir, 'contract.local.json', JSON.stringify(contract));
   return dir;
 }
 
+// The store's contract.local.json is passed as CT_CONTRACT_CONFIG (the repo root's own default never exists here).
 function run(repo, args, env = {}) {
-  const r = spawnSync('node', [SCRIPT, ...args], { cwd: repo, env: { ...baseEnv, ...env }, encoding: 'utf8' });
+  const full = { ...baseEnv, ...env };
+  if (full.CT_PASS_STORE_DIR && full.CT_CONTRACT_CONFIG === undefined) full.CT_CONTRACT_CONFIG = join(full.CT_PASS_STORE_DIR, 'contract.local.json');
+  const r = spawnSync('node', [SCRIPT, ...args], { cwd: repo, env: full, encoding: 'utf8' });
   return { code: r.status, out: r.stdout, err: r.stderr, all: r.stdout + r.stderr };
 }
 
@@ -68,7 +67,7 @@ function commitFile(repo, path, content) {
 
 test('hit is reported with entry number, not the term', (t) => {
   const repo = makeRepo(t);
-  const store = makeStore(t, { terms: '# comment\nzebraquill\n', phpunit: '<phpunit/>', fixtures: {} });
+  const store = makeStore(t, { terms: '# comment\nzebraquill\n', contract: {} });
   write(repo, 'notes.txt', 'one\nsee zebraquill here\n');
   git(repo, 'add', 'notes.txt');
   const r = run(repo, ['--staged'], { CT_PASS_STORE_DIR: store });
@@ -79,7 +78,7 @@ test('hit is reported with entry number, not the term', (t) => {
 
 test('spaced/dotted variants match', (t) => {
   const repo = makeRepo(t);
-  const store = makeStore(t, { terms: 'zebra quill\n', phpunit: '<phpunit/>', fixtures: {} });
+  const store = makeStore(t, { terms: 'zebra quill\n', contract: {} });
   write(repo, 'a.txt', 'Zebra.Quill\nzebra_quill\nZEBRA-QUILL\nzebraquill\nzebra  quill\nzebra quilt\n');
   git(repo, 'add', 'a.txt');
   const r = run(repo, ['--staged'], { CT_PASS_STORE_DIR: store });
@@ -92,7 +91,7 @@ test('spaced/dotted variants match', (t) => {
 
 test('allow glob suppresses a hit in a matching path only', (t) => {
   const repo = makeRepo(t);
-  const store = makeStore(t, { terms: 'zebraquill ## allow: LICENSE, docs/**\n', phpunit: '<phpunit/>', fixtures: {} });
+  const store = makeStore(t, { terms: 'zebraquill ## allow: LICENSE, docs/**\n', contract: {} });
   write(repo, 'LICENSE', 'zebraquill\n');
   write(repo, 'docs/deep/a.md', 'zebraquill\n');
   write(repo, 'src/a.txt', 'zebraquill\n');
@@ -102,47 +101,51 @@ test('allow glob suppresses a hit in a matching path only', (t) => {
   assert.equal(r.out.trim(), 'src/a.txt:1: matches block list entry #1');
 });
 
-test('fixture username "churchtools" is skipped and counted', (t) => {
+test('contract person "churchtools" is skipped and counted', (t) => {
   const repo = makeRepo(t);
   const store = makeStore(t, {
     terms: '',
-    phpunit: '<phpunit/>',
-    fixtures: { 'users.json': { users: [{ username: 'ChurchTools', firstName: 'Bo' }, { email: 'admin' }] } },
+    contract: { normals: [{ username: 'ChurchTools', firstName: 'Bo' }], operator: { email: 'admin' } },
   });
   write(repo, 'a.txt', 'login as churchtools, admin, Bo\n');
   git(repo, 'add', 'a.txt');
   const r = run(repo, ['--staged'], { CT_PASS_STORE_DIR: store });
   assert.equal(r.code, 0);
-  assert.match(r.all, /skipped 3 generic fixture terms/);
+  assert.match(r.all, /skipped 3 generic contract terms/);
 });
 
-test('fixture names become terms', (t) => {
+test('contract persons become terms', (t) => {
   const repo = makeRepo(t);
   const store = makeStore(t, {
     terms: '',
-    phpunit: '<phpunit/>',
-    fixtures: { 'users.json': { users: [{ lastName: 'Quillmeyer', password: 'ignoredvalue' }] } },
+    contract: {
+      operator: { firstName: 'Zebrafant', token: 'ignoredvalue' },
+      normals: [{ username: 'quillmeyer' }, { username: 'test' }],
+      admin: { username: 'admin' },
+    },
   });
-  write(repo, 'a.txt', 'Quillmeyer and ignoredvalue\n');
+  write(repo, 'a.txt', 'Quillmeyer\nzebrafant\nignoredvalue, test, admin\n');
   git(repo, 'add', 'a.txt');
   const r = run(repo, ['--staged'], { CT_PASS_STORE_DIR: store });
   assert.equal(r.code, 1);
-  assert.match(r.out, /^a\.txt:1: matches fixture entry #1$/m);
-  assert.doesNotMatch(r.all, /quillmeyer/i);
+  assert.match(r.out, /^a\.txt:1: matches contract person entry #\d$/m);
+  assert.match(r.out, /^a\.txt:2: matches contract person entry #\d$/m);
+  assert.doesNotMatch(r.out, /a\.txt:3/);
+  assert.match(r.all, /skipped 2 generic contract terms/);
+  assert.doesNotMatch(r.all, /quillmeyer|zebrafant/i);
 });
 
-test('phpunit host becomes a term', (t) => {
+test('contract host becomes a term', (t) => {
   const repo = makeRepo(t);
   const store = makeStore(t, {
     terms: '',
-    phpunit: '<phpunit><php><env name="CT_API_URL" value="https://inventedhost.example.test/api"/><env name="X" value="plainvalue"/></php></phpunit>',
-    fixtures: {},
+    contract: { apiUrl: 'https://inventedhost.example.test/api', serviceToken: 'plainvalue' },
   });
   write(repo, 'a.txt', 'url: inventedhost.example.test\nplainvalue\n');
   git(repo, 'add', 'a.txt');
   const r = run(repo, ['--staged'], { CT_PASS_STORE_DIR: store });
   assert.equal(r.code, 1);
-  assert.match(r.out, /^a\.txt:1: matches phpunit host entry #1$/m);
+  assert.match(r.out, /^a\.txt:1: matches contract host entry #1$/m);
   assert.doesNotMatch(r.out, /a\.txt:2/);
   assert.doesNotMatch(r.all, /inventedhost/);
 });
@@ -155,6 +158,28 @@ test('--staged with unreadable sources exits 2', (t) => {
   const r = run(repo, ['--staged'], { CT_PASS_STORE_DIR: store });
   assert.equal(r.code, 2);
   assert.match(r.err, /CT_PRIVATE_CHECK=skip/);
+});
+
+test('--staged with only the contract file missing exits 2', (t) => {
+  const repo = makeRepo(t);
+  const store = makeStore(t, { terms: 'zebraquill\n' });
+  write(repo, 'a.txt', 'x\n');
+  git(repo, 'add', 'a.txt');
+  const r = run(repo, ['--staged'], { CT_PASS_STORE_DIR: store });
+  assert.equal(r.code, 2);
+  assert.match(r.err, /contract\.local\.json/);
+  assert.equal(run(repo, ['--staged'], { CT_PASS_STORE_DIR: store, CT_PRIVATE_CHECK: 'skip' }).code, 0);
+});
+
+test('an unparsable contract file is unreadable, its content never shown', (t) => {
+  const repo = makeRepo(t);
+  const store = makeStore(t, { terms: 'zebraquill\n' });
+  write(store, 'contract.local.json', '{"serviceToken": "zzsecretzz",');
+  write(repo, 'a.txt', 'x\n');
+  git(repo, 'add', 'a.txt');
+  const r = run(repo, ['--staged'], { CT_PASS_STORE_DIR: store });
+  assert.equal(r.code, 2);
+  assert.doesNotMatch(r.all, /zzsecretzz/);
 });
 
 test('CT_PRIVATE_CHECK=skip exits 0 with a warning', (t) => {
@@ -212,7 +237,7 @@ test('CI mode accepts www, forum and your and still flags look-alikes and deeper
 
 test('--staged accepts www, forum and your and flags look-alikes', (t) => {
   const repo = makeRepo(t);
-  const store = makeStore(t, { terms: 'zebraquill\n', phpunit: '<phpunit/>', fixtures: {} });
+  const store = makeStore(t, { terms: 'zebraquill\n', contract: {} });
   write(repo, 'ok.md', ALLOWED_LABELS.map((l) => `https://${host(l)}/\n`).join(''));
   git(repo, 'add', 'ok.md');
   assert.equal(run(repo, ['--staged'], { CT_PASS_STORE_DIR: store }).code, 0);
@@ -227,7 +252,7 @@ test('--staged accepts www, forum and your and flags look-alikes', (t) => {
 
 test('--range checks only the commits in the range', (t) => {
   const repo = makeRepo(t);
-  const store = makeStore(t, { terms: 'zebraquill\n', phpunit: '<phpunit/>', fixtures: {} });
+  const store = makeStore(t, { terms: 'zebraquill\n', contract: {} });
   commitFile(repo, 'base.txt', 'base\n');
   commitFile(repo, 'old.txt', 'zebraquill\n');
   commitFile(repo, 'new.txt', 'fine\n');
@@ -240,7 +265,7 @@ test('--range checks only the commits in the range', (t) => {
 
 test('an empty file and a binary file with a term in the name are caught by path, without printing it', (t) => {
   const repo = makeRepo(t);
-  const store = makeStore(t, { terms: 'zebraquill\n', phpunit: '<phpunit/>', fixtures: {} });
+  const store = makeStore(t, { terms: 'zebraquill\n', contract: {} });
   write(repo, 'zebraquill-empty.txt', '');
   writeFileSync(join(repo, 'zebraquill.bin'), Buffer.from([0, 1, 2, 0, 255]));
   git(repo, 'add', '.');
@@ -253,7 +278,7 @@ test('an empty file and a binary file with a term in the name are caught by path
 
 test('a term in a file name is not printed in line reports either', (t) => {
   const repo = makeRepo(t);
-  const store = makeStore(t, { terms: 'zebraquill\n', phpunit: '<phpunit/>', fixtures: {} });
+  const store = makeStore(t, { terms: 'zebraquill\n', contract: {} });
   write(repo, 'zebraquill.txt', 'zebraquill\n');
   git(repo, 'add', '.');
   const r = run(repo, ['--staged'], { CT_PASS_STORE_DIR: store });
@@ -264,24 +289,23 @@ test('a term in a file name is not printed in line reports either', (t) => {
 
 test('one missing source: --staged exits 2, --all warns and still checks', (t) => {
   const repo = makeRepo(t);
-  const store = makeStore(t, { terms: 'zebraquill\n', fixtures: {} }); // no phpunit.xml
+  const store = makeStore(t, { terms: 'zebraquill\n' }); // no contract.local.json
   commitFile(repo, 'a.txt', 'fine\n');
   write(repo, 'b.txt', 'x\n');
   git(repo, 'add', 'b.txt');
   const staged = run(repo, ['--staged'], { CT_PASS_STORE_DIR: store });
   assert.equal(staged.code, 2);
-  assert.match(staged.err, /cannot read phpunit\.xml/);
+  assert.match(staged.err, /cannot read contract\.local\.json/);
   const all = run(repo, ['--all'], { CT_PASS_STORE_DIR: store });
   assert.equal(all.code, 0);
-  assert.match(all.err, /cannot read phpunit\.xml/);
+  assert.match(all.err, /cannot read contract\.local\.json/);
 });
 
 test('a source without any term is noted', (t) => {
   const repo = makeRepo(t);
-  const store = makeStore(t, { terms: 'zebraquill\n', phpunit: '<phpunit><env name="A" value="plain"/></phpunit>', fixtures: {} });
+  const store = makeStore(t, { terms: 'zebraquill\n', contract: { serviceToken: 'plain' } });
   commitFile(repo, 'a.txt', 'fine\n');
   const r = run(repo, ['--all'], { CT_PASS_STORE_DIR: store });
   assert.equal(r.code, 0);
-  assert.match(r.err, /phpunit\.xml yields no terms/);
-  assert.match(r.err, /contract fixtures yields no terms/);
+  assert.match(r.err, /contract\.local\.json yields no terms/);
 });
