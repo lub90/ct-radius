@@ -78,7 +78,8 @@ describe('App frame', () => {
     it('operator in setup-needed gets the setup route component on any path', async () => {
         const wrapper = await mountAt('/guests', { settings: 'missing', role: 'admin', operator: true });
         expect(wrapper.text()).not.toContain(WAITING);
-        expect(wrapper.text()).toContain('Diese Seite wird noch gebaut.');
+        expect(wrapper.text()).toContain('Einrichtung');
+        expect(wrapper.text()).toContain('Der Assistent richtet ct-radius in ChurchTools ein');
     });
 
     it('reload() moves setup-needed to admin once settings are ok', async () => {

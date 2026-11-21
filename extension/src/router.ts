@@ -11,7 +11,7 @@ import GuestSettingsView from './settings/GuestSettingsView.vue';
 import SettingsView from './settings/SettingsView.vue';
 import SlipSettingsView from './settings/SlipSettingsView.vue';
 import VlanSettingsView from './settings/VlanSettingsView.vue';
-import PlaceholderView from './views/PlaceholderView.vue';
+import SetupView from './setup/SetupView.vue';
 
 declare module 'vue-router' {
     interface RouteMeta {
@@ -19,7 +19,6 @@ declare module 'vue-router' {
     }
 }
 
-// Pages of later tasks point to the placeholder until they replace it.
 const admin = { requires: 'admin' } as const;
 export const routes: RouteRecordRaw[] = [
     { path: '/', redirect: '/guests' },
@@ -32,7 +31,7 @@ export const routes: RouteRecordRaw[] = [
     { path: '/settings/vlans', component: VlanSettingsView, meta: admin },
     { path: '/settings/slip', component: SlipSettingsView, meta: admin },
     { path: '/settings/access', component: AccessView, meta: admin },
-    { path: '/settings/setup', component: PlaceholderView, meta: { requires: 'operator' } },
+    { path: '/settings/setup', component: SetupView, meta: { requires: 'operator' } },
     { path: '/about', component: AboutView },
     { path: '/:pathMatch(.*)*', component: NotFoundView },
 ];

@@ -1,0 +1,243 @@
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { ChurchToolsKv, type CtValue, type PermissionChange, type Permissions } from 'ct-utils';
+import { createFakeChurchTools, type FakeCtSeed } from 'ct-utils/fake';
+import { describe, expect, it, vi } from 'vitest';
+import { ref } from 'vue';
+import { createMemoryHistory } from 'vue-router';
+import { SERVICES_KEY, type Services } from '@/app/services';
+import { APP_STATE_KEY, type AppStateHandle } from '@/app/useAppState';
+import { createAppI18n } from '@/i18n';
+import { createAppRouter } from '@/router';
+import SetupView from '@/setup/SetupView.vue';
+import { RadiusStore } from '@/store/repository';
+
+const MODULE = 7;
+const OPERATOR = 1;
+const TECHNIK = 12;
+const API_USER = 9;
+const OPERATOR_RIGHTS: Permissions = {
+    view: true, 'create custom category': true, 'view custom category': [], 'edit custom category': [], 'delete custom category': [],
+    'view custom data': [], 'create custom data': [], 'edit custom data': [], 'delete custom data': [],
+};
+
+/** Today's settings value, as the old extension stored it (fields of f055c96), byte for byte. */
+const LEGACY_SETTINGS =
+    '{"allowedVlans":[{"id":30,"name":"Gäste"},{"id":40,"name":"Technik"}],"defaultVlan":30,"vlanRequired":true,"passwordLength":10,"usernameLength":5,"usernamePrefix":"gast-","guestSSID":"Gemeinde-Gast","specialChars":"!?"}';
+/** Three guests in the old ISO format (a permanent guest didn't exist before the rework). */
+const GUESTS = [
+    '{"username":"gast-a1b2c","password":"Xy7!pQ2mZr","valid":{"from":"2026-11-01T09:00:00.000Z","to":"2026-11-30T22:00:00.000Z"},"assignedVlan":30,"comment":"Jugendfreizeit"}',
+    '{"username":"gast-k7m2p","password":"aB3?cD4eF5","valid":{"from":"2025-01-01T00:00:00.000Z","to":"2025-01-02T00:00:00.000Z"}}',
+    '{"username": "gast-q3x9a", "password": "pW9!zz", "valid": {"from": "2026-12-20T08:00:00.000Z", "to": "2027-01-05T16:00:00.000Z"}, "assignedVlan": 40}',
+];
+
+function legacyInstance() {
+    const values: CtValue[] = [{ id: 1, dataCategoryId: 1, value: LEGACY_SETTINGS }, ...GUESTS.map((value, i) => ({ id: 2 + i, dataCategoryId: 3, value }))];
+    const seed: FakeCtSeed = {
+        moduleKey: 'ctradius',
+        moduleId: MODULE,
+        currentPersonId: OPERATOR,
+        persons: [
+            { id: OPERATOR, firstName: 'Olga', lastName: 'Operator' },
+            { id: 4, firstName: 'Tina', lastName: 'Technik' },
+            { id: API_USER, firstName: 'Radius', lastName: 'Server' },
+        ],
+        groups: [{ id: TECHNIK, name: 'Technik', memberIds: [4] }],
+        groupRoles: [{ id: 120, groupId: TECHNIK, isDefault: true }],
+        // Today: `settings` and `guests`, no `access`.
+        categories: [{ id: 1, name: 'settings', shorty: 'settings' }, { id: 3, name: 'guests', shorty: 'guests' }],
+        values,
+        permissions: OPERATOR_RIGHTS,
+        superAdminIds: [OPERATOR],
+        // Rights granted by hand: „Technik“ manages guests and settings, the API user reads both.
+        grants: [
+            { domainType: 'group_role', domainId: 120, right: 'view' },
+            { domainType: 'group_role', domainId: 120, right: 'view custom category', ids: [1, 3] },
+            { domainType: 'group_role', domainId: 120, right: 'view custom data', ids: [1, 3] },
+            { domainType: 'group_role', domainId: 120, right: 'edit custom data', ids: [1, 3] },
+            { domainType: 'group_role', domainId: 120, right: 'create custom data', ids: [3] },
+            { domainType: 'group_role', domainId: 120, right: 'delete custom data', ids: [3] },
+            { domainType: 'person', domainId: API_USER, right: 'view custom category', ids: [1, 3] },
+            { domainType: 'person', domainId: API_USER, right: 'view custom data', ids: [1, 3] },
+        ],
+    };
+    return createFakeChurchTools(seed);
+}
+
+async function mountWizard(ct: ReturnType<typeof legacyInstance>) {
+    const store = new RadiusStore(new ChurchToolsKv(ct, 'ctradius'));
+    const router = createAppRouter(createMemoryHistory());
+    await router.push('/settings/setup');
+    const reload = vi.fn(async () => {});
+    const handle = { operator: ref(true), reload } as unknown as AppStateHandle;
+    const services = { ct, store, language: 'de' } as unknown as Services;
+    const wrapper = mount(SetupView, {
+        global: { plugins: [createAppI18n('de'), router], provide: { [SERVICES_KEY as symbol]: services, [APP_STATE_KEY as symbol]: handle } },
+        attachTo: document.body,
+    });
+    await settle();
+    return { wrapper, store, router, reload };
+}
+
+async function settle() {
+    for (let i = 0; i < 5; i++) await flushPromises();
+}
+const title = (w: VueWrapper) => w.find('[data-test=step-title]').text();
+const click = async (w: VueWrapper, selector: string) => {
+    await w.find(selector).trigger('click');
+    await settle();
+};
+const sentChanges = (ct: ReturnType<typeof legacyInstance>) => {
+    const sent: PermissionChange[] = [];
+    const apply = ct.applyPermissions.bind(ct);
+    vi.spyOn(ct, 'applyPermissions').mockImplementation(async (c) => {
+        sent.push(...c);
+        return apply(c);
+    });
+    return sent;
+};
+
+describe('SetupView: migrating an existing installation', () => {
+    it('adopts today\'s settings and guests: guests byte-for-byte unchanged, settings with schema 1, access with both groups', async () => {
+        const ct = legacyInstance();
+        const sent = sentChanges(ct);
+        const { wrapper, store, reload } = await mountWizard(ct);
+
+        // Step 2: the operator can't see the categories yet; `access` is missing.
+        expect(title(wrapper)).toBe('Schritt 2 von 7: Kategorien');
+        await click(wrapper, '[data-test=categories-run]');
+
+        // Step 3: the hand-granted group is offered and chosen.
+        expect(title(wrapper)).toBe('Schritt 3 von 7: Admin-Gruppe');
+        const suggestion = wrapper.find(`[data-test=suggestion-${TECHNIK}]`);
+        expect(suggestion.exists()).toBe(true);
+        expect(suggestion.text()).toContain('Technik');
+        await suggestion.find('input').setValue(true);
+        await click(wrapper, '[data-test=group-submit]');
+
+        // Step 4: a new managers group (the admins' group isn't offered again).
+        expect(title(wrapper)).toBe('Schritt 4 von 7: WLAN-Verwalter-Gruppe');
+        expect(wrapper.find(`[data-test=suggestion-${TECHNIK}]`).exists()).toBe(false);
+        await wrapper.find('[data-test=kind-new] input').setValue(true);
+        expect((wrapper.find('[data-test=group-name]').element as HTMLInputElement).value).toBe('WLAN-Verwalter');
+        await click(wrapper, '[data-test=group-submit]');
+        const groupsStored = await store.readAccess();
+        expect(groupsStored.state).toBe('ok');
+
+        // Step 5: the API user, picked with the person search.
+        expect(title(wrapper)).toBe('Schritt 5 von 7: ct-radius-API-Nutzer');
+        const search = wrapper.find('input[role=combobox]');
+        await search.setValue('Radius');
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await settle();
+        await wrapper.find('[role=option]').trigger('click');
+        await click(wrapper, '[data-test=api-user-submit]');
+
+        // Step 6: prefilled from the legacy value.
+        expect(title(wrapper)).toBe('Schritt 6 von 7: Gäste & VLANs & Zettel');
+        const value = (sel: string) => (wrapper.find(`[data-test=${sel}]`).element as HTMLInputElement).value;
+        expect(value('prefix')).toBe('gast-');
+        expect(value('usernameLength')).toBe('5');
+        expect(value('passwordLength')).toBe('10');
+        expect(value('specialChars')).toBe('!?');
+        expect(value('ssid')).toBe('Gemeinde-Gast');
+        expect(wrapper.findAll('[data-test=vlan-row]')).toHaveLength(2);
+        await click(wrapper, '[data-test=settings-submit]');
+
+        // Step 7: grant, check, settings last.
+        expect(title(wrapper)).toBe('Schritt 7 von 7: Fertig');
+        await click(wrapper, '[data-test=finish]');
+        expect(wrapper.find('[data-test=finished]').exists()).toBe(true);
+
+        // Guests: byte-for-byte the same values, same IDs, nothing else in the category.
+        const guests = ct.dumpValues().filter((v) => v.dataCategoryId === 3);
+        expect(guests).toEqual(GUESTS.map((value, i) => ({ id: 2 + i, dataCategoryId: 3, value })));
+        // Settings: the old value rewritten in place with schema 1 and every old field.
+        const settings = ct.dumpValues().filter((v) => v.dataCategoryId === 1);
+        expect(settings).toHaveLength(1);
+        expect(settings[0]!.id).toBe(1);
+        expect(JSON.parse(settings[0]!.value)).toEqual({ ...JSON.parse(LEGACY_SETTINGS), schema: 1, revision: 1, slip: {} });
+        // Access: both groups and the API user.
+        const access = await store.readAccess();
+        if (access.state !== 'ok') throw new Error(access.state);
+        expect(access.value.groups.admins.groupId).toBe(TECHNIK);
+        expect(access.value.groups.guestManagers.groupId).not.toBe(TECHNIK);
+        expect(access.value.apiUser).toEqual({ personId: API_USER });
+        // The wizard never revokes.
+        expect(sent.length).toBeGreaterThan(0);
+        expect(sent.filter((c) => c.operation !== 'save')).toEqual([]);
+
+        await click(wrapper, '[data-test=to-guests]');
+        expect(reload).toHaveBeenCalled();
+        wrapper.unmount();
+    });
+
+    it('a re-run on a set-up install starts at step 6, prefilled, and finishes with the loaded revision', async () => {
+        const ct = legacyInstance();
+        const first = await mountWizard(ct);
+        await click(first.wrapper, '[data-test=categories-run]');
+        await first.wrapper.find(`[data-test=suggestion-${TECHNIK}] input`).setValue(true);
+        await click(first.wrapper, '[data-test=group-submit]');
+        await first.wrapper.find('[data-test=kind-new] input').setValue(true);
+        await click(first.wrapper, '[data-test=group-submit]');
+        await first.wrapper.find('input[role=combobox]').setValue('Radius');
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await settle();
+        await first.wrapper.find('[role=option]').trigger('click');
+        await click(first.wrapper, '[data-test=api-user-submit]');
+        await click(first.wrapper, '[data-test=settings-submit]');
+        await click(first.wrapper, '[data-test=finish]');
+        first.wrapper.unmount();
+
+        const { wrapper } = await mountWizard(ct);
+        expect(title(wrapper)).toBe('Schritt 6 von 7: Gäste & VLANs & Zettel');
+        expect((wrapper.find('[data-test=prefix]').element as HTMLInputElement).value).toBe('gast-');
+        await wrapper.find('[data-test=heading]').setValue('Willkommen');
+        await click(wrapper, '[data-test=settings-submit]');
+        await click(wrapper, '[data-test=finish]');
+        expect(wrapper.find('[data-test=finished]').exists()).toBe(true);
+        const settings = JSON.parse(ct.dumpValues().find((v) => v.dataCategoryId === 1)!.value);
+        expect(settings).toMatchObject({ schema: 1, revision: 2, usernamePrefix: 'gast-', slip: { heading: 'Willkommen' } });
+        wrapper.unmount();
+    });
+});
+
+describe('SetupView: resuming', () => {
+    it('a stored admin group that was deleted is chosen again; the stored managers group is kept', async () => {
+        const ct = legacyInstance();
+        const first = await mountWizard(ct);
+        await click(first.wrapper, '[data-test=categories-run]');
+        await first.wrapper.find(`[data-test=suggestion-${TECHNIK}] input`).setValue(true);
+        await click(first.wrapper, '[data-test=group-submit]');
+        await first.wrapper.find('[data-test=kind-new] input').setValue(true);
+        await click(first.wrapper, '[data-test=group-submit]');
+        first.wrapper.unmount();
+        const before = await first.store.readAccess();
+        if (before.state !== 'ok') throw new Error(before.state);
+        await ct.deleteGroup(TECHNIK);
+
+        const { wrapper, store } = await mountWizard(ct);
+        expect(title(wrapper)).toBe('Schritt 3 von 7: Admin-Gruppe');
+        await wrapper.find('[data-test=kind-new] input').setValue(true);
+        await click(wrapper, '[data-test=group-submit]');
+        expect(title(wrapper)).toBe('Schritt 5 von 7: ct-radius-API-Nutzer');
+        const after = await store.readAccess();
+        if (after.state !== 'ok') throw new Error(after.state);
+        expect(after.value.groups.guestManagers).toEqual(before.value.groups.guestManagers);
+        expect(after.value.groups.admins.groupId).not.toBe(TECHNIK);
+        // The new admin group has the operator as its first member.
+        expect(ct.memberRoles(after.value.groups.admins.groupId).map((m) => m.personId)).toEqual([OPERATOR]);
+        expect(wrapper.text()).toContain('In ChurchTools angelegt');
+        wrapper.unmount();
+    });
+});
+
+describe('SetupView: requirements', () => {
+    it('someone who is no operator sees step 1 with what is missing', async () => {
+        const ct = legacyInstance();
+        ct.setPermissions({ ...OPERATOR_RIGHTS, view: false });
+        const { wrapper } = await mountWizard(ct);
+        expect(title(wrapper)).toBe('Schritt 1 von 7: Voraussetzungen');
+        expect(wrapper.text()).toContain('view');
+        wrapper.unmount();
+    });
+});
