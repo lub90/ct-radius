@@ -44,7 +44,8 @@ export const RIGHTS: readonly RightRow[] = Object.freeze([
     { id: 'M1', holder: 'guestManagers', module: MODULE, key: 'view', on: null },
     ...rows('M2', 'guestManagers', VIEW_DATA, ['settings', 'guests']),
     ...rows('M3', 'guestManagers', WRITE_DATA, ['guests']),
-    // R1: the ct-radius API user (a person), read only
+    // R0/R1: the ct-radius API user (a person), read only; module view per ruling R5 (docs/testing.md)
+    { id: 'R0', holder: 'apiUser', module: MODULE, key: 'view', on: null },
     ...rows('R1', 'apiUser', VIEW_DATA, ['settings', 'guests']),
     // O1: the operator; listed so the check doesn't report it, never granted by the wizard
     ...rows('O1', 'operator', [...VIEW_DATA, ...WRITE_DATA], ALL),
