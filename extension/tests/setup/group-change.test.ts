@@ -125,6 +125,51 @@ describe('changeGroup', () => {
         expect((await accessOf(store)).groups.admins.groupId).toBe(OTHER);
     });
 
+    it('a grant ChurchTools ignores (204, nothing held) stops at grant: no access saved, nothing revoked', async () => {
+        vi.useFakeTimers();
+        try {
+            const { ct, store, applySpy, saveSpy, log } = await setup();
+            const apply = applySpy.getMockImplementation()!;
+            applySpy.mockImplementation(async (changes) => {
+                if (changes.every((c) => c.operation === 'save')) {
+                    log.push('grant-ignored');
+                    return;
+                }
+                return apply(changes);
+            });
+            const before = await ct.domainPermissions('group_role', 100);
+            const run = changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS).catch((e: unknown) => e);
+            await vi.runAllTimersAsync();
+            const error = (await run) as GroupChangeError;
+            expect(error).toBeInstanceOf(GroupChangeError);
+            expect(error.step).toBe('grant');
+            expect(error.newGroupId).toBe(OTHER);
+            expect(saveSpy).not.toHaveBeenCalled();
+            expect(log).not.toContain('revoke');
+            expect((await accessOf(store)).groups.admins.groupId).toBe(ADMINS);
+            expect(await ct.domainPermissions('group_role', 100)).toEqual(before);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('a grant that shows up only on a later read (rights cache) is waited for, then the change goes on', async () => {
+        vi.useFakeTimers();
+        try {
+            const { ct, store, steps } = await setup();
+            const read = ct.domainPermissions.bind(ct);
+            let late = 2;
+            vi.spyOn(ct, 'domainPermissions').mockImplementation(async (type, id) => (type === 'group_role' && id === 120 && late-- > 0 ? [] : read(type, id)));
+            const run = changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS);
+            await vi.runAllTimersAsync();
+            const result = await run;
+            expect(steps()).toEqual(['grant', 'save', 'revoke']);
+            expect(result.groups.admins.groupId).toBe(OTHER);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('a new admins group gets the members given; a failure after creating it names the group for the next try', async () => {
         const { ct, store, applySpy } = await setup();
         const apply = applySpy.getMockImplementation()!;

@@ -4,7 +4,7 @@
  * the grant on the new group and the revoke on the old one are built from the same rows (`changesFor`), so nothing
  * outside the table is ever removed (spec 8.6), and no group is ever deleted.
  *
- * Order: grant on the new group → `access` holds the new group → revoke the table's rows from the old group. An
+ * Order: grant on the new group (read back: ChurchTools can answer 204 for a grant it ignores) → `access` holds the new group → revoke the table's rows from the old group. An
  * interruption leaves too many rights, never too few; the rights check shows what's left.
  *
  * Resumable: every step decides from ChurchTools and `access` what is still to do. The grant is a `save` (granting
@@ -130,6 +130,42 @@ function stillHeld(table: PermissionChange[], current: ReadonlyMap<number, Domai
     });
 }
 
+/** The grant was answered with success, but the roles don't hold it when read back (ChurchTools ignored it). */
+export class GrantNotHeldError extends Error {
+    readonly missing: PermissionChange[];
+    constructor(missing: PermissionChange[]) {
+        super(`ChurchTools doesn't show ${missing.length} granted right(s) on the new group's roles`);
+        this.name = 'GrantNotHeldError';
+        this.missing = missing;
+    }
+}
+
+/** The grant's changes the roles don't hold now: a flag not held, or a selected ID not among the role's. */
+function notHeld(grant: PermissionChange[], current: ReadonlyMap<number, DomainRight[]>): PermissionChange[] {
+    return grant.filter((c) => {
+        const held = current.get(c.domainId)?.find((r) => r.authId === c.authId);
+        if (!held) return true;
+        return c.dataId !== undefined && c.dataId.some((id) => !(held.dataId ?? []).includes(id));
+    });
+}
+
+/**
+ * Reads the grant back before anything is saved or revoked: ChurchTools can answer success for a grant it ignores.
+ * A grant not visible yet (rights cache) is read again after the retry waits; still missing: `GrantNotHeldError`.
+ */
+async function verifyGrant(ct: CtApi, grant: PermissionChange[]): Promise<void> {
+    await withRightsRetry(
+        async () => {
+            const current = new Map<number, DomainRight[]>();
+            for (const id of new Set(grant.map((c) => c.domainId))) current.set(id, await ct.domainPermissions('group_role', id));
+            const missing = notHeld(grant, current);
+            if (missing.length > 0) throw new GrantNotHeldError(missing);
+        },
+        undefined,
+        (e) => e instanceof GrantNotHeldError,
+    );
+}
+
 async function apply(ct: CtApi, changes: PermissionChange[]): Promise<void> {
     for (const part of chunked(changes)) await withRightsRetry(() => ct.applyPermissions(part));
 }
@@ -199,6 +235,7 @@ export async function changeGroup(
         const managersAfter = role === 'guestManagers' ? target.groupId : otherGroupId;
         const grant = [...rowsOf(role, target.roleIds, ids, managersAfter), ...(role === 'guestManagers' ? a4(adminRoleIds, ids, target.groupId) : [])];
         await apply(ct, grant);
+        await verifyGrant(ct, grant);
 
         step = 'save';
         let saved = access;
