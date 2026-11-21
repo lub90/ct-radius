@@ -82,6 +82,35 @@ describe('saveSettings', () => {
     });
 });
 
+describe('saving over an invalid value with expectedRevision null', () => {
+    it('overwrites invalid settings in place', async () => {
+        const kv = seeded({ settings: ['not json'] });
+        const store = new RadiusStore(kv);
+        const id = (await kv.values('settings'))[0]!.id;
+        expect((await store.saveSettings(settingsInput, null)).revision).toBe(1);
+        const after = await kv.values('settings');
+        expect(after).toHaveLength(1);
+        expect(after[0]!.id).toBe(id);
+        expect(await store.readSettings()).toMatchObject({ state: 'ok', valueId: id, value: { revision: 1 } });
+    });
+    it('overwrites invalid access in place', async () => {
+        const kv = seeded({ access: [JSON.stringify({ groups: {} })] });
+        const store = new RadiusStore(kv);
+        const id = (await kv.values('access'))[0]!.id;
+        const input = { groups: { admins: { groupId: 1 }, guestManagers: { groupId: 2 } } };
+        expect((await store.saveAccess(input, null)).revision).toBe(1);
+        const after = await kv.values('access');
+        expect(after).toHaveLength(1);
+        expect(after[0]!.id).toBe(id);
+        expect(await store.readAccess()).toMatchObject({ state: 'ok', valueId: id });
+    });
+    it('still conflicts on an ok value without writing', async () => {
+        const kv = seeded({ settings: [JSON.stringify(current)] });
+        await expect(new RadiusStore(kv).saveSettings(settingsInput, null)).rejects.toBeInstanceOf(ConflictError);
+        expect(kv.writes).toHaveLength(0);
+    });
+});
+
 describe('saveAccess', () => {
     const input = { groups: { admins: { groupId: 1 }, guestManagers: { groupId: 2 } } };
     it('creates and increments', async () => {
