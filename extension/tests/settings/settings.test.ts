@@ -114,6 +114,22 @@ describe('Gäste', () => {
     });
 });
 
+describe('Gäste: clearing the optional field', () => {
+    it('removes specialChars from the stored value and shows it empty', async () => {
+        const { wrapper, store } = await setup(GuestSettingsView, { extra: { specialChars: '!?' } });
+        expect((wrapper.find('[data-test=specialChars]').element as HTMLInputElement).value).toBe('!?');
+        await wrapper.find('[data-test=specialChars]').setValue('');
+        await submit(wrapper);
+        const read = await store.readSettings();
+        if (read.state !== 'ok') throw new Error('not ok');
+        expect(read.value.specialChars).toBeUndefined();
+        expect((wrapper.find('[data-test=specialChars]').element as HTMLInputElement).value).toBe('');
+        expect(wrapper.find('[data-test=saved]').exists()).toBe(true);
+        await wrapper.find('[data-test=prefix]').setValue('x-');
+        expect(wrapper.find('[data-test=saved]').exists()).toBe(false);
+    });
+});
+
 describe('VLANs', () => {
     it('shows the config.json reminder', async () => {
         const { wrapper } = await setup(VlanSettingsView);
