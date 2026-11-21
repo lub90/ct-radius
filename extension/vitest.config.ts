@@ -13,6 +13,8 @@ export default defineConfig({
         // ct-extension-utils ships .vue/.ts source: Vitest has to transform it, not load it as an external.
         server: { deps: { inline: ['ct-extension-utils'] } },
         include: ['tests/**/*.test.ts'],
+        // The live contract run (vitest.contract.config.ts, `npm run test:contract`) never runs here.
+        exclude: ['tests/contract/**', '**/node_modules/**'],
         passWithNoTests: false,
     },
 });

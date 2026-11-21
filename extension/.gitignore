@@ -26,3 +26,6 @@ dist-ssr
 releases
 test-results
 playwright-report
+
+# Contract run: the operator-rights snapshot of an unfinished run
+tests/contract/.cache
