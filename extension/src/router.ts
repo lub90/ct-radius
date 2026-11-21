@@ -2,6 +2,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw, type RouterHistory
 import type { RouteRequirement } from './app/app-state';
 import { BASE_PATH } from './config';
 import AboutView from './views/AboutView.vue';
+import AccessView from './settings/AccessView.vue';
 import GuestFormView from './guests/GuestFormView.vue';
 import GuestListView from './guests/GuestListView.vue';
 import GuestResultView from './guests/GuestResultView.vue';
@@ -30,7 +31,7 @@ export const routes: RouteRecordRaw[] = [
     { path: '/settings/guests', component: GuestSettingsView, meta: admin },
     { path: '/settings/vlans', component: VlanSettingsView, meta: admin },
     { path: '/settings/slip', component: SlipSettingsView, meta: admin },
-    { path: '/settings/access', component: PlaceholderView, meta: admin },
+    { path: '/settings/access', component: AccessView, meta: admin },
     { path: '/settings/setup', component: PlaceholderView, meta: { requires: 'operator' } },
     { path: '/about', component: AboutView },
     { path: '/:pathMatch(.*)*', component: NotFoundView },

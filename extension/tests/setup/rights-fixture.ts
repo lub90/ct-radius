@@ -18,8 +18,9 @@ const CATEGORIES = { settings: 1, access: 2, guests: 3 };
 
 /** Operator 1 (super admin with own view + create custom category) and person 2 in admins (roles 100, 101);
  *  person 3 in managers (role 110); person 4 in another group (role 120); API user 9. */
-export function instance(over: { groups?: { id: number; name: string; memberIds: number[] }[] } = {}) {
+export function instance(over: { groups?: { id: number; name: string; memberIds: number[] }[]; viewAllGroups?: boolean } = {}) {
     return createFakeChurchTools({
+        ...(over.viewAllGroups ? { viewAllGroups: true } : {}),
         moduleKey: 'ctradius',
         moduleId: 7,
         currentPersonId: OPERATOR,
