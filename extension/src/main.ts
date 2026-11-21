@@ -10,7 +10,11 @@ import { createAppRouter } from './router';
 const language = pickLanguage(navigator.languages);
 // Demo mode is the default of `npm run dev`; every production build uses the real systems.
 // The condition must stay literal here: Vite replaces it with `false` in a build, which drops `dev/` from the bundle.
-const services = import.meta.env.DEV && import.meta.env.MODE !== 'real' ? startDemo(language) : createServices(language);
-const app = createApp(App).use(createAppI18n(services.language)).use(createAppRouter());
-provideServices(services, app);
-app.mount('#app');
+async function start(): Promise<void> {
+    const services = import.meta.env.DEV && import.meta.env.MODE !== 'real' ? await startDemo(language) : createServices(language);
+    const app = createApp(App).use(createAppI18n(services.language)).use(createAppRouter());
+    provideServices(services, app);
+    app.mount('#app');
+}
+
+void start();

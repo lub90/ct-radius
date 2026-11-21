@@ -60,12 +60,12 @@ test('guests: list, form, result', async ({ page }) => {
 });
 
 test('settings and access', async ({ page }) => {
-    await open(page, 'admin', 'settings');
+    await open(page, 'operator', 'settings');
     await expect(page.getByText('Zettel & Teilen').first()).toBeVisible();
     await shot(page, 'settings');
-    await open(page, 'admin', 'settings/access');
+    await open(page, 'operator', 'settings/access');
     await expect(page.locator('main')).toContainText('WLAN-Admins');
-    // The demo admin is also the operator: wait for the rights check and the API user's name.
+    // The demo operator is also the operator: wait for the rights check and the API user's name.
     await expect(page.locator('[data-test=rights-check]')).toContainText('Alles wie vorgesehen');
     await expect(page.locator('[data-test=api-user]')).toContainText('Radius Server');
     await shot(page, 'access');

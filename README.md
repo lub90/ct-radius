@@ -31,7 +31,7 @@ Additionally, a ChurchTools extension (`extension/`, see [ct-guests](./docs/ct-g
 
 - 🔀 **On-demand VLAN selection by username suffix:** Users can request a specific VLAN by appending `#VLAN_ID` to their username (e.g., `alice#30`). If permitted by the ChurchTools configuration, they are placed into that VLAN - ideal for roles like caretakers who occasionally need access to internal, non-internet networks while typically using the standard WiFi.
 
-- 🧳 **Guest access via ChurchTools extension:** Admins or office staff (two roles: admins and WiFi managers) can issue time-limited or permanent WiFi credentials for seminar participants, guest speakers or devices without a ChurchTools person, print them as a slip or share them as text - granting the right level of access without compromising overall security. Directly from within ChurchTools; a setup wizard installs and migrates the extension. See [ct-guests](./docs/ct-guests.md#setup).
+- 🧳 **Guest access via ChurchTools extension:** Admins or office staff (two roles: admins and WiFi managers) can issue time-limited or permanent WiFi credentials for seminar participants, guest speakers or devices without a ChurchTools person, print them as a slip or share them as text - granting the right level of access without compromising overall security. Directly from within ChurchTools. A setup wizard installs and migrates the extension. See [ct-guests](./docs/ct-guests.md#setup).
 
 - 🧭 **Planned: Rich policy rules beyond groups:** VLAN assignment and access decisions based not only on groups, but also additional ChurchTools attributes like user status or location - enabling fine-grained, context-aware network policies.
 
