@@ -207,7 +207,8 @@ once and can be repeated (retry on the short-lived 403 after a new right, as ct-
 4. **WLAN-Verwalter-Gruppe**: new or existing.
 5. **ct-radius-API-Nutzer**: pick the person (`PersonPicker`) whose token the ct-radius server uses.
 6. **Gäste & VLANs & Zettel**: initial settings; with an existing `settings` value, prefilled from it.
-7. **Fertig**: grant the rights table, write `access` last (so "set up" means a valid `access`), run the rights check.
+7. **Fertig**: grant the rights table (`save` only), run the rights check, write `settings` with `schema` last.
+   (`access` is written as soon as both groups exist, after step 4, and gets `apiUser` after step 5.)
 
 "Set up" = `settings` carries the new `schema` and validates. The wizard writes `access` first and `settings` (with
 `schema`) last, so everyone who can read `settings` (admins, managers, API user) can tell, and nobody but admins needs
