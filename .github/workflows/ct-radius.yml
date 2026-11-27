@@ -46,6 +46,11 @@ jobs:
           cache: npm
           cache-dependency-path: typescript/package-lock.json
 
+      # No lockfile may resolve a package over git+ssh: runners have no SSH key.
+      - name: Check lockfiles resolve over https
+        working-directory: .
+        run: node scripts/check-lockfiles.mjs
+
       - name: Install dependencies
         run: npm ci
 

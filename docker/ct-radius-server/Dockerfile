@@ -6,10 +6,16 @@ FROM ct-radius-base AS build
 
 WORKDIR /app
 
+# ct-utils is a git dependency (github:lub90/ct-utils#v0.1.0, resolved over https in the lockfile): npm clones it
+# and builds it on install, so git and the CA certificates are needed here. Only this stage gets git: the runtime
+# stage receives the finished node_modules below and never runs npm, so it needs neither git nor network access.
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+
 # Copy package files
 COPY ./typescript/package*.json ./
 
-# Install ALL dependencies (including dev)
+# Install ALL dependencies (including dev; ct-utils builds itself with the typescript from its own dev dependencies)
 RUN npm ci
 
 # Copy source
@@ -18,6 +24,9 @@ COPY ./typescript/src ./src
 
 # Build TypeScript → dist/
 RUN npm run build
+
+# Drop the dev dependencies; the remaining node_modules (ct-utils included) is copied to the runtime stage
+RUN npm prune --omit=dev
 
 
 # ============================
@@ -33,8 +42,8 @@ WORKDIR /ct-radius
 # Copy package files
 COPY ./typescript/package*.json ./
 
-# Install ONLY production dependencies
-RUN npm ci --omit=dev
+# Production dependencies only, installed in the build stage (see the git note there)
+COPY --from=build /app/node_modules ./node_modules
 
 # Copy compiled output
 COPY --from=build /app/dist ./dist
