@@ -28,7 +28,8 @@ const DEFAULT_PAGE_SIZE = 100;
 
 /**
  * A https stand-in for the ChurchTools REST API under `/api`, with the shapes ct-radius' loaders read:
- * paged `{ data, meta.pagination }` lists for persons and group members, extension modules with categories and values.
+ * paged `{ data, meta.pagination }` lists for persons and group members, extension modules with categories and values
+ * (an unknown module key answers `400 validation.integer`).
  * Every request needs `Authorization: Login <token>`, otherwise the answer is a 401 like ChurchTools gives.
  */
 export class FakeChurchTools {
@@ -193,7 +194,9 @@ export class FakeChurchTools {
       }
     } else if ((m = path.match(/^\/custommodules\/([^/]+)$/))) {
       const id = this.resolveModule(m[1]!);
-      if (id === undefined) this.send(res, 404, { message: "Module not found" });
+      // ChurchTools reads an unknown key as a numeric ID and answers 400 (shape as in ct-utils v0.1.0's fake)
+      if (id === undefined && !/^\d+$/.test(m[1]!)) this.send(res, 400, { message: "validation.integer" });
+      else if (id === undefined) this.send(res, 404, { message: "Module not found" });
       else this.send(res, 200, { data: { id, shorty: [...this.modules].find(([, v]) => v === id)![0], name: "Fake extension" } });
     } else if ((m = path.match(/^\/custommodules\/(\d+)\/customdatacategories$/))) {
       const moduleId = Number(m[1]);

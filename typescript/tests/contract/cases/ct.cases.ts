@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { ExtensionData } from "../../../src/ct-utils/lib/ExtensionData.js";
+import { createCtApi } from "ct-utils";
 import type { ContractCase, CtTarget } from "./types.js";
 
 const statusOf = (error: any): number | undefined => error?.response?.status ?? error?.status;
@@ -92,7 +92,16 @@ export const ctCases: ContractCase<CtTarget>[] = [
     }
   },
   {
-    name: "the extension module, its guest category and the guest value are read as ExtensionData reads them (value is a JSON string)",
+    name: "unknown module key answers 400",
+    async run({ client }) {
+      // ct-utils' moduleId (and so both loaders) relies on it: an unknown key is null, not a 404
+      const error = await rejection(client.get("/custommodules/ct-radius-contract-no-such-module"));
+      assert.equal(statusOf(error), 400);
+      assert.equal(await createCtApi(client, "ct-radius-contract-no-such-module").moduleId("ct-radius-contract-no-such-module"), null);
+    }
+  },
+  {
+    name: "the extension module, its guest category and the guest value are read as the guests loader reads them (value is a JSON string)",
     async run({ client, extensionKey, guestCategoryShorty, guestValueName }) {
       const module: any = await client.get(`/custommodules/${extensionKey}`);
       assert.ok(Number.isInteger(module.id), "module has an integer id");
@@ -103,7 +112,11 @@ export const ctCases: ContractCase<CtTarget>[] = [
       assert.ok(Number.isInteger(category.id));
       assert.equal(category.customModuleId, module.id);
 
-      const values: any[] = await new ExtensionData(client, extensionKey).getCategoryData(guestCategoryShorty);
+      const api = createCtApi(client, extensionKey);
+      assert.equal(await api.moduleId(extensionKey), module.id);
+      const listed = (await api.categories(module.id)).find((c) => c.name === guestCategoryShorty);
+      assert.equal(listed?.id, category.id, "ct-utils lists the guest category by name");
+      const values = await api.values(module.id, category.id);
       assert.ok(Array.isArray(values));
       const usernames = values.map((v) => {
         assert.equal(typeof v.value, "string", "value is a JSON string");
@@ -115,9 +128,14 @@ export const ctCases: ContractCase<CtTarget>[] = [
   {
     name: "the ctradius settings category is readable",
     async run({ client, extensionKey }) {
-      const entry = await new ExtensionData(client, extensionKey).getCategoryData("settings", true);
-      assert.equal(typeof entry.value, "string", "settings value is a JSON string");
-      assert.equal(typeof JSON.parse(entry.value).usernamePrefix, "string", "settings carry a string usernamePrefix");
+      const api = createCtApi(client, extensionKey);
+      const moduleId = await api.moduleId(extensionKey);
+      assert.ok(moduleId !== null, "the extension module exists");
+      const category = (await api.categories(moduleId)).find((c) => c.name === "settings");
+      assert.ok(category, "settings category is listed");
+      const values = await api.values(moduleId, category.id);
+      assert.equal(values.length, 1, "settings hold exactly one value");
+      assert.equal(typeof JSON.parse(values[0]!.value).usernamePrefix, "string", "settings carry a string usernamePrefix");
     }
   }
 ];

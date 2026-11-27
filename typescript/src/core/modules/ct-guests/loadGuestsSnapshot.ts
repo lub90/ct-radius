@@ -1,7 +1,8 @@
 import type pino from "pino";
 import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
 import type { SnapshotLoad } from "../../cache/SnapshotCache.js";
-import { ExtensionData } from "../../../ct-utils/lib/ExtensionData.js";
+import { createCtApi, type CtValue } from "ct-utils";
+import { CtStepError, ctStep } from "../../ctStep.js";
 import type { GuestUser } from "./GuestUser.js";
 import { GuestUserSchema } from "./GuestUser.js";
 import { isAllowedString } from "../../../types/isAllowedString.js";
@@ -73,26 +74,37 @@ function warnAboutPasswordChars(guest: GuestUser, logger: pino.Logger): void {
   }
 }
 
+/** The step named in this loader's errors. */
+const STEP = "ct-guests";
+
+/**
+ * The guest category's values. A missing module or category, a 403 or any other error throws a `CtStepError` naming
+ * the step, the method and the path.
+ */
+async function loadGuestValues(client: ChurchToolsClientType): Promise<CtValue[]> {
+  const key = CT_GUESTS.EXTENSION_KEY;
+  const api = createCtApi(client, key);
+  const modulePath = `/custommodules/${key}`;
+  const moduleId = await ctStep(STEP, "GET", modulePath, () => api.moduleId(key));
+  if (moduleId === null) throw new CtStepError(STEP, "GET", modulePath, "module not found");
+  const categoriesPath = `/custommodules/${moduleId}/customdatacategories`;
+  const categories = await ctStep(STEP, "GET", categoriesPath, () => api.categories(moduleId));
+  const category = categories.find((c) => c.name === CT_GUESTS.CATEGORY_NAME);
+  if (category === undefined) throw new CtStepError(STEP, "GET", categoriesPath, `category "${CT_GUESTS.CATEGORY_NAME}" not found`);
+  return ctStep(STEP, "GET", `${categoriesPath}/${category.id}/customdatavalues`, () => api.values(moduleId, category.id));
+}
+
 /**
  * Loads all guests of the ctradius extension in one go. Faulty single records are skipped and logged. Throws when
- * the answer isn't a list, when no record of a non-empty list is valid, or on any load failure (also
- * when the extension or the category is missing), so a cache keeps its old snapshot. An empty list is valid.
+ * no record of a non-empty list is valid, or on any load failure (also when the extension or the category is
+ * missing), so a cache keeps its old snapshot. An empty list is valid.
  */
 export async function loadGuestsSnapshot(
   client: ChurchToolsClientType,
   logger: pino.Logger,
   rules: VlanRules
 ): Promise<SnapshotLoad<GuestUser>> {
-  let rawData: any[];
-  try {
-    // getCategoryData() fails on a missing category itself, so there is no separate hasCategory() call.
-    rawData = await new ExtensionData(client, CT_GUESTS.EXTENSION_KEY).getCategoryData(CT_GUESTS.CATEGORY_NAME, false);
-  } catch (error) {
-    throw new Error(`Failed to load guest data from ChurchTools: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  if (!Array.isArray(rawData)) {
-    throw new Error("Guest user data must be an array");
-  }
+  const rawData = await loadGuestValues(client);
 
   const byName = new Map<string, GuestUser[]>();
   const skippedNames = new Set<string>();

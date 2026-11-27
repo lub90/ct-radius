@@ -1,7 +1,8 @@
 import type pino from "pino";
 import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
 import type { SnapshotLoad } from "../../cache/SnapshotCache.js";
-import { ExtensionData } from "../../../ct-utils/lib/ExtensionData.js";
+import { createCtApi } from "ct-utils";
+import { CtStepError, ctStep } from "../../ctStep.js";
 import type { CtGroupsConfig } from "./CtGroupsConfigSchema.js";
 
 export interface GroupsEntry {
@@ -38,7 +39,11 @@ const sortedIds = (ids: number[]): number[] => [...ids].sort((a, b) => a - b);
 
 const normalize = (name: string): string => name.trim().toLowerCase();
 
-const httpStatus = (error: any): number | undefined => error?.response?.status ?? error?.status;
+/** The step named in this loader's errors. */
+const STEP = "ct-groups";
+/** The ctradius extension's module, which holds the `settings` category (the guest prefix). */
+const CTRADIUS_MODULE_KEY = "ctradius";
+const SETTINGS_CATEGORY_NAME = "settings";
 
 /**
  * One configured group's member list. A deleted group counts as empty, so one stale group ID in the config doesn't
@@ -48,11 +53,12 @@ const httpStatus = (error: any): number | undefined => error?.response?.status ?
  * other failure (403 of a group that exists or can't be looked up, an answer that isn't a list) fails the refresh.
  */
 async function loadMembers(client: ChurchToolsClientType, groupId: number, logger: pino.Logger): Promise<any[]> {
+  const path = `/groups/${groupId}/members`;
   let members: unknown;
   try {
-    members = await client.getAllPages(`/groups/${groupId}/members`);
+    members = await ctStep(STEP, "GET", path, () => client.getAllPages(path));
   } catch (error) {
-    const status = httpStatus(error);
+    const status = error instanceof CtStepError ? error.status : undefined;
     if (status === 404 || (status === 403 && (await groupIsGone(client, groupId)))) {
       logger.error(
         { groupId },
@@ -60,8 +66,7 @@ async function loadMembers(client: ChurchToolsClientType, groupId: number, logge
       );
       return [];
     }
-    const reason = status !== undefined ? `HTTP ${status}` : error instanceof Error ? error.message : String(error);
-    throw new Error(`Loading the members of group ${groupId} failed: ${reason}`, { cause: error });
+    throw error;
   }
   if (!Array.isArray(members)) {
     throw new Error(`Unrecognized members answer for group ${groupId}`);
@@ -71,11 +76,12 @@ async function loadMembers(client: ChurchToolsClientType, groupId: number, logge
 
 /** Whether `GET /groups/{id}` answers 404 (the group is deleted or never existed); any other outcome is false. */
 async function groupIsGone(client: ChurchToolsClientType, groupId: number): Promise<boolean> {
+  const path = `/groups/${groupId}`;
   try {
-    await client.get(`/groups/${groupId}`);
+    await ctStep(STEP, "GET", path, () => client.get(path));
     return false;
   } catch (error) {
-    return httpStatus(error) === 404;
+    return error instanceof CtStepError && error.status === 404;
   }
 }
 
@@ -87,30 +93,30 @@ function memberPersonId(member: any): number | undefined {
   return id;
 }
 
-function isNotFound(error: any): boolean {
-  return (
-    error?.response?.status === 404 ||
-    error?.status === 404 ||
-    (typeof error?.message === "string" &&
-      (/Category ".*" not found\./.test(error.message) ||
-        // zero values (never saved) or several (corrupt): ExtensionData's single-entry check
-        /^Expected exactly one entry in category/.test(error.message)))
-  );
-}
-
+/**
+ * The ct-radius settings' guest prefix (module `ctradius`, category `settings`, exactly one value). A missing category
+ * or a value count other than one (never saved, or a corrupt save) gives no prefix and a warning; anything else that
+ * goes wrong (no such module, no right to read the values, an HTTP or network error) fails the refresh.
+ */
 async function loadGuestPrefix(client: ChurchToolsClientType, logger: pino.Logger): Promise<string> {
-  let value: any;
-  try {
-    value = await new ExtensionData(client, "ctradius").getCategoryData("settings", true);
-  } catch (error) {
-    if (isNotFound(error)) {
-      logger.warn("ct-guests settings not found, assuming no guest prefix");
-      return "";
-    }
-    throw error;
+  const api = createCtApi(client, CTRADIUS_MODULE_KEY);
+  const modulePath = `/custommodules/${CTRADIUS_MODULE_KEY}`;
+  const moduleId = await ctStep(STEP, "GET", modulePath, () => api.moduleId(CTRADIUS_MODULE_KEY));
+  if (moduleId === null) throw new CtStepError(STEP, "GET", modulePath, "module not found");
+  const categoriesPath = `/custommodules/${moduleId}/customdatacategories`;
+  const categories = await ctStep(STEP, "GET", categoriesPath, () => api.categories(moduleId));
+  const category = categories.find((c) => c.name === SETTINGS_CATEGORY_NAME);
+  const values =
+    category === undefined
+      ? []
+      : await ctStep(STEP, "GET", `${categoriesPath}/${category.id}/customdatavalues`, () => api.values(moduleId, category.id));
+  const value = values.length === 1 ? values[0]!.value : undefined;
+  if (value === undefined) {
+    logger.warn("ct-guests settings not found, assuming no guest prefix");
+    return "";
   }
   try {
-    const prefix = JSON.parse(value?.value)?.usernamePrefix;
+    const prefix = JSON.parse(value)?.usernamePrefix;
     if (typeof prefix === "string") return normalize(prefix);
   } catch {
     // falls through to the warning
@@ -129,7 +135,7 @@ export async function loadGroupsSnapshot(
   groupIds: number[],
   logger: pino.Logger
 ): Promise<SnapshotLoad<GroupsEntry>> {
-  const persons: any[] = await client.getAllPages("/persons");
+  const persons: any[] = await ctStep(STEP, "GET", "/persons", () => client.getAllPages("/persons"));
 
   const idsByName = new Map<string, Set<number>>();
   for (const p of persons ?? []) {
