@@ -216,7 +216,9 @@ describe("guests from ChurchTools", () => {
     const valid = { from: new Date(Date.now() - day).toISOString(), to: new Date(Date.now() + day).toISOString() };
     ct.setValues(7, 71, [
       { id: 711, value: JSON.stringify({ username: "guest-ok", password: VALID_PW, valid }) },
-      { id: 712, value: '{"username":"g1","password":"SENTINEL-pw' }
+      { id: 712, value: '{"username":"g1","password":"SENTINEL-pw' },
+      // V8 quotes the input around an unexpected token in its message
+      { id: 713, value: '{"username":"g1","password":SENTINEL-pw2}' }
     ]);
     dir = tempDir("guests");
   });
@@ -232,10 +234,12 @@ describe("guests from ChurchTools", () => {
     const snapshot = await loadGuestsSnapshot(client, logger, { allowedVlans: [], vlansRequired: false });
     expect(Object.keys(snapshot.entries)).toEqual(["guest-ok"]);
     const log = text();
+    expect(() => JSON.parse('{"username":"g1","password":SENTINEL-pw2}'), "V8's own message quotes the value").toThrow(/SENTINEL-p/);
     expect(log).toMatch(/Guest record id 712 is invalid and skipped/);
+    expect(log).toMatch(/Guest record id 713 is invalid and skipped/);
     expect(log).not.toContain('"g1');
     expect(log).not.toContain('\\"g1');
-    expectNoSecret(log, ["SENTINEL-pw", VALID_PW, TOKEN], "skip warning");
+    expectNoSecret(log, ["SENTINEL-p", VALID_PW, TOKEN], "skip warning");
   });
 
   it("the guest cache, which holds the guest passwords, is readable by its owner only", async () => {

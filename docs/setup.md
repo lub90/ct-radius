@@ -90,7 +90,7 @@ Earlier versions loaded group data on demand. Now a second service, `ct-radius-r
 4. Make sure the ct-radius ChurchTools account can read the configured groups and their members (see "Create API user in ChurchTools").
 5. If ct-guests has `vlansRequired: true`, make sure `allowedVlans` lists your guest VLANs (the default is an empty list). Otherwise ct-radius refuses to start, so member logins fail too, not just guest logins (see [VLAN rules and checks](./ct-guests.md#vlan-rules-and-checks)).
 6. Start everything: `docker compose up -d`.
-7. Check `docker compose logs ct-radius-refresh`: every 15 minutes it should show one line per module with the message `Refresh of module ct-groups succeeded.` and `Refresh of module ct-guests succeeded.` (level `INFO`). A failure looks like `Refresh of module ct-groups failed: <reason>` (level `ERROR`), for example `Loading the members of group 71 failed: HTTP 403` when the account can't read a group; the old list stays in use until a refresh succeeds. The authorize log should no longer show reloads for known users.
+7. Check `docker compose logs ct-radius-refresh`: every 15 minutes it should show one line per module with the message `Refresh of module ct-groups succeeded.` and `Refresh of module ct-guests succeeded.` (level `INFO`). A failure looks like `Refresh of module ct-groups failed: <reason>` (level `ERROR`), for example `Loading the members of group 71 failed: HTTP 403` when the account can't read a group; the old list stays in use until a refresh succeeds. The authorize log should no longer show reloads for known users. To refresh by hand, run the command as uid 998 (`docker exec -u 998:998 ...`, see [Keep secrets out of logs and files](#keep-secrets-out-of-logs-and-files)).
 
 
 
@@ -307,6 +307,11 @@ ct-radius never writes a password, a token or a key passphrase into its logs (se
 - **Put secrets only into `var.env`**, never on a command line (`docker run -e NAME=value`, shell history, `ps`). `generate-necessary-files.sh` creates `var.env` and `clients.conf` readable by you only; `set-permissions.sh` then gives the container's group read access.
 - **Anyone who can run `docker` can read every secret** (`docker inspect` shows the variables from `var.env`). Give Docker access to administrators only.
 - **The guest snapshot holds the guest passwords in cleartext** (`/ct-radius/cache/guest-cache.sqlite` in the `ct-radius-cache` volume), as ChurchTools does. ct-radius keeps it readable by its owner only; don't copy it into backups or elsewhere.
+- **Run ct-radius commands in the container as the service user: `docker exec -u 998:998 ...`, or let the `ct-radius-refresh` service create the snapshots.** The snapshot files are readable by their owner only, and logins run as uid 998. A command run as root (`docker exec` without `-u`) hands a snapshot file it creates to the owner of the cache directory, so logins keep working, but other files it creates there would belong to root. For a manual refresh:
+
+  ```bash
+  docker exec -u 998:998 ct-radius-server node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/var.env
+  ```
 
 
 
