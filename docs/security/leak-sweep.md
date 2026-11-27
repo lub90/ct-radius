@@ -1,9 +1,9 @@
-# Leak sweep: server, backend client, shipped configs and scripts
+# Leak sweep: server, backend client, shipped configs and scripts, extension
 
 Where can a secret leave ct-radius? This page lists every pair of secret and sink that the server code, the
 ct-pass-store backend client, `keygen`, the shipped FreeRADIUS configs, the Docker files, the compose file and the
-setup scripts can produce, how each pair was checked, and the guard that keeps it that way. The extension is swept
-separately. No secret value is written here; the guards use invented sentinel values only.
+setup scripts and the extension can produce, how each pair was checked, and the guard that keeps it that way. The
+extension's pairs are the last block of the table. No secret value is written here; the guards use invented sentinel values only.
 
 Guards that run the code (`typescript/tests/guards/leakSweep.test.ts`, one `it` per row marked "possible") use the
 real code path against the HTTPS fakes in `typescript/tests/fakes/` and check every rendering of the result (error
@@ -11,7 +11,8 @@ message, `JSON.stringify`, `util.inspect`, pino's serializer and line, console o
 sentinel, `Login <sentinel>`, `Bearer <sentinel>` and a header named `Authorization`
 (`typescript/tests/helpers/leakCheck.ts`). Config and script findings are guarded by a static check in the same file
 (`switch on no password logging`) or by the e2e secret-in-log guard in `freeradius-configs/tests/run-eap-tests.sh`
-(`--real`), as the last column says.
+(`--real`), as the last column says. The extension's guards are `extension/tests/guards/leakSweep.test.ts` (the client and
+the store against a local HTTP server that fails the writes) and `leakSweep.views.test.ts` (the real views on top of it).
 
 Result values: **no leak** (checked, nothing found), **by design** (the secret must go there, and only there),
 **finding, fixed** (a real leak, fixed in the shipped file), **operator** (a setting of the operator's own
@@ -68,6 +69,17 @@ exec output); entrypoints and scripts (`set -x`, echoed variables, files written
 | TLS private key, its passphrase | `eap` (`$ENV{CT_RADIUS_PRIVATE_SERVER_KEY_PWD}`), the mounted key file | read; `set-permissions.sh` sets 640 root:freerad | no leak in production mode; FreeRADIUS' debug output shows its configuration | docs/setup.md warning (debug mode) |
 | contract credentials | output of the live contract run (developer only) | existing guards | no leak; not changed here | `tests/contract/live/redact.ts`, `tests/contract/live/console-guard.ts` |
 | usernames (not a secret) | `authorize.log`, command line errors | read | accepted: a user who types the password into the username field puts it into the log, as with any RADIUS server | none |
+| guest password (generated or typed) | error of a failed save: the axios error of a request that got no answer (network error, timeout) carried the request body in `config.data`; `JSON.stringify`, `util.inspect` and the console print it | guard: the real ct-utils client against a local server that drops or stalls the write; `createGuest` and `updateGuest` with a sentinel password; five renderings | **finding, fixed**: before, both the password and the `CSRF-Token` header were in the error (the views catch it and show a fixed text, but an uncaught throw or a later `console.error(e)` would have printed it). `createBrowserClient` (`extension/src/app/safeClient.ts`) removes body, session headers, `request`, `event` and `cause` from every failed request; status, message and code stay | `extension/tests/guards/leakSweep.test.ts`: `never carries the guest password or the CSRF token` (401, 403, 404, 500, drop, hang), `the scrubbed error still tells what happened` |
+| operator's ChurchTools session (the `CSRF-Token` header; the session cookie is the browser's and never in a script's reach) | the same error object, console | same guard | **finding, fixed** with the one above | same guards |
+| operator's ChurchTools session | error of an answered failure (401, 403, 404, 500) | same guard | no leak: ct-utils maps these to its own errors with ChurchTools' message and the status | same guards |
+| ChurchTools login token in ct-utils (`error.cause`) | the browser client has no login token (cookie session): `createClient` adds no `Authorization` header and no strip interceptor | read `createClient`; the XHR adapter's error has no `cause` | no leak in the browser; `error.cause` stays a ct-utils issue (server only, see above); the extension's scrub removes `cause` anyway | none needed |
+| guest password | the page while the form shows a failed save (text, markup, address, storage, title) | guard: `GuestFormView` mounted over the failing server, sentinel typed into the password field | no leak: a fixed message (`guestForm.saveError`) | `leakSweep.views.test.ts`: `a failed save shows no password in the error message`, `a failed update of a stored guest shows no password either` |
+| guest password, ChurchTools error objects | `console.*` | guard: create, update and delete failing against the server, every console method spied; static scan of `extension/src` | no leak: the extension makes no console call | `leakSweep.views.test.ts`: `no console call receives a ChurchTools error object with request data`, `the extension code has no console call, no storage and no address query` |
+| guest password | address, `localStorage`, `sessionStorage`, IndexedDB, cookies | read the router (`/guests/:id/done` holds the value id only); static scan of `extension/src`; storage checked in the guards | no leak: nothing is written to storage, no query string | `leakSweep.views.test.ts` (`the address of a saved guest holds the value id only`, static scan) |
+| guest password | the guest list, the result page, the printed slip, the share text and the clipboard | read the views; the list shows name, VLAN, note and status, never the password | by design: the result page, the slip and the share text carry it so the operator can hand it over, and only there; the slip stays in the page until `afterprint` | `tests/guests/PrintShareBar.test.ts`, `tests/guests/share.test.ts` |
+| settings values (SSID, prefix, VLANs, slip texts: not secret) | all sinks | read | not a secret; saved with the revision check | none |
+| dev credentials (`VITE_BASE_URL`, `VITE_USERNAME`, `VITE_PASSWORD`), the demo data and the fake | the built bundle (`dist/`) | `npm run build` runs `scripts/check-dist.mjs`: instance hosts, the `.env` values, private terms, `FAKE_MARKER` | no leak; no source maps are written (Vite's default) | `scripts/check-dist.test.mjs`; `leakSweep.views.test.ts`: `the build writes no source maps` |
+| guest password | demo screenshots in `docs/images`, e2e demo data | read | no leak: invented demo data from the fake | none |
 
 ## Findings
 
@@ -80,12 +92,19 @@ exec output); entrypoints and scripts (`set -x`, echoed variables, files written
    run commands in the container with `-u 998:998`.
 2. `setup/generate-necessary-files.sh` copied `var.env` and `clients.conf` readable for everyone before the operator
    fills in the secrets. Fixed: both are created with mode 600.
+3. Extension: a ChurchTools request that got no answer (network error, timeout) rejected with an axios error that held
+   the request body (a guest's password) and the `CSRF-Token` header in `config`, so `JSON.stringify`, `util.inspect`
+   and the console printed both. The views catch it and show fixed texts, so nothing reached the screen, but any
+   uncaught throw or future `console.error(e)` would have. Fixed in `extension/src/app/safeClient.ts`
+   (`createBrowserClient`, used by `createServices`): body, session headers, `request`, `event` and `cause` are removed
+   from failed requests; no login decision, call count or cache changes.
 
 ## Reported, not fixed here
 
 - ct-utils v0.1.0: `createClient`'s strip doesn't reach `error.cause` (a timed-out request keeps the aborted request
   with its `Authorization` header there). Worked around in ct-radius (`dropCause` in `churchtoolsSetup.ts`); the
-  extension and ct-pass-store use the same client.
+  extension and ct-pass-store use the same client. In the browser the client has no login token, so the missing
+  `cause` strip is harmless there; the extension scrubs the error itself (finding 3).
 - No further issue found in ct-utils or in ct-pass-store's backend for the pairs above.
 
 ## Operator settings
