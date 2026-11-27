@@ -17,7 +17,8 @@ hand.
 | Contract run | the same client code against a real ChurchTools instance with a local ct-pass-store backend | `cd typescript && npm run test:contract` | by hand only |
 
 The guards in `typescript/tests/guards/` (run with the unit tests) pin the results of the leak sweep: which secret can
-reach which log, error, output or file, and why it doesn't. The inventory is in
+reach which log, error, output or file, and why it doesn't. The extension has its own guards in
+`extension/tests/guards/` (client, views, console, bundle); they run with `npm test` there. The inventory is in
 [docs/security/leak-sweep.md](./security/leak-sweep.md).
 
 The workflows are `.github/workflows/ct-radius.yml` (typescript, freeradius-configs, setup, the guest part of the

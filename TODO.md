@@ -5,23 +5,24 @@ works. Last updated 2026-11-27.
 
 ## Security
 
-- [ ] **Token leak, full sweep on this branch.** The known leaks are fixed (`loggableError` in `SnapshotCache` and the
-  ct-utils `ExtensionData`/`Permissions`). Still to do: check every other path where a ChurchTools token, a backend
-  token, a password or a private key could reach a log, an exception message, a RADIUS reply or the extension UI, fix
-  what is found, and add guard tests. Note: `main` and `develop` still have the raw `console.error(…, error)` in
-  `ExtensionData.ts`; they get the fix with the later merge.
-- [ ] **Server on ct-utils v0.1.0.** `typescript/src/ct-utils/` is an old `git subtree` copy of
-  `github.com/lub90/ct-utils` (2026-01, `c7c7f56`) with a local patch for the leak. Upstream ct-utils v0.1.0 no longer
-  has `ExtensionData.ts`/`Permissions.ts`; it turns axios errors into its own error types (no request headers, so no
-  token), handles 429 with a retry time and checks IDs before requests. The ct-radius extension and ct-pass-store
-  already use it as `github:lub90/ct-utils#v0.1.0`. Move the server to it and drop the subtree copy.
+- [x] **Token leak, full sweep** (done): server and extension swept, inventory in `docs/security/leak-sweep.md`, guard
+  tests in `typescript/tests/guards/` and `extension/tests/guards/`; snapshot and generated secret files are owner-only.
+- [x] **Server on ct-utils v0.1.0** (done): `github:lub90/ct-utils#v0.1.0` over https, client from `createClient`,
+  settings and guests through `createCtApi`; the `typescript/src/ct-utils/` subtree copy is gone.
+- [ ] **ct-utils v0.1.0, upstream: `createClient`'s strip doesn't cover `error.cause`.** On a timeout the
+  `CanceledError` cause carries the `Authorization` header and the live request. Worked around in ct-radius by
+  `dropCause` in `typescript/src/core/churchtoolsSetup.ts`; remove it once fixed upstream. Affects ct-pass-store too.
+- [ ] **ct-utils v0.1.0, upstream: it strips only `Authorization`.** `config.data` (request body, e.g. passwords) and the
+  `CSRF-Token` header stay on network-error and timeout errors. Worked around in `extension/src/app/safeClient.ts`.
+  Affects ct-pass-store too.
 
 ## CI on GitHub
 
 - [ ] **All three workflows are red** (run of 2026-11-21 on `f03dc3d`):
   - `ct-radius` and `extension`: `npm ci` fails. Not reproducible locally (fresh checkout, empty npm cache, Node 24).
     Needs the CI log. Suspect: ct-utils v0.1.0 needed "the optional @emnapi entries newer npm requires for npm ci" in
-    its lockfile; the runner's npm may be newer than the local npm 11.6.2.
+    its lockfile; the runner's npm may be newer than the local npm 11.6.2. The `git+ssh` lockfile resolution of
+    ct-utils (no SSH key on the runner) was fixed and is the likely cause; stays open until a CI run confirms.
   - `secrets`: gitleaks 8.30.1 reports findings. Locally (gitleaks 8.21, which can't read `[[allowlists]]`) all 12
     findings are invented test material (test PEMs, the `Blubb…` test password in old `.env`/test files). Needs the CI
     log, or a local run of the pinned 8.30.1.
@@ -30,7 +31,9 @@ works. Last updated 2026-11-27.
 ## Real-world checks
 
 - [ ] **Build the Docker images** (`docker/ct-radius-base`, `docker/ct-radius-server`), also for arm64 (Raspberry Pi),
-  and start `setup/docker-compose.yml` including the refresh job. Nothing on this branch has been built as an image yet.
+  and start `setup/docker-compose.yml` including the refresh job. Nothing on this branch has been built as an image yet. Unverified for lack of Docker access: the image build with
+  the ct-utils git dependency (git in the build stage, pruned `node_modules` copied over) and the root-run chown of the
+  snapshot files to the cache dir's owner inside the real container.
 - [ ] Walk through `docs/setup.md` (fresh install and upgrade) against the built image.
 - [ ] Real phones and access points: logins with and without FreeRADIUS' answer cache, VLAN assignment, guests.
 - [ ] Measure a login on a cache miss (target well under ~2 s) and a full refresh against the real instance.
