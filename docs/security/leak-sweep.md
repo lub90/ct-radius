@@ -1,0 +1,92 @@
+# Leak sweep: server, backend client, shipped configs and scripts
+
+Where can a secret leave ct-radius? This page lists every pair of secret and sink that the server code, the
+ct-pass-store backend client, `keygen`, the shipped FreeRADIUS configs, the Docker files, the compose file and the
+setup scripts can produce, how each pair was checked, and the guard that keeps it that way. The extension is swept
+separately. No secret value is written here; the guards use invented sentinel values only.
+
+Guards that run the code (`typescript/tests/guards/leakSweep.test.ts`, one `it` per row marked "possible") use the
+real code path against the HTTPS fakes in `typescript/tests/fakes/` and check every rendering of the result (error
+message, `JSON.stringify`, `util.inspect`, pino's serializer and line, console output, the RADIUS answer) for the
+sentinel, `Login <sentinel>`, `Bearer <sentinel>` and a header named `Authorization`
+(`typescript/tests/helpers/leakCheck.ts`). Config and script findings are guarded by a static check in the same file
+(`switch on no password logging`) or by the e2e secret-in-log guard in `freeradius-configs/tests/run-eap-tests.sh`
+(`--real`), as the last column says.
+
+Result values: **no leak** (checked, nothing found), **by design** (the secret must go there, and only there),
+**finding, fixed** (a real leak, fixed in the shipped file), **operator** (a setting of the operator's own
+installation: a warning in [docs/setup.md](../setup.md#keep-secrets-out-of-logs-and-files)), **reported** (in
+ct-utils or ct-pass-store: reported to the owner, not fixed here).
+
+## Secrets
+
+ChurchTools login token (`CT_API_TOKEN`); machine client private key and its passphrase
+(`CT_GROUPS_MACHINE_CLIENT_KEY_PWD`); backend machine token (EdDSA JWT, `Authorization: Bearer`); user passwords
+(cleartext after decryption) and their NT hashes; the decryption key passphrase
+(`CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD`); guest passwords; RADIUS shared secrets (`clients.conf`); TLS private key and
+its passphrase (`CT_RADIUS_PRIVATE_SERVER_KEY_PWD`); the contract credentials (developer only).
+
+## Sinks
+
+pino and `console` (stdout is FreeRADIUS' reply channel, stderr goes to FreeRADIUS' log only in debug mode); exception
+messages that reach a log or the RADIUS answer (ct-radius never sets a `Reply-Message`); the output of `refresh`
+(docker logs) and `keygen`; FreeRADIUS' configuration (debug, `auth_goodpass`/`auth_badpass`, `linelog`, `detail`,
+exec output); entrypoints and scripts (`set -x`, echoed variables, files written readable for others);
+`setup/docker-compose.yml` and the files the setup scripts generate; files ct-radius writes at runtime.
+
+## Table
+
+| Secret | Sink | Checked how | Result | Fix/guard |
+| --- | --- | --- | --- | --- |
+| ChurchTools login token | error of a failed ChurchTools request (401, 403, 404, 500, timeout, refused) in a log, `refresh` output or console | HTTPS fake with a sentinel token, five renderings of the error | no leak (after the earlier fix: ct-utils strips the header, `dropCause` removes the timeout's `cause`) | `tests/core/churchtoolsSetup.leak.test.ts` |
+| ChurchTools login token | `CtStepError` of the loaders (message and `cause`), `loggableError` in `SnapshotCache` | read the code; the step errors wrap the stripped client error | no leak: step, method, path (IDs only), status, ChurchTools' message | `tests/core/churchtoolsSetup.leak.test.ts`, `tests/core/ctStep.test.ts` |
+| ChurchTools login token | the ChurchTools client's own logging (request logger with headers at DEBUG level; the token re-login, which puts the token into a query) | read `@churchtools/churchtools-client` 1.7.4 | no leak: `deactivateLogging()` sets the level to none; ct-utils sends the token as a header and never uses the client's re-login | none (library setting, set in `churchtoolsSetup.ts`) |
+| ChurchTools login token | error output of a login and of the refresh job while ChurchTools is down | e2e `--real` scenarios 9 and 12, sentinel token | no leak | `run-eap-tests.sh` secret-in-log guard |
+| ChurchTools login token | config errors (token in the JSON instead of the env, schema errors with the token set) | guard: nine invalid configs with sentinel secrets through `CtAuthProvider`, `authenticateUser` and `runRefresh` | no leak (Zod 4 issues carry no input values; the refusals name the key, not the value) | `leakSweep`: `config errors never print a secret value` |
+| ChurchTools login token in ct-utils | `error.cause` of a timed-out request (aborted request with its config and live socket) | earlier guard | reported (ct-utils v0.1.0 strips `config` and `request`, not `cause`); worked around in `churchtoolsSetup.ts` | `tests/core/churchtoolsSetup.leak.test.ts` (timeout case) |
+| all env secrets | the container's environment (`env_file` in the compose file: `docker inspect`, `/proc/*/environ`) | read the compose file | operator: anyone who can run `docker` can read them; the TLS key passphrase must be in the environment for FreeRADIUS' `$ENV{}` | docs/setup.md warning |
+| machine key passphrase, decryption key passphrase | error of a key that can't be loaded (wrong passphrase) in the login log, console and thrown error | guard: login against the fakes with wrong sentinel passphrases | no leak (machine key: path only; decryption key: path or OpenSSL's message) | `leakSweep`: `key load errors never print a passphrase` |
+| machine private key, its passphrase | `keygen` stdout and stderr, also when it refuses to overwrite | guard: `runKeygen` with a sentinel passphrase; checks the passphrase, the PEM lines and the key's private JWK part | no leak (prints path, client id, permission, public key) | `leakSweep`: `keygen output never contains the private key or passphrase` |
+| machine private key | the file `keygen` writes | existing test | no leak: encrypted PKCS#8, mode 600, never overwrites | `tests/keygen.test.ts` |
+| backend machine token (Bearer JWT), all passwords | backend answers 500, 401 or stalls: thrown error, pino output, console, RADIUS answer | guard: login through `authenticateUser` against the fakes; the tokens the fake backend received are the sentinels | no leak; the login is rejected within the time limit | `leakSweep`: `backend failure leaks no Bearer token` |
+| backend machine token | backend unreachable (connection dropped) | e2e `--real` scenario 10 | no leak (the client builds its error from the URL and the network error's code) | `run-eap-tests.sh` secret-in-log guard |
+| backend machine token | problem `title`/`detail` of the backend copied into the error | read ct-pass-store's auth middleware: fixed texts, the header is never echoed | no leak | covered by the 401 case of `backend failure leaks no Bearer token` |
+| user password (cleartext) | stdout: `Cleartext-Password` in the answer to FreeRADIUS | guard: successful login against the fakes | by design: only in the answer, never in a log; no other secret in the answer | `leakSweep`: `the password reaches only the FreeRADIUS reply, never a log` |
+| user password with characters that would break the answer (quote, newline) | error in the log, stdout | guard: sentinel password with `"` and a newline from the fake backend | no leak: rejected, the error doesn't quote it | `leakSweep`: `a password ct-radius cannot pass on is refused without echoing it` |
+| user and guest passwords, NT hashes | FreeRADIUS' log and ct-radius' stderr in production mode (`freeradius -f`, the package's log settings) | e2e `--real`: all run files and the FreeRADIUS log searched for every sentinel and NT hash | no leak | `run-eap-tests.sh` secret-in-log guard |
+| user and guest passwords, NT hashes | FreeRADIUS debug mode (`-X`, `-x`), `auth_goodpass`/`auth_badpass = yes` | FreeRADIUS behaviour: debug prints the control attributes, so the cleartext password, and ct-radius' stderr | operator | docs/setup.md warning; static guard: the Dockerfiles and the compose file never start FreeRADIUS with an `x` flag and never touch `radiusd.conf` |
+| user and guest passwords | shipped FreeRADIUS configs: `linelog`, `detail` outside accounting, `auth_goodpass`/`auth_badpass`, an xlat of a password attribute | static check of `default`, `inner-tunnel`, `eap`, `ct_answer_cache` | no leak (`detail` only in accounting; the answer cache copies attributes, no xlat) | `leakSweep`: `switch on no password logging` |
+| user and guest passwords | FreeRADIUS' answer cache `ct_answer_cache` | read the config | no leak: `rlm_cache_rbtree`, in memory only, 15 minutes | none |
+| guest password | warning for a skipped guest value with malformed JSON | guard: value `{"username":"g1","password":"SENTINEL-pw` (malformed) from the fake | no leak: the warning names the value ID only | `leakSweep`: `skipped guest value is logged by id only` |
+| guest password | validation errors of a guest record (loader and `CtGuestsModule`) | read the code, Zod 4 issues checked with sentinel input | no leak: field paths only; Zod's issues carry no input values | covered by `skipped guest value is logged by id only` |
+| guest password | the guest snapshot (SQLite file in the cache volume) | guard: `CtGuestsModule.refresh()` with umask 022; e2e `--real` mode check | **finding, fixed**: the file was created with mode 644 (readable by every user of the container and of the volume on the host). `SnapshotCache` now creates the cache file with mode 600 and tightens an existing one (SQLite gives its journal the same mode) | `leakSweep`: `the guest cache, which holds the guest passwords, is readable by its owner only`; `run-eap-tests.sh` (snapshot files must be mode `?00`) |
+| RADIUS shared secrets, all env secrets | `clients.conf` and `var.env` as `generate-necessary-files.sh` creates them (the operator fills them in before `set-permissions.sh`) | guard: the script run with umask 022 | **finding, fixed**: both were copied readable for everyone; now created with mode 600 (`set-permissions.sh` later gives the container's group read access, 640) | `leakSweep`: `generate-necessary-files.sh writes var.env and clients.conf for the owner only` |
+| RADIUS shared secret | the shipped example value in `setup/clients.conf` and the docs | read | operator: a public placeholder that must be replaced | docs/setup.md warning |
+| all env secrets | committed `setup/var.env`, `setup/config.json`, `setup/config-reference.jsonc`, `setup/docker-compose.yml` | existing guard | no leak: placeholders only, secrets only through `env_file` | `tests/guards/configs.test.ts` |
+| all env secrets | shell scripts (`setup/`, `docker/`, `scripts/`) and the compose entrypoint: tracing, echoed secret variables | static check | no leak | `leakSweep`: `switch on no password logging` |
+| all secrets | the Docker image | read both Dockerfiles | no leak: no secret is copied or passed as a build argument; keys, `var.env` and `clients.conf` are mounted at runtime | none |
+| TLS private key, its passphrase | `eap` (`$ENV{CT_RADIUS_PRIVATE_SERVER_KEY_PWD}`), the mounted key file | read; `set-permissions.sh` sets 640 root:freerad | no leak in production mode; FreeRADIUS' debug output shows its configuration | docs/setup.md warning (debug mode) |
+| contract credentials | output of the live contract run (developer only) | existing guards | no leak; not changed here | `tests/contract/live/redact.ts`, `tests/contract/live/console-guard.ts` |
+| usernames (not a secret) | `authorize.log`, command line errors | read | accepted: a user who types the password into the username field puts it into the log, as with any RADIUS server | none |
+
+## Findings
+
+1. The guest snapshot file, which holds the guest passwords in cleartext, was created readable for everyone
+   (mode 644 under the usual umask, both by the refresh job and by a login). Fixed in
+   `typescript/src/core/cache/SnapshotCache.ts`: every cache file is created with mode 600, an existing one is
+   tightened, a file that can't be tightened (another owner) is logged as a warning.
+2. `setup/generate-necessary-files.sh` copied `var.env` and `clients.conf` readable for everyone before the operator
+   fills in the secrets. Fixed: both are created with mode 600.
+
+## Reported, not fixed here
+
+- ct-utils v0.1.0: `createClient`'s strip doesn't reach `error.cause` (a timed-out request keeps the aborted request
+  with its `Authorization` header there). Worked around in ct-radius (`dropCause` in `churchtoolsSetup.ts`); the
+  extension and ct-pass-store use the same client.
+- No further issue found in ct-utils or in ct-pass-store's backend for the pairs above.
+
+## Operator settings
+
+See [Keep secrets out of logs and files](../setup.md#keep-secrets-out-of-logs-and-files) in docs/setup.md: no
+FreeRADIUS debug mode or `auth_goodpass`/`auth_badpass` in production, real RADIUS shared secrets, secrets only through
+`var.env`, Docker access only for administrators, the guest snapshot stays on the host.

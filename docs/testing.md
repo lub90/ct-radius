@@ -10,11 +10,15 @@ hand.
 | Unit, fake contract, parity, guards, e2e launcher, ct-utils | the TypeScript code against fakes of ChurchTools and the ct-pass-store backend | `cd typescript && npm test -- --run` | CI |
 | Typecheck and build | `typescript/` compiles | `npx tsc --noEmit`, `npm run build` | CI |
 | FreeRADIUS exec contract | FreeRADIUS calls ct-radius once per cache miss, caches answers, sets the VLAN attributes | `bash freeradius-configs/tests/run-eap-tests.sh` | CI |
-| FreeRADIUS end to end | the login path with the real build of ct-radius against local fakes (12 scenarios, every ct-radius run under 8 s, no secret in any log) | `bash freeradius-configs/tests/run-eap-tests.sh --real` | CI |
+| FreeRADIUS end to end | the login path with the real build of ct-radius against local fakes (12 scenarios, every ct-radius run under 8 s, no secret in any log, snapshot files owner-only) | `bash freeradius-configs/tests/run-eap-tests.sh --real` | CI |
 | Extension | typecheck, rule tests, view tests under jsdom, build and build check | `cd extension && npx tsc --noEmit && npm test && npm run build` | CI |
 | Secret scan | gitleaks over the whole history | `gitleaks git --config .gitleaks.toml --redact` | CI, and the pre-commit hook |
 | Privacy check | no private host or test person's name in a commit | `node scripts/check-private.mjs --staged` | the pre-commit hook; CI runs only its built-in pattern |
 | Contract run | the same client code against a real ChurchTools instance with a local ct-pass-store backend | `cd typescript && npm run test:contract` | by hand only |
+
+The guards in `typescript/tests/guards/` (run with the unit tests) pin the results of the leak sweep: which secret can
+reach which log, error, output or file, and why it doesn't. The inventory is in
+[docs/security/leak-sweep.md](./security/leak-sweep.md).
 
 The workflows are `.github/workflows/ct-radius.yml` (typescript, freeradius-configs, setup, the guest part of the
 extension), `extension.yml` (extension) and `secrets.yml` (every push).
