@@ -46,7 +46,8 @@ After each scenario the run checks that ct-radius itself ran (its runs and its o
 all of them: every ct-radius run took less than 8 s (the slowest is printed), and no secret value and no
 NT hash of a password is in any file of `<run>` or in FreeRADIUS' log; a hit prints only the secret's
 name. Not searched: `sentinels.json` and `var.env`, which hand the secrets out; in `<run>/cache/` the
-guest passwords are allowed, the guest snapshot stores them (as ChurchTools does). In this mode
+guest passwords are allowed, the guest snapshot stores them (as ChurchTools does), but every snapshot
+file there must be readable by its owner only (mode `600`). In this mode
 FreeRADIUS logs as in production, without debug output: its debug output shows ct-radius' answer,
 which is the cleartext password.
 
