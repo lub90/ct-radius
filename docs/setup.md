@@ -263,7 +263,7 @@ client nameOfClient {
 }
 ```
 
-You can also define IP address ranges. For further details, see the [FreeRADIUS clients.conf documentation](https://www.freeradius.org/documentation/freeradius-server/4.0~alpha1/raddb/clients.conf.html). 
+Replace `testing123` with a long random secret for each client (see [Keep secrets out of logs and files](#keep-secrets-out-of-logs-and-files)). You can also define IP address ranges. For further details, see the [FreeRADIUS clients.conf documentation](https://www.freeradius.org/documentation/freeradius-server/4.0~alpha1/raddb/clients.conf.html). 
 
 
 
@@ -295,6 +295,18 @@ Explanation of each variable:
 ## Update file access rights
 
 ct-radius will access your files (certificates, configs, logs) from within its Docker container. To prevent security issues while still enabling access for the Docker user, run `set-permissions.sh` from inside the `./setup` directory. This script will configure the file permissions correctly.
+
+
+
+## Keep secrets out of logs and files
+
+ct-radius never writes a password, a token or a key passphrase into its logs (see [the leak sweep](./security/leak-sweep.md)). Some settings of your own installation can still put them there:
+
+- **Never run FreeRADIUS with `-X` (or `-x`, `-xx`) or with `auth_goodpass = yes` / `auth_badpass = yes` in production: it logs passwords.** Debug output shows the cleartext password ct-radius hands to FreeRADIUS for every login, ct-radius' own error output and FreeRADIUS' configuration. The image runs `freeradius -f` with the package's log settings, which log no password. If you must debug, use a test account, and delete the output afterwards. Don't add `linelog` or `detail` to the `authorize`, `authenticate` or `post-auth` sections either.
+- **Replace every `testing123` in `clients.conf`** with a long random secret, one per client. The example value is public.
+- **Put secrets only into `var.env`**, never on a command line (`docker run -e NAME=value`, shell history, `ps`). `generate-necessary-files.sh` creates `var.env` and `clients.conf` readable by you only; `set-permissions.sh` then gives the container's group read access.
+- **Anyone who can run `docker` can read every secret** (`docker inspect` shows the variables from `var.env`). Give Docker access to administrators only.
+- **The guest snapshot holds the guest passwords in cleartext** (`/ct-radius/cache/guest-cache.sqlite` in the `ct-radius-cache` volume), as ChurchTools does. ct-radius keeps it readable by its owner only; don't copy it into backups or elsewhere.
 
 
 
