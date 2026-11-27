@@ -34,6 +34,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   fake.down = false;
+  fake.stalled = false;
   fake.forceProblem(undefined);
   fake.forceRaw(undefined);
 });
@@ -119,6 +120,19 @@ describe("FakeBackend", () => {
   it("down: drops the connection, the client throws BackendError", async () => {
     fake.down = true;
     await expect(client().getEncryptedPwd(7)).rejects.toBeInstanceOf(BackendError);
+  });
+
+  it("stalled: takes the request, never answers; the client's timeout ends it", async () => {
+    fake.stalled = true;
+    const short = new PassStoreBackendClient(fake.url, "client-a", good.privateKey, logger, 200);
+    await expect(short.getEncryptedPwd(7)).rejects.toThrow(/did not answer within 200 ms/);
+  });
+
+  it("remembers the Authorization header of every request", async () => {
+    await client().getEncryptedPwd(7);
+    expect(fake.seenAuthorizations().at(-1)).toMatch(/^Bearer eyJ/);
+    await rawGet("/v1/entries/7");
+    expect(fake.seenAuthorizations().at(-1)).toBeUndefined();
   });
 
   it("only entry-not-found and person-not-found map to undefined", async () => {

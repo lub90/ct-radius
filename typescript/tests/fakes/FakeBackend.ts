@@ -88,6 +88,8 @@ class Refusal extends Error {
  */
 export class FakeBackend {
   down = false;
+  /** Test hook: requests are taken but never answered (the client's timeout must end them). */
+  stalled = false;
   /** The `aud` that tokens must carry (the backend's own URL, trailing slash ignored). */
   audience: string;
   readonly url: string;
@@ -99,6 +101,7 @@ export class FakeBackend {
   private forced: BackendProblemSlug | undefined;
   private raw: { status: number; body: string; contentType: string | undefined } | undefined;
   private callCount = 0;
+  private readonly authorizations: Array<string | undefined> = [];
 
   private constructor(private readonly server: Server, audience: string, port: number) {
     this.audience = audience;
@@ -132,6 +135,11 @@ export class FakeBackend {
 
   resetCalls(): void {
     this.callCount = 0;
+  }
+
+  /** The Authorization header of every request so far (undefined when a request had none). */
+  seenAuthorizations(): Array<string | undefined> {
+    return [...this.authorizations];
   }
 
   addMachineClient(c: MachineClientSpec): void {
@@ -172,10 +180,12 @@ export class FakeBackend {
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     this.callCount++;
+    this.authorizations.push(req.headers.authorization);
     if (this.down) {
       req.socket.destroy();
       return;
     }
+    if (this.stalled) return;
     try {
       const url = new URL(req.url ?? "/", this.url);
       const m = url.pathname.match(/^\/v1\/entries\/([^/]*)$/);

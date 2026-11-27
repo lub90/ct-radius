@@ -9,6 +9,8 @@ on:
       - 'typescript/**'
       - 'freeradius-configs/**'
       - 'setup/**'
+      - 'docker/**'
+      - 'scripts/**'
       - 'extension/src/guests/**'
       - '.github/workflows/ct-radius.yml'
   pull_request:
@@ -16,6 +18,8 @@ on:
       - 'typescript/**'
       - 'freeradius-configs/**'
       - 'setup/**'
+      - 'docker/**'
+      - 'scripts/**'
       - 'extension/src/guests/**'
       - '.github/workflows/ct-radius.yml'
 

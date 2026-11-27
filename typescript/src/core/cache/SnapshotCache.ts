@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import Keyv from "keyv";
 import KeyvSqlite from "@keyv/sqlite";
 import type pino from "pino";
@@ -45,6 +46,30 @@ type LoginRefresh<T> =
   | { ok: false; reason: "failed" | "backoff" | "busy"; error: Error };
 
 const normalize = (name: string): string => name.trim().toLowerCase();
+
+/**
+ * Makes the cache file readable and writable by its owner only, also a file an earlier version left readable for
+ * everyone: ct-guests' snapshot holds the guest passwords. SQLite gives its journal the database file's mode. The
+ * login processes and the refresh job run as the same user (setup/docker-compose.yml), so owner-only is enough.
+ * A file that can't be restricted (another owner) is logged; a path that can't be opened is left to SQLite to report.
+ */
+function restrictToOwner(cachePath: string, logger: pino.Logger): void {
+  let mode: number;
+  try {
+    fs.closeSync(fs.openSync(cachePath, "a", 0o600));
+    mode = fs.statSync(cachePath).mode & 0o777;
+  } catch {
+    return;
+  }
+  if ((mode & 0o077) === 0) return;
+  try {
+    fs.chmodSync(cachePath, mode & 0o700);
+  } catch (e) {
+    const code = (e as { code?: unknown })?.code;
+    logger.warn(`Cache file ${cachePath} is readable by other users and its mode can't be changed${typeof code === "string" ? ` (${code})` : ""}`);
+  }
+}
+
 const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)));
 
 
@@ -73,6 +98,7 @@ export class SnapshotCache<T> {
   private readonly now: () => number;
 
   constructor(opts: SnapshotCacheOptions<T>) {
+    restrictToOwner(opts.cachePath, opts.logger);
     this.store = new Keyv({
       store: new KeyvSqlite({ uri: "sqlite://" + opts.cachePath, busyTimeout: BUSY_TIMEOUT_MS }),
       throwOnErrors: true // errors reject the call instead of going to an "error" event

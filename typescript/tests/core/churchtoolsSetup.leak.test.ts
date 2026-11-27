@@ -1,11 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { inspect } from "node:util";
 import { createServer } from "node:net";
-import { Writable } from "node:stream";
-import pino from "pino";
 import { createChurchToolsClient } from "../../src/core/churchtoolsSetup.js";
 import { FakeChurchTools } from "../fakes/FakeChurchTools.js";
 import { makeTestCa, trustTestCa } from "../fakes/testCa.js";
+import { expectNoSecretInError } from "../helpers/leakCheck.js";
 
 const SENTINEL = "SENTINEL-ct-token-7f3a";
 const TIMEOUT_MS = 200;
@@ -35,43 +33,8 @@ afterAll(async () => {
   restore();
 });
 
-function circularSafeStringify(value: unknown): string {
-  const seen = new WeakSet<object>();
-  return JSON.stringify(value, (_key, v) => {
-    if (typeof v === "object" && v !== null) {
-      if (seen.has(v)) return "[Circular]";
-      seen.add(v);
-    }
-    return v;
-  });
-}
-
-function loggedByPino(e: unknown): string {
-  let out = "";
-  const sink = new Writable({
-    write(chunk, _enc, cb) {
-      out += chunk.toString();
-      cb();
-    }
-  });
-  pino(sink).error({ err: e }, "x");
-  return out;
-}
-
 function assertNoToken(e: unknown): void {
-  const renderings: Record<string, string> = {
-    json: circularSafeStringify(e),
-    inspect: inspect(e, { depth: 10 }),
-    string: String(e),
-    pinoSerializer: circularSafeStringify(pino.stdSerializers.err(e as Error)),
-    pinoLine: loggedByPino(e)
-  };
-  for (const [name, text] of Object.entries(renderings)) {
-    expect(text, name).not.toContain(SENTINEL);
-    expect(text, name).not.toContain("Login SENTINEL");
-    expect(text, name).not.toContain("Bearer " + SENTINEL);
-    expect(text.toLowerCase(), name).not.toMatch(/"?authorization"?\s*[:=]/);
-  }
+  expectNoSecretInError(e, [SENTINEL]);
 }
 
 async function failure(url: string, path: string): Promise<unknown> {

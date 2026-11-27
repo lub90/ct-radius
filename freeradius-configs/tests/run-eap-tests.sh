@@ -386,6 +386,12 @@ while IFS= read -r -d '' file; do
     fi
   done <<<"$SENTINELS"
 done < <(find "$RUN" "$CACHE/server.log" -type f -print0)
+# The snapshots are files only their owner may read: the guest snapshot holds the guest passwords.
+[ -f "$RUN/cache/guest-cache.sqlite" ] || { echo "FAIL secret-in-log: no guest snapshot, the mode check would not see it"; exit 1; }
+for f in "$RUN"/cache/*.sqlite; do
+  mode="$(stat -c %a "$f")"
+  case "$mode" in [0-7]00) ;; *) echo "FAIL secret-in-log: ${f#"$REPO"/} has mode $mode (readable by others)"; hits=1 ;; esac
+done
 [ "$hits" -eq 0 ] || exit 1
-echo "No secret found in $(find "$RUN" -type f | wc -l) run files and the FreeRADIUS log."
+echo "No secret found in $(find "$RUN" -type f | wc -l) run files and the FreeRADIUS log; the snapshots are owner-only."
 echo "All 12 real scenarios passed."
