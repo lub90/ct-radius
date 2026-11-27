@@ -1,4 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it, expect, vi } from "vitest";
+import { createChurchToolsClient } from "../../../../src/core/churchtoolsSetup.js";
+import { FakeChurchTools } from "../../../fakes/FakeChurchTools.js";
+import { makeTestCa, trustTestCa } from "../../../fakes/testCa.js";
 import { loadGuestsSnapshot } from "../../../../src/core/modules/ct-guests/loadGuestsSnapshot.js";
 
 const guest = (username: string, extra: object = {}) => ({
@@ -79,11 +82,15 @@ describe("loadGuestsSnapshot", () => {
   });
 
   it("fails when the guests category is missing", async () => {
-    await expect(loadGuestsSnapshot(makeClient({ categories: [] }), makeLogger(), noRules)).rejects.toThrow(/guest data/);
+    await expect(loadGuestsSnapshot(makeClient({ categories: [] }), makeLogger(), noRules)).rejects.toThrow(
+      'ct-guests: GET /custommodules/9/customdatacategories: category "guests" not found'
+    );
   });
 
   it("fails when the extension is not installed", async () => {
-    await expect(loadGuestsSnapshot(makeClient({ module: new Error("HTTP 404") }), makeLogger(), noRules)).rejects.toThrow(/guest data/);
+    await expect(loadGuestsSnapshot(makeClient({ module: new Error("socket hang up") }), makeLogger(), noRules)).rejects.toThrow(
+      "ct-guests: GET /custommodules/ctradius: socket hang up"
+    );
   });
 
   it("drops both guests of a duplicate username with a warning", async () => {
@@ -180,5 +187,62 @@ describe("loadGuestsSnapshot permanent guests", () => {
     expect(Object.keys(snap.entries)).toEqual(["tv"]);
     const msgs = logger.warn.mock.calls.map((c: any[]) => c.join(" "));
     expect(msgs.some((m: string) => m.includes("tv") && m.includes("99"))).toBe(true);
+  });
+});
+
+// Every failure of the guest list's reads fails the refresh with step, method and path (spec 5.2), on the real
+// client against the HTTPS fake.
+describe("loadGuestsSnapshot against the HTTPS fake", () => {
+  const TOKEN = "fake-token-guests";
+  const CATEGORIES_PATH = "/custommodules/9/customdatacategories";
+  const VALUES_PATH = "/custommodules/9/customdatacategories/4/customdatavalues";
+  let serverOptions: { key: string; cert: string };
+  let restore: () => void;
+  let fake: FakeChurchTools;
+
+  beforeAll(() => {
+    const ca = makeTestCa();
+    restore = trustTestCa(ca.caPem);
+    serverOptions = ca.serverOptions(["127.0.0.1"]);
+  });
+  afterAll(() => restore());
+  beforeEach(async () => {
+    fake = await FakeChurchTools.start({ caServer: serverOptions, token: TOKEN });
+  });
+  afterEach(() => fake.stop());
+
+  const withGuests = () => {
+    fake.addModule("ctradius", 9);
+    fake.addCategory(9, { id: 3, shorty: "settings", name: "settings" });
+    fake.addCategory(9, { id: 4, shorty: "guests", name: "guests" });
+    fake.setValues(9, 4, [guest("alice")]);
+  };
+  const load = () => loadGuestsSnapshot(createChurchToolsClient(fake.url, TOKEN, 5_000), makeLogger(), noRules);
+
+  it("loads the guests", async () => {
+    withGuests();
+    expect(Object.keys((await load()).entries)).toEqual(["alice"]);
+  });
+
+  it("a missing module fails the refresh", async () => {
+    await expect(load()).rejects.toThrow(/^ct-guests: GET \/custommodules\/ctradius: module not found$/);
+  });
+
+  it("a missing guests category fails the refresh", async () => {
+    fake.addModule("ctradius", 9);
+    fake.addCategory(9, { id: 3, shorty: "settings", name: "settings" });
+    await expect(load()).rejects.toThrow(new RegExp(`^ct-guests: GET ${CATEGORIES_PATH}: category "guests" not found$`));
+  });
+
+  it("403 on the guest values fails the refresh", async () => {
+    withGuests();
+    fake.forceStatus(VALUES_PATH, 403);
+    await expect(load()).rejects.toThrow(new RegExp(`^ct-guests: GET ${VALUES_PATH}: ChurchTools answered 403`));
+  });
+
+  it("500 on the categories fails the refresh", async () => {
+    withGuests();
+    fake.forceStatus(CATEGORIES_PATH, 500);
+    await expect(load()).rejects.toThrow(new RegExp(`^ct-guests: GET ${CATEGORIES_PATH}: ChurchTools answered 500`));
   });
 });

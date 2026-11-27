@@ -58,10 +58,17 @@ describe("FakeChurchTools", () => {
     await expect(fetch(`${fake.url}/api/persons`, { headers: auth })).rejects.toThrow();
   });
 
+  it("an unknown module key answers 400 validation.integer, as ChurchTools does", async () => {
+    const res = await fetch(`${fake.url}/api/custommodules/no-such-key`, { headers: auth });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ message: "validation.integer" });
+  });
+
   it("a deleted group: members 403, the group 404, and loadGroupsSnapshot treats it as empty", async () => {
     fake.addGroup(40, [{ personId: 1, groupMemberStatus: "active" }]);
     fake.addGroup(41, [{ personId: 2, groupMemberStatus: "active" }]);
     fake.deleteGroup(41);
+    fake.addModule("ctradius", 5); // the settings read fails the refresh without the module
     expect((await fetch(`${fake.url}/api/groups/41/members`, { headers: auth })).status).toBe(403);
     expect((await fetch(`${fake.url}/api/groups/41`, { headers: auth })).status).toBe(404);
     expect((await fetch(`${fake.url}/api/groups/40`, { headers: auth })).status).toBe(200);

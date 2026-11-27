@@ -17,7 +17,7 @@ export interface CtTarget {
   deletedGroupId: number;
   /** The ctradius extension's key. */
   extensionKey: string;
-  /** Name of the category that holds the guests (ExtensionData finds categories by name). */
+  /** Name of the category that holds the guests (the loaders find categories by name). */
   guestCategoryShorty: string;
   /** The username of a guest that exists in that category. */
   guestValueName: string;
