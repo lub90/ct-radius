@@ -41,6 +41,8 @@ export class FakeChurchTools {
   private readonly categories = new Map<number, FakeCategory[]>();
   private readonly values = new Map<string, FakeValue[]>();
   private readonly callCounts = new Map<string, number>();
+  private readonly forced = new Map<string, number | "stall">();
+  private readonly authorizations: Array<string | undefined> = [];
 
   private constructor(
     private readonly server: Server,
@@ -90,6 +92,21 @@ export class FakeChurchTools {
     return Object.fromEntries(this.callCounts);
   }
 
+  /** Test control: answer every request for this path below `/api` with this status (also with a valid token). */
+  forceStatus(path: string, status: number): void {
+    this.forced.set(path, status);
+  }
+
+  /** Test control: never answer requests for this path (the connection stays open until the client gives up). */
+  stall(path: string): void {
+    this.forced.set(path, "stall");
+  }
+
+  /** `Authorization` header values of the requests seen so far, in order (undefined when a request sent none). */
+  seenAuthorizations(): Array<string | undefined> {
+    return [...this.authorizations];
+  }
+
   resetCalls(): void {
     this.callCounts.clear();
   }
@@ -125,8 +142,16 @@ export class FakeChurchTools {
     const path = url.pathname.startsWith("/api/") ? url.pathname.slice("/api".length) : url.pathname;
     this.callCounts.set(path, (this.callCounts.get(path) ?? 0) + 1);
 
+    this.authorizations.push(req.headers.authorization);
+
     if (this.down) {
       req.socket.destroy();
+      return;
+    }
+    const force = this.forced.get(path);
+    if (force === "stall") return;
+    if (force !== undefined) {
+      this.send(res, force, { message: `Forced ${force}`, errorId: "fake-forced" });
       return;
     }
     if (req.headers.authorization !== `Login ${this.token}`) {
