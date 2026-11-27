@@ -17,14 +17,15 @@
   "type": "module",
   "devDependencies": {
     "@types/node": "^25.0.3",
-    "@vitest/coverage-v8": "^4.0.16",
+    "@vitest/coverage-v8": "^5.1.0",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",
     "undici": "^8.12.4",
-    "vitest": "^4.0.16"
+    "vitest": "^5.1.0"
   },
   "dependencies": {
-    "@churchtools/churchtools-client": "^1.5.2",
+    "@churchtools/churchtools-client": "^1.7.3",
+    "ct-utils": "github:lub90/ct-utils#v0.1.0",
     "@keyv/sqlite": "^4.0.6",
     "commander": "^14.0.2",
     "dotenv": "^17.2.3",
