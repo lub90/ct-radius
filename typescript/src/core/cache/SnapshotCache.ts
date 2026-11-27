@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import Keyv from "keyv";
 import KeyvSqlite from "@keyv/sqlite";
 import type pino from "pino";
@@ -48,19 +49,36 @@ type LoginRefresh<T> =
 const normalize = (name: string): string => name.trim().toLowerCase();
 
 /**
- * Makes the cache file readable and writable by its owner only, also a file an earlier version left readable for
- * everyone: ct-guests' snapshot holds the guest passwords. SQLite gives its journal the database file's mode. The
- * login processes and the refresh job run as the same user (setup/docker-compose.yml), so owner-only is enough.
- * A file that can't be restricted (another owner) is logged; a path that can't be opened is left to SQLite to report.
+ * Keeps the cache file readable and writable by its owner only: ct-guests' snapshot holds the guest passwords. A missing
+ * file is created with mode 600; an existing one readable by others is tightened, and if that fails (the file belongs
+ * to another user) a warning is logged. SQLite gives its journal the database file's mode. The login processes and the
+ * refresh job run as the same user (uid 998, setup/docker-compose.yml), so owner-only is enough. Run as root (e.g. a
+ * manual `docker exec` without `-u`), the file is handed to the owner of the cache directory, so that a root-owned 600
+ * file can't lock the service user out. Any other failure is left to SQLite to report when it opens the file.
  */
-function restrictToOwner(cachePath: string, logger: pino.Logger): void {
-  let mode: number;
+export function restrictCacheFile(cachePath: string, logger: pino.Logger, uid: number | undefined = process.getuid?.()): void {
+  let stat: fs.Stats;
   try {
-    fs.closeSync(fs.openSync(cachePath, "a", 0o600));
-    mode = fs.statSync(cachePath).mode & 0o777;
-  } catch {
-    return;
+    stat = fs.statSync(cachePath);
+  } catch (e) {
+    if ((e as { code?: unknown })?.code !== "ENOENT") return;
+    try {
+      fs.closeSync(fs.openSync(cachePath, "a", 0o600));
+      stat = fs.statSync(cachePath);
+    } catch {
+      return;
+    }
   }
+  if (uid === 0) {
+    try {
+      const dir = fs.statSync(path.dirname(cachePath));
+      if (stat.uid !== dir.uid || stat.gid !== dir.gid) fs.chownSync(cachePath, dir.uid, dir.gid);
+    } catch (e) {
+      const code = (e as { code?: unknown })?.code;
+      logger.warn(`Cache file ${cachePath} can't be given to the cache directory's owner${typeof code === "string" ? ` (${code})` : ""}`);
+    }
+  }
+  const mode = stat.mode & 0o777;
   if ((mode & 0o077) === 0) return;
   try {
     fs.chmodSync(cachePath, mode & 0o700);
@@ -98,7 +116,7 @@ export class SnapshotCache<T> {
   private readonly now: () => number;
 
   constructor(opts: SnapshotCacheOptions<T>) {
-    restrictToOwner(opts.cachePath, opts.logger);
+    restrictCacheFile(opts.cachePath, opts.logger);
     this.store = new Keyv({
       store: new KeyvSqlite({ uri: "sqlite://" + opts.cachePath, busyTimeout: BUSY_TIMEOUT_MS }),
       throwOnErrors: true // errors reject the call instead of going to an "error" event
