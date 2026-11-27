@@ -4,6 +4,9 @@ import { tmpdir } from "os";
 import { join } from "path";
 import pino from "pino";
 import { SnapshotCache, type SnapshotCacheOptions, type SnapshotLoad } from "../../../src/core/cache/SnapshotCache.js";
+import { createChurchToolsClient } from "../../../src/core/churchtoolsSetup.js";
+import { FakeChurchTools } from "../../fakes/FakeChurchTools.js";
+import { makeTestCa, trustTestCa } from "../../fakes/testCa.js";
 import { startLoginBudget } from "../../../src/core/cache/LoginRefreshLimits.js";
 
 const SEC = 1000;
@@ -113,6 +116,41 @@ describe("SnapshotCache", () => {
     );
     // item 7: this process's own refresh failed, so no "another refresh is still running"
     expect(JSON.stringify(logger.warn.mock.calls)).not.toContain("Another refresh");
+  });
+
+  it("refresh keeps the old snapshot when ChurchTools times out", async () => {
+    const SENTINEL = "SENTINEL-ct-token-7f3a";
+    const ca = makeTestCa();
+    const restore = trustTestCa(ca.caPem);
+    const fake = await FakeChurchTools.start({ caServer: ca.serverOptions(["127.0.0.1"]), token: SENTINEL });
+    try {
+      fake.addPerson({ id: 1, username: "anna" });
+      const client = createChurchToolsClient(fake.url, SENTINEL, 200);
+      const cache = make(async () => {
+        const res = (await client.get("/persons")) as { data?: unknown };
+        return { entries: { anna: JSON.stringify(res).length } };
+      });
+      await cache.refresh();
+      const before = (await cache.readSnapshot())?.entries;
+      expect(before?.anna).toBeGreaterThan(0);
+
+      fake.stall("/persons");
+      t += 3601 * SEC;
+      expect(await cache.lookup("anna")).toBe(before!.anna);
+      expect((await cache.readSnapshot())?.entries).toEqual(before);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ snapshotAgeMinutes: 60 }),
+        "Refresh failed; using the old snapshot from 60 minutes ago"
+      );
+      const logged = JSON.stringify(logger.error.mock.calls);
+      expect(logged).toContain("Refresh failed");
+      expect(logged).toContain("ETIMEDOUT");
+      expect(logged).not.toContain(SENTINEL);
+      expect(logged).not.toMatch(/Login /);
+    } finally {
+      await fake.stop();
+      restore();
+    }
   });
 
   it("failed first refresh with no snapshot rethrows", async () => {
