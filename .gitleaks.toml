@@ -60,3 +60,38 @@ description = "Invented test password in tests/test_config.py"
 condition = "AND"
 paths = ['''^tests/test_config\.py$''']
 regexes = ['''^Blubb123456789$''']
+
+[[allowlists]]
+description = "Invented dev password in the dist-check test, extension/scripts/check-dist.test.mjs"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^extension/scripts/check\-dist\.test\.mjs$''']
+regexes = ['''VITE_PASSWORD=s3cret-invented-pw''']
+
+[[allowlists]]
+description = "Reads the test key passphrase file (no secret in the line), typescript/tests/parity/encryptionSample.test.ts"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^typescript/tests/parity/encryptionSample\.test\.ts$''']
+regexes = ['''const pwd = fs\.readFileSync\(path\.join\(keysDir, "privateKey1Passphrase"\)''']
+
+[[allowlists]]
+description = "Invented token-like values in the redact test, typescript/tests/contract/live/redact.unit.test.ts"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^typescript/tests/contract/live/redact\.unit\.test\.ts$''']
+regexes = ['''"some-other-token-value", "eyJhbGciOiJFZERTQSJ9"''']
+
+[[allowlists]]
+description = "Path to the invented test key, typescript/tests/core/modules/ct-groups/CtGroupsModule/CtGroupsModule.authorize.test.ts"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^typescript/tests/core/modules/ct\-groups/CtGroupsModule/CtGroupsModule\.authorize\.test\.ts$''']
+regexes = ['''pathToPrivateDecryptionKey: path\.join\(keys, "privateKey1Encrypted\.pem"\)''']
+
+[[allowlists]]
+description = "Reads the test key passphrase file (no secret in the line), typescript/tests/guards/configs.test.ts"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^typescript/tests/guards/configs\.test\.ts$''']
+regexes = ['''const pwd = read\(path\.join\(keysDir, "privateKey1Passphrase"\)\)''']
