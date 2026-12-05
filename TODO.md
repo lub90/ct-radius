@@ -28,9 +28,28 @@ works. Last updated 2026-12-05.
 - [x] **Build the Docker image**: one `docker/Dockerfile`, built for amd64 and arm64 in CI (`docker.yml`, arm64 under
   QEMU), including the ct-utils git dependency, with a smoke test (`docker/smoke-test.sh`). The old images
   `ct-radius-base` and `ct-radius-server` and their build scripts are gone.
-- [ ] **Finish the Docker image**: still open are the root-run chown of the snapshot files to the cache dir's owner inside a running
-  container, a real build on a Raspberry Pi (CI only emulates arm64), and starting `setup/docker-compose.yml` including
-  the refresh job.
+- [x] **`docker compose up` with local fakes** (2026-12-05, by hand, not a committed test): the operator folder from
+  `generate-necessary-files.sh`, the generated `docker-compose.yml` (plus a test-only override: host network, the
+  fakes' CA), both services. Verified: the refresh service loads both modules; PEAP/MSCHAPv2 logins via `eapol_test`
+  (member with VLAN 42, member without VLAN, valid guest with VLAN 40; wrong password, expired guest, guest with a
+  forbidden VLAN, unknown name rejected); the second login of a user comes from FreeRADIUS' answer cache (21 ms); a
+  refresh as root (`docker exec` without `-u`) on an empty cache leaves both snapshots `freerad:freerad 600` and
+  logins keep working; no test secret or NT hash in any log; `docker compose stop` takes 1 s.
+- [ ] **Own CA for ChurchTools or the backend doesn't work for logins.** FreeRADIUS starts ct-radius with an almost
+  empty environment, so `NODE_EXTRA_CA_CERTS` from `docker-compose.yml` reaches the refresh service but not the
+  logins: with a certificate from an internal CA the refresh is green and every login that needs the backend fails
+  ("unable to verify the first certificate"). Decide: document "publicly trusted certificates only", or support an
+  extra CA (a config path ct-radius loads itself, or the system store plus `--use-system-ca` in `inner-tunnel`).
+- [ ] **`docker compose up -d` as a `docker` group member fails after `set-permissions.sh`**: compose reads
+  `env_file: ./var.env` as the calling user, and the file is then `root:998 640` ("permission denied"). It works
+  with `sudo docker compose up -d`. Fix the docs (or the permissions).
+- [ ] **gid 998 on the host**: `set-permissions.sh` gives group 998 read access to `var.env` and the keys. On Ubuntu
+  hosts gid 998 is `systemd-network` (seen 2026-12-05); on a Raspberry Pi it may be another system group. Check
+  whether a dedicated gid or a note in `docs/setup.md` is needed.
+- [ ] Minor, from the same run: `container_name` is fixed in `setup/docker-compose.yml`, so two installations can't
+  run on one host; `setup/config.json` and `setup/config-reference.jsonc` are executable in git (100755) and end up
+  `775` in the operator folder.
+- [ ] **Finish the Docker image**: a real build on a Raspberry Pi (CI only emulates arm64).
 - [ ] Walk through `docs/setup.md` (fresh install and upgrade) against the built image.
 - [ ] Later: prebuilt images. GitHub Actions builds `ct-radius-server` for amd64 and arm64 and publishes it to the
   GitHub Container Registry, so operators only `docker compose pull` instead of cloning and building. Open: version
