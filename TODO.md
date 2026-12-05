@@ -33,7 +33,12 @@ works. Last updated 2026-11-27.
 - [ ] Real phones and access points: logins with and without FreeRADIUS' answer cache, VLAN assignment, guests.
 - [ ] Measure a login on a cache miss (target well under ~2 s) and a full refresh against the real instance.
 - [ ] One run against the deployed ct-pass-store backend (so far only its local sandbox).
-- [ ] The service user right "view" on the ct-radius extension: add it to `docs/setup.md` as a requirement.
+- [x] The service user right "view" on the ct-radius extension is in `docs/setup.md` as a requirement, also without
+  guests (2026-12-05).
+- [ ] Measure on the real instance what ChurchTools answers when the API user lacks `view` on `ctradius` (403 on the
+  module, or the `settings` category just not listed), and adjust `docs/setup.md` if needed.
+- [ ] Decide: should `ct-groups` need the ctradius extension at all when no guests are used? Today every refresh
+  reads the guest prefix, so an installation without the extension fails its refresh.
 
 ## Review
 
@@ -59,7 +64,8 @@ works. Last updated 2026-11-27.
   - `docs/testing.md`: say how a relative `CT_PASS_STORE_DIR` is resolved.
 - [ ] `typescript/package.json`: the `tar` override (now `^8.1.3`, since 2026-12-05: every high advisory needs >= 8.0.2;
   only node-gyp under sqlite3 uses it) is temporary; drop it when `@keyv/sqlite` 6 is adopted.
-- [ ] 6 low npm advisories in `typescript/`, moderate glob/minimatch in `extension/` (via `@vue/test-utils`).
+- [ ] Remaining npm advisories (2026-12-05): 2 low and 8 moderate in `typescript/`, moderate glob/minimatch in `extension/`
+  (via `@vue/test-utils`); none high, so CI passes.
 
 ## Housekeeping
 
