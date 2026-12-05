@@ -1,6 +1,9 @@
+# Container names: ct-radius-server and ct-radius-refresh by default. To use other names (e.g. a second
+# installation on the same host), set CT_RADIUS_SERVER_CONTAINER and CT_RADIUS_REFRESH_CONTAINER in a file named
+# .env next to this file (not in var.env).
 services:
   ct-radius-server:
-    container_name: ct-radius-server
+    container_name: ${CT_RADIUS_SERVER_CONTAINER:-ct-radius-server}
     image: ct-radius-server:latest
     ports:
       - "1812-1813:1812-1813/udp"
@@ -27,7 +30,7 @@ services:
 
   # Loads the ChurchTools snapshots every 15 minutes so that logins find a fresh list
   ct-radius-refresh:
-    container_name: ct-radius-refresh
+    container_name: ${CT_RADIUS_REFRESH_CONTAINER:-ct-radius-refresh}
     image: ct-radius-server:latest
     user: "998:998"
     env_file:

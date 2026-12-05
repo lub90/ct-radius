@@ -35,20 +35,20 @@ works. Last updated 2026-12-05.
   forbidden VLAN, unknown name rejected); the second login of a user comes from FreeRADIUS' answer cache (21 ms); a
   refresh as root (`docker exec` without `-u`) on an empty cache leaves both snapshots `freerad:freerad 600` and
   logins keep working; no test secret or NT hash in any log; `docker compose stop` takes 1 s.
-- [ ] **Own CA for ChurchTools or the backend doesn't work for logins.** FreeRADIUS starts ct-radius with an almost
-  empty environment, so `NODE_EXTRA_CA_CERTS` from `docker-compose.yml` reaches the refresh service but not the
-  logins: with a certificate from an internal CA the refresh is green and every login that needs the backend fails
-  ("unable to verify the first certificate"). Decide: document "publicly trusted certificates only", or support an
-  extra CA (a config path ct-radius loads itself, or the system store plus `--use-system-ca` in `inner-tunnel`).
-- [ ] **`docker compose up -d` as a `docker` group member fails after `set-permissions.sh`**: compose reads
-  `env_file: ./var.env` as the calling user, and the file is then `root:998 640` ("permission denied"). It works
-  with `sudo docker compose up -d`. Fix the docs (or the permissions).
+- [x] **Own CA for ChurchTools or the backend**: decided 2026-12-05: publicly trusted certificates only, documented
+  in `docs/setup.md`; own-CA support is GitHub issue #1 (low priority). FreeRADIUS starts ct-radius with an almost
+  empty environment, so `NODE_EXTRA_CA_CERTS` reaches the refresh service but not the logins.
+- [x] **`docker compose up -d` as a `docker` group member fails after `set-permissions.sh`** (compose reads
+  `var.env`, then `root:998 640`, as the calling user): kept as is, `docs/setup.md` now says `sudo docker compose ...`.
 - [ ] **gid 998 on the host**: `set-permissions.sh` gives group 998 read access to `var.env` and the keys. On Ubuntu
-  hosts gid 998 is `systemd-network` (seen 2026-12-05); on a Raspberry Pi it may be another system group. Check
-  whether a dedicated gid or a note in `docs/setup.md` is needed.
-- [ ] Minor, from the same run: `container_name` is fixed in `setup/docker-compose.yml`, so two installations can't
-  run on one host; `setup/config.json` and `setup/config-reference.jsonc` are executable in git (100755) and end up
-  `775` in the operator folder.
+  hosts gid 998 is `systemd-network` (seen 2026-12-05); on a Raspberry Pi it may be another system group. Proposal
+  (2026-12-05, not decided): uid/gid 65998, outside the system (100-999), user (1000-60000) and systemd
+  (60001-65535) ranges and below the rootless-container ranges in `/etc/subgid` (from 100000). Needs an upgrade step:
+  rerun `set-permissions.sh` and recreate the `ct-radius-cache` volume (its files belong to 998).
+- [x] Minor, from the same run: container names are now `${CT_RADIUS_SERVER_CONTAINER:-ct-radius-server}` and
+  `${CT_RADIUS_REFRESH_CONTAINER:-ct-radius-refresh}` (set in a `.env` next to `docker-compose.yml`), the docs use
+  `docker compose exec` with service names; `setup/config.json` and `setup/config-reference.jsonc` are no longer
+  executable.
 - [ ] **Finish the Docker image**: a real build on a Raspberry Pi (CI only emulates arm64).
 - [ ] Walk through `docs/setup.md` (fresh install and upgrade) against the built image.
 - [ ] Later: prebuilt images. GitHub Actions builds `ct-radius-server` for amd64 and arm64 and publishes it to the
