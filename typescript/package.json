@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "@churchtools/churchtools-client": "^1.7.3",
-    "ct-utils": "github:lub90/ct-utils#v0.1.0",
+    "ct-utils": "github:lub90/ct-utils#v0.1.1",
     "@keyv/sqlite": "^4.0.6",
     "commander": "^14.0.2",
     "dotenv": "^17.2.3",

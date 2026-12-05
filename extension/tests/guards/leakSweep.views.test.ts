@@ -1,14 +1,13 @@
 // Leak sweep guards of the extension, component side (docs/security/leak-sweep.md): the real views and the real
 // ct-utils client against a local HTTP server that fails the writes. Invented sentinels only.
 import { flushPromises, mount } from '@vue/test-utils';
-import { ChurchToolsKv, createCtApi } from 'ct-utils';
+import { ChurchToolsKv, createClient, createCtApi } from 'ct-utils';
 import { answerConfirm } from 'ct-extension-utils';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 import { createMemoryHistory } from 'vue-router';
-import { createBrowserClient } from '@/app/safeClient';
 import { SERVICES_KEY, type Services } from '@/app/services';
 import { APP_STATE_KEY, type AppStateHandle } from '@/app/useAppState';
 import GuestFormView from '@/guests/GuestFormView.vue';
@@ -44,7 +43,7 @@ afterEach(async () => {
 async function mountView(view: object, path: string, failure: Failure, values: string[] = []) {
     const server = await startTestCt(failure, values);
     open.push(server);
-    const client = createBrowserClient({ baseUrl: server.baseUrl });
+    const client = createClient({ baseUrl: server.baseUrl });
     const store = new RadiusStore(new ChurchToolsKv(createCtApi(client, 'ctradius'), 'ctradius'));
     const router = createAppRouter(createMemoryHistory());
     await router.push(path);
