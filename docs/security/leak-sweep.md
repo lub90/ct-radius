@@ -61,11 +61,11 @@ exec output); entrypoints and scripts (`set -x`, echoed variables, files written
 | guest password | warning for a skipped guest value with malformed JSON | guard: values `{"username":"g1","password":"SENTINEL-pw` (unterminated) and `{"username":"g1","password":SENTINEL-pw2}` (unexpected token: V8's own message quotes the value) from the fake | no leak: the warning names the value ID only | `leakSweep`: `skipped guest value is logged by id only` |
 | guest password | validation errors of a guest record (loader and `CtGuestsModule`) | read the code, Zod 4 issues checked with sentinel input | no leak: field paths only; Zod's issues carry no input values | covered by `skipped guest value is logged by id only` |
 | guest password | the guest snapshot (SQLite file in the cache volume) | guard: `CtGuestsModule.refresh()` with umask 022; e2e `--real` mode check | **finding, fixed**: the file was created with mode 644 (readable by every user of the container and of the volume on the host). `SnapshotCache` now creates a missing cache file with mode 600 and tightens an existing one (SQLite gives its journal the same mode); one it can't tighten is logged; run as root it hands the file to the cache directory's owner | `leakSweep`: `the guest cache, which holds the guest passwords, is readable by its owner only`; `run-eap-tests.sh` (snapshot files must be mode `?00`) |
-| RADIUS shared secrets, all env secrets | `clients.conf` and `var.env` as `generate-necessary-files.sh` creates them (the operator fills them in before `set-permissions.sh`) | guard: the script run with umask 022 | **finding, fixed**: both were copied readable for everyone; now created with mode 600 (`set-permissions.sh` later gives the container's group read access, 640) | `leakSweep`: `generate-necessary-files.sh writes var.env and clients.conf for the owner only` |
+| RADIUS shared secrets, all env secrets | `clients.conf` and `.env` (until 2026-12: `var.env`) as `generate-necessary-files.sh` creates them (the operator fills them in before `set-permissions.sh`) | guard: the script run with umask 022 | **finding, fixed**: both were copied readable for everyone; now created with mode 600 (`set-permissions.sh` later gives the container's group read access, 640) | `leakSweep`: `generate-necessary-files.sh writes .env and clients.conf for the owner only` |
 | RADIUS shared secret | the shipped example value in `setup/clients.conf` and the docs | read | operator: a public placeholder that must be replaced | docs/setup.md warning |
-| all env secrets | committed `setup/var.env`, `setup/config.json`, `setup/config-reference.jsonc`, `setup/docker-compose.yml` | existing guard | no leak: placeholders only, secrets only through `env_file` | `tests/guards/configs.test.ts` |
+| all env secrets | committed `setup/env.example`, `setup/config.json`, `setup/config-reference.jsonc`, `setup/docker-compose.yml` | existing guard | no leak: placeholders only, secrets only through `env_file` | `tests/guards/configs.test.ts` |
 | all env secrets | shell scripts (`setup/`, `docker/`, `scripts/`) and the compose entrypoint: tracing, echoed secret variables | static check | no leak | `leakSweep`: `switch on no password logging` |
-| all secrets | the Docker image | read both Dockerfiles | no leak: no secret is copied or passed as a build argument; keys, `var.env` and `clients.conf` are mounted at runtime | none |
+| all secrets | the Docker image | read both Dockerfiles | no leak: no secret is copied or passed as a build argument; keys, `.env` and `clients.conf` are mounted at runtime | none |
 | TLS private key, its passphrase | `eap` (`$ENV{CT_RADIUS_PRIVATE_SERVER_KEY_PWD}`), the mounted key file | read; `set-permissions.sh` sets 640 root:freerad | no leak in production mode; FreeRADIUS' debug output shows its configuration | docs/setup.md warning (debug mode) |
 | contract credentials | output of the live contract run (developer only) | existing guards | no leak; not changed here | `tests/contract/live/redact.ts`, `tests/contract/live/console-guard.ts` |
 | usernames (not a secret) | `authorize.log`, command line errors | read | accepted: a user who types the password into the username field puts it into the log, as with any RADIUS server | none |
@@ -87,9 +87,9 @@ exec output); entrypoints and scripts (`set -x`, echoed variables, files written
    (mode 644 under the usual umask, both by the refresh job and by a login). Fixed in
    `typescript/src/core/cache/SnapshotCache.ts` (`restrictCacheFile`): a missing cache file is created with mode 600;
    an existing one readable by others is tightened, and if that fails (the file belongs to another user) a warning is
-   logged. So that the owner-only file can't lock the logins (uid 998) out, a ct-radius command run as root (e.g.
+   logged. So that the owner-only file can't lock the logins (the service user, then uid 998, now 65998) out, a ct-radius command run as root (e.g.
    `docker exec` without `-u`) hands the file to the owner of the cache directory; docs/setup.md tells operators to
-   run commands in the container with `-u 998:998`.
+   run commands in the container as the service user (`-u 65998:65998`).
 2. `setup/generate-necessary-files.sh` copied `var.env` and `clients.conf` readable for everyone before the operator
    fills in the secrets. Fixed: both are created with mode 600.
 3. Extension: a ChurchTools request that got no answer (network error, timeout) rejected with an axios error that held
@@ -111,4 +111,4 @@ exec output); entrypoints and scripts (`set -x`, echoed variables, files written
 
 See [Keep secrets out of logs and files](../setup.md#keep-secrets-out-of-logs-and-files) in docs/setup.md: no
 FreeRADIUS debug mode or `auth_goodpass`/`auth_badpass` in production, real RADIUS shared secrets, secrets only through
-`var.env`, Docker access only for administrators, the guest snapshot stays on the host.
+`.env`, Docker access only for administrators, the guest snapshot stays on the host.

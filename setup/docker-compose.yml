@@ -1,6 +1,6 @@
-# Container names: ct-radius-server and ct-radius-refresh by default. To use other names (e.g. a second
-# installation on the same host), set CT_RADIUS_SERVER_CONTAINER and CT_RADIUS_REFRESH_CONTAINER in a file named
-# .env next to this file (not in var.env).
+# .env next to this file holds the secrets (passed to the containers and mounted for ct-radius) and, optionally,
+# CT_RADIUS_SERVER_CONTAINER and CT_RADIUS_REFRESH_CONTAINER for other container names than ct-radius-server and
+# ct-radius-refresh (e.g. a second installation on the same host).
 services:
   ct-radius-server:
     container_name: ${CT_RADIUS_SERVER_CONTAINER:-ct-radius-server}
@@ -8,7 +8,7 @@ services:
     ports:
       - "1812-1813:1812-1813/udp"
     env_file:
-      - './var.env'
+      - './.env'
     volumes:
       # Mount everything for radius
       - './server.key:/etc/freeradius/3.0/certs/server.key'
@@ -22,7 +22,7 @@ services:
       - './config.json:/ct-radius/config.json'
       - './decryption.pem:/ct-radius/decryption.pem'
       - './machine-client.pem:/ct-radius/machine-client.pem'
-      - './var.env:/ct-radius/var.env'
+      - './.env:/ct-radius/.env'
       # Shared cache (snapshots written by ct-radius-refresh)
       - 'ct-radius-cache:/ct-radius/cache'
 
@@ -32,18 +32,18 @@ services:
   ct-radius-refresh:
     container_name: ${CT_RADIUS_REFRESH_CONTAINER:-ct-radius-refresh}
     image: ct-radius-server:latest
-    user: "998:998"
+    user: "65998:65998"
     env_file:
-      - './var.env'
+      - './.env'
     volumes:
       - './config.json:/ct-radius/config.json'
       - './machine-client.pem:/ct-radius/machine-client.pem'
-      - './var.env:/ct-radius/var.env'
+      - './.env:/ct-radius/.env'
       - 'ct-radius-cache:/ct-radius/cache'
     restart: unless-stopped
     # Every 900 s; on `docker compose stop` (SIGTERM) a running refresh is stopped and the loop ends at once.
     # ($$ is compose's escape for the shell's $.)
-    entrypoint: ["/bin/sh", "-c", "trap 'kill $$pid 2>/dev/null; exit 0' TERM INT; while true; do node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/var.env & pid=$$!; wait $$pid; sleep 900 & pid=$$!; wait $$pid; done"]
+    entrypoint: ["/bin/sh", "-c", "trap 'kill $$pid 2>/dev/null; exit 0' TERM INT; while true; do node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/.env & pid=$$!; wait $$pid; sleep 900 & pid=$$!; wait $$pid; done"]
 
 volumes:
   ct-radius-cache: {}

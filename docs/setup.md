@@ -37,7 +37,7 @@ ct-radius no longer reads passwords directly from ChurchTools and there is no fa
 
 1. Deploy the new ct-pass-store backend and run the extension's migration.
 2. Update ct-radius: pull the new version and rebuild the Docker image (see "Building the docker container"). The new image is needed for `keygen`.
-3. Add `CT_GROUPS_MACHINE_CLIENT_KEY_PWD` (the passphrase for the new machine client key) to your existing `var.env`.
+3. Add `CT_GROUPS_MACHINE_CLIENT_KEY_PWD` (the passphrase for the new machine client key) to your existing `.env` (called `var.env` before 2026-12, see [below](#upgrading-to-env-and-the-service-user-65998)).
 4. Run `keygen` and register the client in ct-pass-store (see below).
 5. Add the new mount line `./machine-client.pem:/ct-radius/machine-client.pem` to the volumes of your existing `docker-compose.yml` (or copy the new `docker-compose.yml` from the repository). `generate-necessary-files.sh` never overwrites existing files, so an existing folder keeps its old `docker-compose.yml`. Without the mount, every login is rejected with "Machine key file ... cannot be read".
 6. Set `backendUrl`, `machineClientId` and `pathToMachineClientKey` in ct-radius' `config.json`.
@@ -58,6 +58,19 @@ Three things must be right for ct-radius to reach the backend and for the backen
 
 ## Upgrading from an earlier version
 
+### Upgrading to `.env` and the service user 65998
+
+Since 2026-12 the secrets file is called `.env` (before: `var.env`), and the container's service user `freerad` has uid and gid 65998 (before: 998, which on Ubuntu hosts is the group `systemd-network`). In your container's folder:
+
+1. Stop the containers and remove the cache volume, whose files belong to the old uid: `sudo docker compose down -v`. The first refresh rebuilds it.
+2. Pull the new version and rebuild the image (see "Building the docker container").
+3. Rename the secrets file: `sudo mv var.env .env`.
+4. Change the names and the user in your `docker-compose.yml` (or copy the new `setup/docker-compose.yml`): `sudo sed -i -e 's#var\.env#.env#g' -e 's#"998:998"#"65998:65998"#' docker-compose.yml`.
+5. Run `set-permissions.sh` (from the `./setup` directory). It gives group 65998 access and warns if a `var.env` is still there or if the host has a group of its own with id 65998.
+6. Start everything: `sudo docker compose up -d`.
+
+Use `-u 65998:65998` instead of `-u 998:998` for commands in the container from now on. The steps below are for older installations.
+
 Earlier versions loaded group data on demand. Now a second service, `ct-radius-refresh`, loads usernames, group assignments and guests every 15 minutes (see [How long changes take](./ct-groups.md#how-long-changes-take)). To upgrade an existing installation:
 
 1. Pull the new version and rebuild the image (see "Building the docker container"). The old `ct-radius-base` image is no longer used after the rebuild; remove it, if present, with `docker image rm ct-radius-base` (`docker image prune` removes the dangling layers of the old `ct-radius-server`).
@@ -74,16 +87,16 @@ Earlier versions loaded group data on demand. Now a second service, `ct-radius-r
      ct-radius-refresh:
        container_name: ${CT_RADIUS_REFRESH_CONTAINER:-ct-radius-refresh}
        image: ct-radius-server:latest
-       user: "998:998"
+       user: "65998:65998"
        env_file:
-         - './var.env'
+         - './.env'
        volumes:
          - './config.json:/ct-radius/config.json'
          - './machine-client.pem:/ct-radius/machine-client.pem'
-         - './var.env:/ct-radius/var.env'
+         - './.env:/ct-radius/.env'
          - 'ct-radius-cache:/ct-radius/cache'
        restart: unless-stopped
-       entrypoint: ["/bin/sh", "-c", "trap 'kill $$pid 2>/dev/null; exit 0' TERM INT; while true; do node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/var.env & pid=$$!; wait $$pid; sleep 900 & pid=$$!; wait $$pid; done"]
+       entrypoint: ["/bin/sh", "-c", "trap 'kill $$pid 2>/dev/null; exit 0' TERM INT; while true; do node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/.env & pid=$$!; wait $$pid; sleep 900 & pid=$$!; wait $$pid; done"]
 
    volumes:
      ct-radius-cache: {}
@@ -92,7 +105,7 @@ Earlier versions loaded group data on demand. Now a second service, `ct-radius-r
 4. Make sure the ct-radius ChurchTools account can read the configured groups and their members and has `view` on the ctradius extension, also if you don't use guests (see "Create API user in ChurchTools").
 5. If ct-guests has `vlansRequired: true`, make sure `allowedVlans` lists your guest VLANs (the default is an empty list). Otherwise ct-radius refuses to start, so member logins fail too, not just guest logins (see [VLAN rules and checks](./ct-guests.md#vlan-rules-and-checks)).
 6. Start everything: `sudo docker compose up -d`.
-7. Check `sudo docker compose logs ct-radius-refresh`: every 15 minutes it should show one line per module with the message `Refresh of module ct-groups succeeded.` and `Refresh of module ct-guests succeeded.` (level `INFO`). A failure looks like `Refresh of module ct-groups failed: <reason>` (level `ERROR`), for example `ct-groups: GET /groups/71/members: ChurchTools answered 403 (<ChurchTools' message>)` when the account can't read a group; the old list stays in use until a refresh succeeds. The authorize log should no longer show reloads for known users. To refresh by hand, run the command as uid 998 (`sudo docker compose exec -u 998:998 ...`, see [Keep secrets out of logs and files](#keep-secrets-out-of-logs-and-files)).
+7. Check `sudo docker compose logs ct-radius-refresh`: every 15 minutes it should show one line per module with the message `Refresh of module ct-groups succeeded.` and `Refresh of module ct-guests succeeded.` (level `INFO`). A failure looks like `Refresh of module ct-groups failed: <reason>` (level `ERROR`), for example `ct-groups: GET /groups/71/members: ChurchTools answered 403 (<ChurchTools' message>)` when the account can't read a group; the old list stays in use until a refresh succeeds. The authorize log should no longer show reloads for known users. To refresh by hand, run the command as the service user (`sudo docker compose exec -u 65998:65998 ...`, see [Keep secrets out of logs and files](#keep-secrets-out-of-logs-and-files)).
 
 
 
@@ -156,13 +169,13 @@ ct-radius fetches the encrypted password from the ct-pass-store backend and decr
 
 ## Create the machine client key and register it in ct-pass-store
 
-ct-radius identifies itself to the ct-pass-store backend with an Ed25519 key. This key is separate from the decryption key. Create it once with the `keygen` command, before the first start of the container. The Docker image must already be built (see "Building the docker container" above). Run the command in the folder you created for your Docker container. Its `var.env` must contain `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, the passphrase of the new key (the file is explained under [Add credentials](#add-credentials)):
+ct-radius identifies itself to the ct-pass-store backend with an Ed25519 key. This key is separate from the decryption key. Create it once with the `keygen` command, before the first start of the container. The Docker image must already be built (see "Building the docker container" above). Run the command in the folder you created for your Docker container. Its `.env` must contain `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, the passphrase of the new key (the file is explained under [Add credentials](#add-credentials)):
 
 ```bash
-docker run --rm -v "$PWD:/out" -v "$PWD/var.env:/in/var.env:ro" ct-radius-server:latest node /ct-radius/dist/index.js keygen --out /out/machine-client.pem --env /in/var.env
+docker run --rm -v "$PWD:/out" -v "$PWD/.env:/in/.env:ro" ct-radius-server:latest node /ct-radius/dist/index.js keygen --out /out/machine-client.pem --env /in/.env
 ```
 
-Options: `--out <path>` (required), `--env <path>` (read the environment variables, i.e. the passphrase, from this file the same way ct-radius does at runtime, so quotes around values are handled correctly) and `--client-id <id>` (default `ct-radius`; 3-40 characters of `a-z`, `0-9`, `-`). Do not pass `var.env` with Docker's `--env-file` here, as that would include the quotes in the passphrase. `keygen` refuses to overwrite an existing file and writes the key with mode `600`.
+Options: `--out <path>` (required), `--env <path>` (read the environment variables, i.e. the passphrase, from this file the same way ct-radius does at runtime, so quotes around values are handled correctly) and `--client-id <id>` (default `ct-radius`; 3-40 characters of `a-z`, `0-9`, `-`). Do not pass `.env` with Docker's `--env-file` here, as that would include the quotes in the passphrase. `keygen` refuses to overwrite an existing file and writes the key with mode `600`.
 
 The command prints the client id and the public key. Then a member of ct-pass-store's admin group adds the client on the extension's access page with:
 
@@ -273,9 +286,9 @@ Replace `testing123` with a long random secret for each client (see [Keep secret
 
 ## Add credentials
 
-Credentials are stored in environment variables of your Docker container. These variables are defined in the `var.env` file inside your container’s folder.
+Credentials are stored in environment variables of your Docker container. These variables are defined in the `.env` file inside your container’s folder. `.env` is the name Docker Compose reads by default; as its name starts with a dot, `ls` shows it only with `ls -a`.
 
-Open the `var.env` file and insert the following:
+Open the `.env` file and insert the following:
 
 ```bash
 CT_RADIUS_PRIVATE_SERVER_KEY_PWD="KEY_TO_YOUR_SERVER.PEM_FILE"
@@ -308,26 +321,26 @@ ct-radius never writes a password, a token or a key passphrase into its logs (se
 
 - **Never run FreeRADIUS with `-X` (or `-x`, `-xx`) or with `auth_goodpass = yes` / `auth_badpass = yes` in production: it logs passwords.** Debug output shows the cleartext password ct-radius hands to FreeRADIUS for every login, ct-radius' own error output and FreeRADIUS' configuration. The image runs `freeradius -f` with the package's log settings, which log no password. If you must debug, use a test account, and delete the output afterwards. Don't add `linelog` or `detail` to the `authorize`, `authenticate` or `post-auth` sections either.
 - **Replace every `testing123` in `clients.conf`** with a long random secret, one per client. The example value is public.
-- **Put secrets only into `var.env`**, never on a command line (`docker run -e NAME=value`, shell history, `ps`). `generate-necessary-files.sh` creates `var.env` and `clients.conf` readable by you only; `set-permissions.sh` then gives the container's group read access.
-- **Anyone who can run `docker` can read every secret** (`docker inspect` shows the variables from `var.env`). Give Docker access to administrators only.
+- **Put secrets only into `.env`**, never on a command line (`docker run -e NAME=value`, shell history, `ps`). `generate-necessary-files.sh` creates `.env` and `clients.conf` readable by you only; `set-permissions.sh` then gives the container's group read access.
+- **Anyone who can run `docker` can read every secret** (`docker inspect` shows the variables from `.env`). Give Docker access to administrators only.
 - **The guest snapshot holds the guest passwords in cleartext** (`/ct-radius/cache/guest-cache.sqlite` in the `ct-radius-cache` volume), as ChurchTools does. ct-radius keeps it readable by its owner only; don't copy it into backups or elsewhere.
-- **Run ct-radius commands in the container as the service user: `sudo docker compose exec -u 998:998 ...`, or let the `ct-radius-refresh` service create the snapshots.** The snapshot files are readable by their owner only, and logins run as uid 998. A command run as root (without `-u`) hands a snapshot file it creates to the owner of the cache directory, so logins keep working, but other files it creates there would belong to root. For a manual refresh:
+- **Run ct-radius commands in the container as the service user: `sudo docker compose exec -u 65998:65998 ...`, or let the `ct-radius-refresh` service create the snapshots.** The snapshot files are readable by their owner only, and logins run as uid 65998. A command run as root (without `-u`) hands a snapshot file it creates to the owner of the cache directory, so logins keep working, but other files it creates there would belong to root. For a manual refresh:
 
   ```bash
-  sudo docker compose exec -u 998:998 ct-radius-server node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/var.env
+  sudo docker compose exec -u 65998:65998 ct-radius-server node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/.env
   ```
 
 
 
 ## Start your Docker container
 
-Inside your container's folder you will find a `docker-compose.yml` file. Navigate into the folder and start the container. Use `sudo`: after `set-permissions.sh`, `var.env` is readable by root and the container's group only, and `docker compose` reads it as the user who runs it, so without `sudo` every `docker compose` command in this folder fails with "permission denied", even for members of the `docker` group:
+Inside your container's folder you will find a `docker-compose.yml` file. Navigate into the folder and start the container. Use `sudo`: after `set-permissions.sh`, `.env` is readable by root and the container's group only, and `docker compose` reads it as the user who runs it, so without `sudo` every `docker compose` command in this folder fails with "permission denied", even for members of the `docker` group:
 
 ```bash
 sudo docker compose up -d
 ```
 
-The containers are named `ct-radius-server` and `ct-radius-refresh`. To give them other names, for example for a second installation on the same host (which then also needs other host ports than 1812-1813), create a file named `.env` next to `docker-compose.yml` (not `var.env`):
+The containers are named `ct-radius-server` and `ct-radius-refresh`. To give them other names, for example for a second installation on the same host (which then also needs other host ports than 1812-1813), add these lines to `.env`:
 
 ```bash
 CT_RADIUS_SERVER_CONTAINER=ct-radius-server-test

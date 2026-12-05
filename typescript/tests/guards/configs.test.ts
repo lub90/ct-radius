@@ -133,22 +133,22 @@ describe("committed config files", () => {
     }
   });
 
-  it("setup/var.env holds only placeholders", () => {
+  it("setup/env.example holds only placeholders", () => {
     const placeholders: Record<string, string> = {
       CT_RADIUS_PRIVATE_SERVER_KEY_PWD: "KEY_TO_YOUR_SERVER.PEM_FILE",
       CT_API_TOKEN: "secure-api-token-example-for-your-churchtools-ct-radius-user",
       CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD: "password-for-your-private-decryption-key-from-ct-pass-store-extension",
       CT_GROUPS_MACHINE_CLIENT_KEY_PWD: "password-for-your-machine-client-key-created-by-keygen",
     };
-    const parsed = dotenv.parse(read(path.join(setupDir, "var.env")));
+    const parsed = dotenv.parse(read(path.join(setupDir, "env.example")));
     expect(Object.keys(parsed).length).toBeGreaterThan(0);
     // the server URL placeholder is pinned by hash (the pre-commit check flags the host as a literal)
     const serverUrlSha256 = "57f35520c68db3329eb6b85cae0642a38b25dea1f48cb1e1eab8ca1f23caba38";
     const { CT_SERVER_URL, ...rest } = parsed;
-    expect(createHash("sha256").update(CT_SERVER_URL ?? "").digest("hex"), "var.env: CT_SERVER_URL is not the placeholder").toBe(serverUrlSha256);
+    expect(createHash("sha256").update(CT_SERVER_URL ?? "").digest("hex"), "env.example: CT_SERVER_URL is not the placeholder").toBe(serverUrlSha256);
     for (const [name, value] of Object.entries(rest)) {
-      expect(name in placeholders, `var.env: ${name} is not a known placeholder entry`).toBe(true);
-      expect(value, `var.env: ${name} is not the placeholder`).toBe(placeholders[name]);
+      expect(name in placeholders, `env.example: ${name} is not a known placeholder entry`).toBe(true);
+      expect(value, `env.example: ${name} is not the placeholder`).toBe(placeholders[name]);
     }
     // every secret the code reads is still only a placeholder here
     for (const name of collectSecretNames().envNames) {

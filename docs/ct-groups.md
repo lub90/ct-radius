@@ -109,7 +109,7 @@ The ct-radius ChurchTools account must be able to read the configured groups and
 
 -  **credentials.pathToMachineClientKey**: Path to the machine client's encrypted private key (`.pem`), created with the `keygen` command (see the [setup](./setup.md)). For the container environment, this variable doesn't need to be changed. Required.
 
-Two passphrases are read from environment variables (`var.env`) and must **not** be written into `config.json`:
+Two passphrases are read from environment variables (`.env`) and must **not** be written into `config.json`:
 
 - `CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD`: passphrase of the decryption key.
 - `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`: passphrase of the machine client key.

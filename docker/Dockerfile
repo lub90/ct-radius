@@ -77,9 +77,11 @@ COPY --from=build /app/dist ./dist
 
 
 
-# Add a freerad user with a fixed id
-RUN groupadd -g 998 freerad && \
-    useradd -u 998 -g freerad -s /bin/bash -m freerad
+# Add a freerad user with a fixed id. 65998 lies outside the ranges hosts hand out themselves (system 100-999,
+# users 1000-60000, systemd 60001-65535, rootless containers from 100000), so on the host group 65998 belongs to no
+# one else (set-permissions.sh gives it read access to the secrets). -l: no lastlog/faillog entry for the large uid.
+RUN groupadd -g 65998 freerad && \
+    useradd -l -u 65998 -g freerad -s /bin/bash -m freerad
 
 
 # Install freeradius in version 3.0 or above

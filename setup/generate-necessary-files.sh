@@ -1,7 +1,7 @@
 #!/bin/bash
 
 
-# $3 = "private": the file will hold secrets (var.env, clients.conf), so it is created readable by its owner only,
+# $3 = "private": the file will hold secrets (.env, clients.conf), so it is created readable by its owner only,
 # before anyone fills it in (set-permissions.sh then gives the container's group read access)
 copy_if_missing() {
   local src="$1"
@@ -66,7 +66,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 copy_if_missing "$SCRIPT_DIR/config.json" "$TARGET_DIR/config.json"
 copy_if_missing "$SCRIPT_DIR/config-reference.jsonc" "$TARGET_DIR/config-reference.jsonc"
-copy_if_missing "$SCRIPT_DIR/var.env" "$TARGET_DIR/var.env" private
+copy_if_missing "$SCRIPT_DIR/env.example" "$TARGET_DIR/.env" private
 copy_if_missing "$SCRIPT_DIR/clients.conf" "$TARGET_DIR/clients.conf" private
 copy_if_missing "$SCRIPT_DIR/docker-compose.yml" "$TARGET_DIR/docker-compose.yml"
 
@@ -74,7 +74,7 @@ copy_if_missing "$SCRIPT_DIR/docker-compose.yml" "$TARGET_DIR/docker-compose.yml
 
 echo ""
 echo "🚀 Done - Next steps are:"
-echo "- Edit the config.json, var.env and clients.conf to suit your setup."
+echo "- Edit the config.json, .env (a hidden file: ls -a) and clients.conf to suit your setup."
 echo "- Add the server.key, server.pem, ca.pem for the server's certificate to $TARGET_DIR."
 echo "- Add the decryption.pem for the encryption of the secondary password to $TARGET_DIR."
 echo "- Create the machine-client.pem with the keygen command and register it in ct-pass-store (see docs/setup.md), then place it in $TARGET_DIR."

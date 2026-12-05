@@ -79,7 +79,6 @@ ct-radius already provides quite extensive tests of its core modules to ensure r
 
 ### 🚀 Features & Improvements
 - Refactor configuration keywords out of classes into separate modules for a more modular and testable architecture.
-- Review whether using user ID `998` for the freerad container user is appropriate or if another approach is safer. 
 - Audit all classes for unnecessary imports and remove them to streamline the codebase.
 - Extend support to **EAP-TTLS with PAP** as a fallback option, providing resilience if PEAP-MSCHAPv2 becomes deprecated (e.g., TLS 1.3 compatibility concerns).  
 - Add a README for contributors, explaining the architecture, the reasoning behind it and how to run the tests

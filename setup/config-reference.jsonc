@@ -7,11 +7,11 @@
   "backendConfig": {
     // URL of the ChurchTools server (must start with https://)
     // REQUIRED (AppConfigSchema.backendConfig.serverUrl)
-    // NOTE: This value MUST come from environment variables (see var.env)
+    // NOTE: This value MUST come from environment variables (see .env)
     // "serverUrl": "ENV ONLY",
     // API token for ChurchTools
     // REQUIRED (AppConfigSchema.backendConfig.apiToken)
-    // NOTE: This value MUST come from environment variables (see var.env)
+    // NOTE: This value MUST come from environment variables (see .env)
     // "apiToken": "ENV ONLY"
   },
   // Whether users can request to be logged into a certain VLAN via appending a separator to their username (e.g. username#20)
@@ -72,7 +72,7 @@
       // REQUIRED (CredentialsConfigSchema.pathToMachineClientKey)
       "pathToMachineClientKey": "/ct-radius/machine-client.pem"
       // NOTE: privateDecryptionKeyPassword is REQUIRED
-      // but intentionally omitted here because it must come from environment variables (see var.env)
+      // but intentionally omitted here because it must come from environment variables (see .env)
       // REQUIRED (but not stored in JSON)
       // "privateDecryptionKeyPassword": "ENV ONLY"
       // NOTE: machineClientKeyPassword is REQUIRED as well (environment variable CT_GROUPS_MACHINE_CLIENT_KEY_PWD)

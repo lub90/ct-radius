@@ -381,7 +381,7 @@ describe("config errors", () => {
 });
 
 describe("setup scripts", () => {
-  it("generate-necessary-files.sh writes var.env and clients.conf for the owner only", () => {
+  it("generate-necessary-files.sh writes .env and clients.conf for the owner only", () => {
     const dir = tempDir("setup");
     try {
       // with the usual umask 022, under which a plain copy is readable for everyone
@@ -392,7 +392,7 @@ describe("setup scripts", () => {
         env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir }
       });
       expect(r.status, r.stderr).toBe(0);
-      for (const f of ["var.env", "clients.conf"]) {
+      for (const f of [".env", "clients.conf"]) {
         const mode = fs.statSync(path.join(dir, f)).mode & 0o777;
         expect(mode & 0o077, `${f} has mode ${mode.toString(8)}`).toBe(0);
       }
