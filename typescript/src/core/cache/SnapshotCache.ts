@@ -52,7 +52,7 @@ const normalize = (name: string): string => name.trim().toLowerCase();
  * Keeps the cache file readable and writable by its owner only: ct-guests' snapshot holds the guest passwords. A missing
  * file is created with mode 600; an existing one readable by others is tightened, and if that fails (the file belongs
  * to another user) a warning is logged. SQLite gives its journal the database file's mode. The login processes and the
- * refresh job run as the same user (uid 998, setup/docker-compose.yml), so owner-only is enough. Run as root (e.g. a
+ * refresh job run as the same user (uid 65998, setup/docker-compose.yml), so owner-only is enough. Run as root (e.g. a
  * manual `docker exec` without `-u`), the file is handed to the owner of the cache directory, so that a root-owned 600
  * file can't lock the service user out. Any other failure is left to SQLite to report when it opens the file.
  */

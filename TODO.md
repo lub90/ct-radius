@@ -40,13 +40,13 @@ works. Last updated 2026-12-05.
   empty environment, so `NODE_EXTRA_CA_CERTS` reaches the refresh service but not the logins.
 - [x] **`docker compose up -d` as a `docker` group member fails after `set-permissions.sh`** (compose reads
   `var.env`, then `root:998 640`, as the calling user): kept as is, `docs/setup.md` now says `sudo docker compose ...`.
-- [ ] **gid 998 on the host**: `set-permissions.sh` gives group 998 read access to `var.env` and the keys. On Ubuntu
-  hosts gid 998 is `systemd-network` (seen 2026-12-05); on a Raspberry Pi it may be another system group. Proposal
-  (2026-12-05, not decided): uid/gid 65998, outside the system (100-999), user (1000-60000) and systemd
-  (60001-65535) ranges and below the rootless-container ranges in `/etc/subgid` (from 100000). Needs an upgrade step:
-  rerun `set-permissions.sh` and recreate the `ct-radius-cache` volume (its files belong to 998).
+- [x] **gid 998 on the host** (on Ubuntu `systemd-network`): decided 2026-12-05, the service user is now uid/gid
+  65998, outside the system (100-999), user (1000-60000) and systemd (60001-65535) ranges and below the
+  rootless-container ranges in `/etc/subgid` (from 100000). `set-permissions.sh` warns if the host has a group with
+  that id. Same day: the secrets file `var.env` is now `.env` (Compose's default name; template `setup/env.example`).
+  Upgrade steps in `docs/setup.md`.
 - [x] Minor, from the same run: container names are now `${CT_RADIUS_SERVER_CONTAINER:-ct-radius-server}` and
-  `${CT_RADIUS_REFRESH_CONTAINER:-ct-radius-refresh}` (set in a `.env` next to `docker-compose.yml`), the docs use
+  `${CT_RADIUS_REFRESH_CONTAINER:-ct-radius-refresh}` (set in `.env`), the docs use
   `docker compose exec` with service names; `setup/config.json` and `setup/config-reference.jsonc` are no longer
   executable.
 - [ ] **Finish the Docker image**: a real build on a Raspberry Pi (CI only emulates arm64).

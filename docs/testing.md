@@ -12,7 +12,7 @@ hand.
 | FreeRADIUS exec contract | FreeRADIUS calls ct-radius once per cache miss, caches answers, sets the VLAN attributes | `bash freeradius-configs/tests/run-eap-tests.sh` | CI |
 | FreeRADIUS end to end | the login path with the real build of ct-radius against local fakes (12 scenarios, every ct-radius run under 8 s, no secret in any log, snapshot files owner-only) | `bash freeradius-configs/tests/run-eap-tests.sh --real` | CI |
 | Extension | typecheck, rule tests, view tests under jsdom, build and build check | `cd extension && npx tsc --noEmit && npm test && npm run build` | CI |
-| Docker image | the image builds for amd64 and arm64, has the pinned Node, FreeRADIUS 3.2, uid 998, a working `keygen`; the build context holds only the allowlisted files | `docker/check-build-context.sh`, `setup/build-docker.sh`, `docker/smoke-test.sh ct-radius-server:latest` | CI (`docker.yml`) |
+| Docker image | the image builds for amd64 and arm64, has the pinned Node, FreeRADIUS 3.2, uid 65998, a working `keygen`; the build context holds only the allowlisted files | `docker/check-build-context.sh`, `setup/build-docker.sh`, `docker/smoke-test.sh ct-radius-server:latest` | CI (`docker.yml`) |
 | Secret scan | gitleaks over the whole history | `gitleaks git --config .gitleaks.toml --redact` | CI, and the pre-commit hook |
 | Privacy check | no private host or test person's name in a commit | `node scripts/check-private.mjs --staged` | the pre-commit hook; CI runs only its built-in pattern |
 | Contract run | the same client code against a real ChurchTools instance with a local ct-pass-store backend | `cd typescript && npm run test:contract` | by hand only |
@@ -40,7 +40,7 @@ In CI the privacy check has no private sources and runs only its built-in patter
 `xyz`, `example`, `your`, `www` and `forum`). On a pull request or a push with a known base it checks the added lines of the new commits.
 A first push of a branch has no base; then only the tip commit is checked, because the built-in pattern flags public
 hosts in older commits and in the current tree (forum and www links, the placeholder host in
-`setup/var.env`). The gitleaks scan covers the whole history either way.
+`setup/env.example`). The gitleaks scan covers the whole history either way.
 
 ## The end-to-end script
 
