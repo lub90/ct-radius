@@ -57,7 +57,8 @@ works. Last updated 2026-11-27.
   - `sandbox.ts`: race between picking a free port and starting PHP.
   - `sandbox.ts`: `routedFetch` drops the headers of a `Request` object.
   - `docs/testing.md`: say how a relative `CT_PASS_STORE_DIR` is resolved.
-- [ ] `typescript/package.json`: the `tar` override is temporary; drop it when `@keyv/sqlite` 6 is adopted.
+- [ ] `typescript/package.json`: the `tar` override (now `^8.1.3`, since 2026-12-05: every high advisory needs >= 8.0.2;
+  only node-gyp under sqlite3 uses it) is temporary; drop it when `@keyv/sqlite` 6 is adopted.
 - [ ] 6 low npm advisories in `typescript/`, moderate glob/minimatch in `extension/` (via `@vue/test-utils`).
 
 ## Housekeeping
