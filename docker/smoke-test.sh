@@ -45,6 +45,20 @@ check_equals "freerad gid" "998" "$(in_image id -g freerad)"
 check_equals "/ct-radius and cache owned by 998:998" "998:998
 998:998" "$(in_image stat -c %u:%g /ct-radius /ct-radius/cache)"
 
+# FreeRADIUS execs absolute program paths from the inner-tunnel config; read them from the installed config so
+# this check cannot drift from it, and run each one the way the server does (uid 998). The e2e FreeRADIUS tests
+# replace this exec command, so only this check covers the path inside the image.
+exec_programs="$(in_image sh -c "sed -n 's/^[^#]*\`\(\/[^ \`]*\).*/\1/p' /etc/freeradius/3.0/sites-available/inner-tunnel | sort -u")"
+if [ -z "$exec_programs" ]; then
+  fail "inner-tunnel exec paths" "no absolute program path found in the backticked exec lines"
+else
+  while IFS= read -r program; do
+    prog_rc=0
+    prog_out="$(docker run "${run_args[@]}" --user 998:998 "$image" "$program" --version 2>&1)" || prog_rc=$?
+    if [ "$prog_rc" -eq 0 ]; then ok "inner-tunnel exec $program runs as 998:998 ($prog_out)"; else fail "inner-tunnel exec $program" "exit $prog_rc: $prog_out"; fi
+  done <<< "$exec_programs"
+fi
+
 rc=0
 help_out="$(docker run "${run_args[@]}" "$image" node /ct-radius/dist/index.js --help 2>&1)" || rc=$?
 if [ "$rc" -ne 0 ]; then fail "cli --help" "exit $rc: $help_out"; else check_contains "cli --help" "ChurchTools RADIUS Authenticator" "$help_out"; fi
@@ -55,7 +69,7 @@ set -eu
 t="$(mktemp -d)"
 pw="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d " \n")"
 printf "CT_GROUPS_MACHINE_CLIENT_KEY_PWD=\"%s\"\n" "$pw" > "$t/var.env"
-node /ct-radius/dist/index.js keygen --out "$t/k.pem" --env "$t/var.env" >/dev/null
+node /ct-radius/dist/index.js keygen --out "$t/k.pem" --env "$t/var.env" >/dev/null || echo "keygen rc=$?"
 echo "mode=$(stat -c %a "$t/k.pem")"
 echo "head=$(head -n 1 "$t/k.pem")"
 '

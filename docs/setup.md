@@ -59,7 +59,7 @@ Two things must be right for the backend to accept ct-radius:
 
 Earlier versions loaded group data on demand. Now a second service, `ct-radius-refresh`, loads usernames, group assignments and guests every 15 minutes (see [How long changes take](./ct-groups.md#how-long-changes-take)). To upgrade an existing installation:
 
-1. Pull the new version and rebuild the image (see "Building the docker container"). The old `ct-radius-base` image is no longer used after the rebuild; remove it with `docker image rm ct-radius-base`.
+1. Pull the new version and rebuild the image (see "Building the docker container"). The old `ct-radius-base` image is no longer used after the rebuild; remove it, if present, with `docker image rm ct-radius-base` (`docker image prune` removes the dangling layers of the old `ct-radius-server`).
 2. Add the `ct-radius-refresh` service and the `ct-radius-cache` volume to your existing `docker-compose.yml`, including the `ct-radius-cache:/ct-radius/cache` mount in `ct-radius-server` (or copy the new `docker-compose.yml` from the repository). `generate-necessary-files.sh` never overwrites existing files. If you edit the file by hand, these are the parts to add (as in `setup/docker-compose.yml`; `$$` is compose's way of writing the shell's `$`):
 
    ```yaml
@@ -112,7 +112,7 @@ Alternatively, you can download the main branch as a ZIP file directly from GitH
 
 ## Building the docker container
 
-Enter the `./setup` directory in the downloaded/cloned ct-radius repository. Run the following script to build the Docker container (or run `setup/build-docker.sh` from anywhere). Run it as a member of the `docker` group, otherwise with `sudo`:
+Enter the `./setup` directory in the downloaded/cloned ct-radius repository. Run the following script to build the Docker container; it also works when started from any other directory as `setup/build-docker.sh`. Run it as a member of the `docker` group, otherwise with `sudo`:
 
 ```bash
 cd setup
