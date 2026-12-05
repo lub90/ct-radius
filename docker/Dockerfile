@@ -1,8 +1,35 @@
 # ============================
-# 1) Build stage
+# 0) Node from the official image
+# ============================
+# Pinned by version and digest (bumped by hand, like the lockfiles). Only files are copied out of this stage, so
+# the Debian userland of the node image does not matter; official Node builds need glibc >= 2.28 (Ubuntu 24.04: 2.39).
+FROM node:24.23.0-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS node
+
+
+# ============================
+# 1) Base stage: Ubuntu + Node
+# ============================
+FROM ubuntu:24.04 AS base
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node comes from the official image instead of a curl | bash setup script; the binary is self-contained
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+
+
+# ============================
+# 2) Build stage
 # ============================
 
-FROM ct-radius-base AS build
+FROM base AS build
+
+# npm is needed only here (the runtime stage never runs npm): the node image keeps it in lib/node_modules
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
 WORKDIR /app
 
@@ -30,11 +57,9 @@ RUN npm prune --omit=dev
 
 
 # ============================
-# 2) Runtime stage
+# 3) Runtime stage
 # ============================
-FROM ct-radius-base AS runtime
-
-
+FROM base AS runtime
 
 # Create app directory
 WORKDIR /ct-radius

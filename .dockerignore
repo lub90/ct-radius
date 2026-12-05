@@ -1,0 +1,12 @@
+# Allowlist: ignore everything, then allow only what docker/Dockerfile copies.
+# Keeps secrets and local files (contract.local.json, extension/.env, caches, .git) out of the build context.
+*
+!typescript/package.json
+!typescript/package-lock.json
+!typescript/tsconfig.json
+!typescript/src/**
+!freeradius-configs/default
+!freeradius-configs/dictionary
+!freeradius-configs/eap
+!freeradius-configs/ct_answer_cache
+!freeradius-configs/inner-tunnel
