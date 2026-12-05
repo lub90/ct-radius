@@ -59,7 +59,7 @@ Two things must be right for the backend to accept ct-radius:
 
 Earlier versions loaded group data on demand. Now a second service, `ct-radius-refresh`, loads usernames, group assignments and guests every 15 minutes (see [How long changes take](./ct-groups.md#how-long-changes-take)). To upgrade an existing installation:
 
-1. Pull the new version and rebuild the image (see "Building the docker container").
+1. Pull the new version and rebuild the image (see "Building the docker container"). The old `ct-radius-base` image is no longer used after the rebuild; remove it with `docker image rm ct-radius-base`.
 2. Add the `ct-radius-refresh` service and the `ct-radius-cache` volume to your existing `docker-compose.yml`, including the `ct-radius-cache:/ct-radius/cache` mount in `ct-radius-server` (or copy the new `docker-compose.yml` from the repository). `generate-necessary-files.sh` never overwrites existing files. If you edit the file by hand, these are the parts to add (as in `setup/docker-compose.yml`; `$$` is compose's way of writing the shell's `$`):
 
    ```yaml
@@ -112,12 +112,14 @@ Alternatively, you can download the main branch as a ZIP file directly from GitH
 
 ## Building the docker container
 
-Enter the `./setup` directory in the downloaded/cloned ct-radius repository. Run the following script to build the Docker container:
+Enter the `./setup` directory in the downloaded/cloned ct-radius repository. Run the following script to build the Docker container (or run `setup/build-docker.sh` from anywhere). Run it as a member of the `docker` group, otherwise with `sudo`:
 
 ```bash
 cd setup
 ./build-docker.sh
 ```
+
+The script builds one image, `ct-radius-server:latest`, for the architecture of the machine (amd64 or arm64). On a Raspberry Pi the first build takes several minutes. It needs internet access (Ubuntu packages, the Node image, npm and the ct-utils git dependency).
 
 
 
