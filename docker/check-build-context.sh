@@ -8,21 +8,27 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 listing="$(printf 'FROM ubuntu:24.04\nCOPY . /ctx\nRUN cd /ctx && find . -type f | sort\n' \
-  | docker build --no-cache --progress=plain -f - . 2>&1)"
+  | docker build --no-cache --progress=plain -f - . 2>&1)" || {
+  printf '%s\n' "$listing" | tail -n 30
+  echo "FAIL: the context build failed"
+  exit 1
+}
 
-# plain progress prefixes every RUN output line with "#<n> <seconds> "
+# plain progress prefixes every RUN output line with "#<n> <seconds> "; if that format ever changes, the
+# index.ts presence check below fails loudly instead of the sweep passing silently
 files="$(printf '%s\n' "$listing" | sed -n 's/^#[0-9]* [0-9.]* \(\.\/.*\)$/\1/p')"
 
-unexpected="$(printf '%s\n' "$files" | grep -v -x \
+# literal entries (fixed strings, whole line), plus the typescript/src prefix
+unexpected="$(printf '%s\n' "$files" | grep -v -F -x \
   -e './typescript/package.json' \
   -e './typescript/package-lock.json' \
   -e './typescript/tsconfig.json' \
-  -e './typescript/src/.*' \
   -e './freeradius-configs/default' \
   -e './freeradius-configs/dictionary' \
   -e './freeradius-configs/eap' \
   -e './freeradius-configs/ct_answer_cache' \
-  -e './freeradius-configs/inner-tunnel' || true)"
+  -e './freeradius-configs/inner-tunnel' \
+  | while IFS= read -r f; do case "$f" in ./typescript/src/*) ;; *) printf '%s\n' "$f" ;; esac; done || true)"
 
 status=0
 if [ -n "$unexpected" ]; then

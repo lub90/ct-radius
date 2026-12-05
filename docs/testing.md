@@ -23,7 +23,7 @@ reach which log, error, output or file, and why it doesn't. The extension has it
 [docs/security/leak-sweep.md](./security/leak-sweep.md).
 
 The workflows are `.github/workflows/ct-radius.yml` (typescript, freeradius-configs, setup, the guest part of the
-extension), `extension.yml` (extension) and `secrets.yml` (every push).
+extension), `extension.yml` (extension), `docker.yml` (image build for amd64 and arm64 plus `docker/smoke-test.sh`; the FreeRADIUS tests above replace the exec command, so only the smoke test checks the program path inside the image) and `secrets.yml` (every push).
 
 ## The pre-commit hook
 

@@ -1,7 +1,7 @@
 # TODO
 
 Open work on `feature/backend-cleanup`. Work stays on this branch; `main` is merged much later, once everything here
-works. Last updated 2026-11-27.
+works. Last updated 2026-12-05.
 
 ## Security
 
@@ -28,7 +28,7 @@ works. Last updated 2026-11-27.
 - [x] **Build the Docker image**: one `docker/Dockerfile`, built for amd64 and arm64 in CI (`docker.yml`, arm64 under
   QEMU), including the ct-utils git dependency, with a smoke test (`docker/smoke-test.sh`). The old images
   `ct-radius-base` and `ct-radius-server` and their build scripts are gone.
-- [ ] Still open for the image: the root-run chown of the snapshot files to the cache dir's owner inside a running
+- [ ] **Finish the Docker image**: still open are the root-run chown of the snapshot files to the cache dir's owner inside a running
   container, a real build on a Raspberry Pi (CI only emulates arm64), and starting `setup/docker-compose.yml` including
   the refresh job.
 - [ ] Walk through `docs/setup.md` (fresh install and upgrade) against the built image.

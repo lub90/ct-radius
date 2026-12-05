@@ -16,8 +16,10 @@ ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Node comes from the official image instead of a curl | bash setup script; the binary is self-contained
-COPY --from=node /usr/local/bin/node /usr/local/bin/node
+# Node comes from the official image instead of a curl | bash setup script; the binary is self-contained.
+# It lives in /usr/bin because freeradius-configs/inner-tunnel execs /usr/bin/node (the path of the old image);
+# /usr/bin is on PATH, so npm's "#!/usr/bin/env node" and every plain "node" still work.
+COPY --from=node /usr/local/bin/node /usr/bin/node
 
 
 # ============================
