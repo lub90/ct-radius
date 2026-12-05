@@ -30,6 +30,10 @@ works. Last updated 2026-11-27.
   the ct-utils git dependency (git in the build stage, pruned `node_modules` copied over) and the root-run chown of the
   snapshot files to the cache dir's owner inside the real container.
 - [ ] Walk through `docs/setup.md` (fresh install and upgrade) against the built image.
+- [ ] Later: prebuilt images. GitHub Actions builds `ct-radius-server` for amd64 and arm64 and publishes it to the
+  GitHub Container Registry, so operators only `docker compose pull` instead of cloning and building. Open: version
+  tags, which tags are public, the update flow in `docs/setup.md`. Decided 2026-12-05: operators build themselves
+  for now; the Dockerfile is kept ready for this.
 - [ ] Real phones and access points: logins with and without FreeRADIUS' answer cache, VLAN assignment, guests.
 - [ ] Measure a login on a cache miss (target well under ~2 s) and a full refresh against the real instance.
 - [ ] One run against the deployed ct-pass-store backend (so far only its local sandbox).
