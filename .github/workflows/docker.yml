@@ -1,0 +1,60 @@
+# Checks for the ct-radius Docker image: the build context holds only allowlisted files, the image builds from
+# docker/Dockerfile for amd64 and arm64 (arm64 under QEMU), and docker/smoke-test.sh passes on both. No registry
+# login, nothing is pushed; the images stay on the runner.
+name: Docker
+
+on:
+  push:
+    paths:
+      - 'docker/**'
+      - 'setup/build-docker.sh'
+      - '.dockerignore'
+      - 'typescript/**'
+      - 'freeradius-configs/**'
+      - '.github/workflows/docker.yml'
+  pull_request:
+    paths:
+      - 'docker/**'
+      - 'setup/build-docker.sh'
+      - '.dockerignore'
+      - 'typescript/**'
+      - 'freeradius-configs/**'
+      - '.github/workflows/docker.yml'
+
+# Read only, explicitly.
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: image (amd64, arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build context holds only allowlisted files
+        run: docker/check-build-context.sh
+
+      - name: Build the image (amd64)
+        run: setup/build-docker.sh
+
+      - name: Smoke test (amd64)
+        run: docker/smoke-test.sh ct-radius-server:latest
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image (arm64)
+        run: setup/build-docker.sh --platform linux/arm64 --load -t ct-radius-server:arm64
+
+      - name: Smoke test (arm64)
+        run: docker/smoke-test.sh ct-radius-server:arm64 linux/arm64
