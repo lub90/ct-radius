@@ -3,12 +3,11 @@
  * mount with fakes. Adapted from ct-pass-store extension/src/app/services.ts.
  */
 import { inject, provide, type App, type InjectionKey } from 'vue';
-import { ChurchToolsKv, createCtApi, type CtApi } from 'ct-utils';
+import { ChurchToolsKv, createClient, createCtApi, type CtApi } from 'ct-utils';
 import { EXTENSION_KEY } from '../config';
 import type { Language } from '../i18n';
 import type { ShareEnv } from '../guests/share';
 import { RadiusStore } from '../store/repository';
-import { createBrowserClient } from './safeClient';
 
 export interface Services {
     /** ChurchTools: `createCtApi(client, EXTENSION_KEY)`. */
@@ -50,6 +49,6 @@ export function browserShareEnv(): ShareEnv {
 
 /** The real systems: ChurchTools of the page. */
 export function createServices(language: Language): Services {
-    const ct = createCtApi(createBrowserClient(), EXTENSION_KEY);
+    const ct = createCtApi(createClient(), EXTENSION_KEY);
     return { ct, store: new RadiusStore(new ChurchToolsKv(ct, EXTENSION_KEY)), language, share: browserShareEnv() };
 }

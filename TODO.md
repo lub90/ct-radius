@@ -7,14 +7,14 @@ works. Last updated 2026-11-27.
 
 - [x] **Token leak, full sweep** (done): server and extension swept, inventory in `docs/security/leak-sweep.md`, guard
   tests in `typescript/tests/guards/` and `extension/tests/guards/`; snapshot and generated secret files are owner-only.
-- [x] **Server on ct-utils v0.1.0** (done): `github:lub90/ct-utils#v0.1.0` over https, client from `createClient`,
-  settings and guests through `createCtApi`; the `typescript/src/ct-utils/` subtree copy is gone.
-- [ ] **ct-utils v0.1.0, upstream: `createClient`'s strip doesn't cover `error.cause`.** On a timeout the
-  `CanceledError` cause carries the `Authorization` header and the live request. Worked around in ct-radius by
-  `dropCause` in `typescript/src/core/churchtoolsSetup.ts`; remove it once fixed upstream. Affects ct-pass-store too.
-- [ ] **ct-utils v0.1.0, upstream: it strips only `Authorization`.** `config.data` (request body, e.g. passwords) and the
-  `CSRF-Token` header stay on network-error and timeout errors. Worked around in `extension/src/app/safeClient.ts`.
-  Affects ct-pass-store too.
+- [x] **Server and extension on ct-utils v0.1.1** (done): `github:lub90/ct-utils#v0.1.1` over https, client from
+  `createClient`, settings and guests through `createCtApi`; the `typescript/src/ct-utils/` subtree copy is gone.
+- [x] **ct-utils leak gaps, fixed upstream in v0.1.1** (done): `createClient` now removes the request body, the
+  `Authorization`, `CSRF-Token` and `Cookie` headers, `request`, `cause` and `event` from every rejected request, with
+  or without a login token. ct-radius' own workarounds (`dropCause` in the server, `safeClient.ts` in the extension)
+  are gone; the guard tests stay.
+- [ ] **ct-pass-store: move its extension to ct-utils `#v0.1.1`** (handed to the ct-pass-store project; its lockfile
+  still resolves ct-utils over `git+ssh`).
 
 ## CI on GitHub
 

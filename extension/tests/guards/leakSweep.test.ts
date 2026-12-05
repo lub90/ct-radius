@@ -1,8 +1,7 @@
 // Leak sweep guards of the extension (docs/security/leak-sweep.md). Each `it` runs the real code path (the real ct-utils
 // client against a local HTTP server that fails) with invented sentinel secrets and checks every rendering of the result.
-import { ChurchToolsKv, createCtApi } from 'ct-utils';
+import { ChurchToolsKv, createClient, createCtApi } from 'ct-utils';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createBrowserClient } from '@/app/safeClient';
 import { RadiusStore } from '@/store/repository';
 import { leaksIn, renderings, SENTINEL_CSRF, SENTINEL_PASSWORD, startTestCt, type Failure, type TestCt } from '../helpers/ctServer';
 
@@ -14,7 +13,7 @@ afterEach(async () => {
 async function storeAgainst(failure: Failure) {
     const server = await startTestCt(failure);
     open.push(server);
-    const client = createBrowserClient({ baseUrl: server.baseUrl, timeoutMs: failure === 'hang' ? 300 : undefined });
+    const client = createClient({ baseUrl: server.baseUrl, timeoutMs: failure === 'hang' ? 300 : undefined });
     return new RadiusStore(new ChurchToolsKv(createCtApi(client, 'ctradius'), 'ctradius'));
 }
 
