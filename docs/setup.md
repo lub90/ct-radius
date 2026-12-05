@@ -42,16 +42,17 @@ ct-radius no longer reads passwords directly from ChurchTools and there is no fa
 5. Add the new mount line `./machine-client.pem:/ct-radius/machine-client.pem` to the volumes of your existing `docker-compose.yml` (or copy the new `docker-compose.yml` from the repository). `generate-necessary-files.sh` never overwrites existing files, so an existing folder keeps its old `docker-compose.yml`. Without the mount, every login is rejected with "Machine key file ... cannot be read".
 6. Set `backendUrl`, `machineClientId` and `pathToMachineClientKey` in ct-radius' `config.json`.
 7. Run `set-permissions.sh` (from the `./setup` directory) so that the container can read `machine-client.pem`.
-8. Recreate the container with the new image and configs: `docker compose up -d --force-recreate`.
+8. Recreate the container with the new image and configs: `sudo docker compose up -d --force-recreate`.
 
 For a fresh installation the normal flow below (generate the files, build the image, add the credentials including `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, run `keygen`, configure, set permissions, start) covers the same steps; the generated `docker-compose.yml` already contains the mount.
 
 An old `config.json` without the new fields makes ct-radius fail at startup with a message naming the missing fields.
 
-Two things must be right for the backend to accept ct-radius:
+Three things must be right for ct-radius to reach the backend and for the backend to accept ct-radius:
 
 - **`backendUrl`** in ct-radius' `config.json` must be exactly the `backendUrl` set in ct-pass-store's settings (a trailing slash is removed automatically).
 - **Clocks must be in sync** (NTP) on the ct-radius host and the backend host. The backend only accepts tokens whose timestamps are within about 30 seconds of its own clock.
+- **The backend needs a publicly trusted TLS certificate** (e.g. Let's Encrypt). A certificate from your own CA is not supported: the refresh may work, but every login that needs the backend fails with "unable to verify the first certificate" ([issue #1](https://github.com/lub90/ct-radius/issues/1)). The same holds for ChurchTools (`CT_SERVER_URL`).
 
 
 
@@ -71,7 +72,7 @@ Earlier versions loaded group data on demand. Now a second service, `ct-radius-r
          - 'ct-radius-cache:/ct-radius/cache'
 
      ct-radius-refresh:
-       container_name: ct-radius-refresh
+       container_name: ${CT_RADIUS_REFRESH_CONTAINER:-ct-radius-refresh}
        image: ct-radius-server:latest
        user: "998:998"
        env_file:
@@ -90,8 +91,8 @@ Earlier versions loaded group data on demand. Now a second service, `ct-radius-r
 3. **Move the cache paths in your `config.json` to `/ct-radius/cache/...`** (e.g. `/ct-radius/cache/groups-cache.sqlite` for `pathToCacheFile` and `/ct-radius/cache/guest-cache.sqlite` for `cachePath`) and remove `cacheTimeout` from `ct-groups` and `ct-guests`. **If the paths stay at the old locations, the refresh service writes its lists where FreeRADIUS never reads them, and logins fall back to slow reloads** (the refresh service logs a warning for a cache path outside `/ct-radius/cache/`). The two modules need different files; the refresh service refuses to run if both use the same one. Old cache files may be deleted; the first refresh rebuilds everything. As long as `cacheTimeout` is still in the config, every login and every refresh logs the warning `ct-groups: 'cacheTimeout' is no longer used and can be removed from the config` (and the same for `ct-guests`); it does no harm, but it fills the logs.
 4. Make sure the ct-radius ChurchTools account can read the configured groups and their members and has `view` on the ctradius extension, also if you don't use guests (see "Create API user in ChurchTools").
 5. If ct-guests has `vlansRequired: true`, make sure `allowedVlans` lists your guest VLANs (the default is an empty list). Otherwise ct-radius refuses to start, so member logins fail too, not just guest logins (see [VLAN rules and checks](./ct-guests.md#vlan-rules-and-checks)).
-6. Start everything: `docker compose up -d`.
-7. Check `docker compose logs ct-radius-refresh`: every 15 minutes it should show one line per module with the message `Refresh of module ct-groups succeeded.` and `Refresh of module ct-guests succeeded.` (level `INFO`). A failure looks like `Refresh of module ct-groups failed: <reason>` (level `ERROR`), for example `ct-groups: GET /groups/71/members: ChurchTools answered 403 (<ChurchTools' message>)` when the account can't read a group; the old list stays in use until a refresh succeeds. The authorize log should no longer show reloads for known users. To refresh by hand, run the command as uid 998 (`docker exec -u 998:998 ...`, see [Keep secrets out of logs and files](#keep-secrets-out-of-logs-and-files)).
+6. Start everything: `sudo docker compose up -d`.
+7. Check `sudo docker compose logs ct-radius-refresh`: every 15 minutes it should show one line per module with the message `Refresh of module ct-groups succeeded.` and `Refresh of module ct-guests succeeded.` (level `INFO`). A failure looks like `Refresh of module ct-groups failed: <reason>` (level `ERROR`), for example `ct-groups: GET /groups/71/members: ChurchTools answered 403 (<ChurchTools' message>)` when the account can't read a group; the old list stays in use until a refresh succeeds. The authorize log should no longer show reloads for known users. To refresh by hand, run the command as uid 998 (`sudo docker compose exec -u 998:998 ...`, see [Keep secrets out of logs and files](#keep-secrets-out-of-logs-and-files)).
 
 
 
@@ -288,7 +289,7 @@ CT_GROUPS_MACHINE_CLIENT_KEY_PWD="password-for-your-machine-client-key-created-b
 
 Explanation of each variable:
 - **CT_RADIUS_PRIVATE_SERVER_KEY_PWD** → Password protecting your server’s certificate file (`server.pem`).  
-- **CT_SERVER_URL** → URL of your ChurchTools instance.  
+- **CT_SERVER_URL** → URL of your ChurchTools instance. Its TLS certificate must be publicly trusted; a certificate from your own CA is not supported ([issue #1](https://github.com/lub90/ct-radius/issues/1)).  
 - **CT_API_TOKEN** → [Login token](https://forum.church.tools/topic/9496/wie-kann-ich-einen-login-token-erstellen) of your previously created ct-radius user in ChurchTools.  
 - **CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD** → Password for the `decryption.pem` file from ct-pass-store, used to decrypt secondary passwords.  
 - **CT_GROUPS_MACHINE_CLIENT_KEY_PWD** → Passphrase of the `machine-client.pem` file created by `keygen`, used to sign requests to the ct-pass-store backend.
@@ -310,21 +311,30 @@ ct-radius never writes a password, a token or a key passphrase into its logs (se
 - **Put secrets only into `var.env`**, never on a command line (`docker run -e NAME=value`, shell history, `ps`). `generate-necessary-files.sh` creates `var.env` and `clients.conf` readable by you only; `set-permissions.sh` then gives the container's group read access.
 - **Anyone who can run `docker` can read every secret** (`docker inspect` shows the variables from `var.env`). Give Docker access to administrators only.
 - **The guest snapshot holds the guest passwords in cleartext** (`/ct-radius/cache/guest-cache.sqlite` in the `ct-radius-cache` volume), as ChurchTools does. ct-radius keeps it readable by its owner only; don't copy it into backups or elsewhere.
-- **Run ct-radius commands in the container as the service user: `docker exec -u 998:998 ...`, or let the `ct-radius-refresh` service create the snapshots.** The snapshot files are readable by their owner only, and logins run as uid 998. A command run as root (`docker exec` without `-u`) hands a snapshot file it creates to the owner of the cache directory, so logins keep working, but other files it creates there would belong to root. For a manual refresh:
+- **Run ct-radius commands in the container as the service user: `sudo docker compose exec -u 998:998 ...`, or let the `ct-radius-refresh` service create the snapshots.** The snapshot files are readable by their owner only, and logins run as uid 998. A command run as root (without `-u`) hands a snapshot file it creates to the owner of the cache directory, so logins keep working, but other files it creates there would belong to root. For a manual refresh:
 
   ```bash
-  docker exec -u 998:998 ct-radius-server node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/var.env
+  sudo docker compose exec -u 998:998 ct-radius-server node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/var.env
   ```
 
 
 
 ## Start your Docker container
 
-Inside your container's folder you will find a `docker-compose.yml` file. Navigate into the folder and start the container:
+Inside your container's folder you will find a `docker-compose.yml` file. Navigate into the folder and start the container. Use `sudo`: after `set-permissions.sh`, `var.env` is readable by root and the container's group only, and `docker compose` reads it as the user who runs it, so without `sudo` every `docker compose` command in this folder fails with "permission denied", even for members of the `docker` group:
 
 ```bash
-docker compose up -d
+sudo docker compose up -d
 ```
+
+The containers are named `ct-radius-server` and `ct-radius-refresh`. To give them other names, for example for a second installation on the same host (which then also needs other host ports than 1812-1813), create a file named `.env` next to `docker-compose.yml` (not `var.env`):
+
+```bash
+CT_RADIUS_SERVER_CONTAINER=ct-radius-server-test
+CT_RADIUS_REFRESH_CONTAINER=ct-radius-refresh-test
+```
+
+Commands in this documentation use `sudo docker compose exec <service> ...` with the service names `ct-radius-server` and `ct-radius-refresh`, so they work with any container names when run in this folder.
 
 Adjust the network settings or other settings for your container if necessary to fit your environment. Yet, the given configuration should already work.
 
