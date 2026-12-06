@@ -708,17 +708,13 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
     describe("snapshot cache (fake ChurchTools client)", () => {
         const base = require("../authorize-fixtures/fullyDefined/config.json");
 
-        function snapshotClient(guestPrefix = "guest-") {
+        function snapshotClient() {
             const getAllPages = vi.fn(async (url: string) => {
                 if (url === "/persons") return [{ id: 7, cmsUserId: "Anna" }];
                 if (/^\/groups\/\d+\/members$/.test(url)) return [{ personId: 7, groupMemberStatus: "active" }];
                 throw new Error("unexpected " + url);
             });
             const get = vi.fn(async (url: string) => {
-                if (url === "/custommodules/ctradius") return { id: 9 };
-                if (url === "/custommodules/9/customdatacategories") return [{ id: 3, customModuleId: 9, name: "settings" }];
-                if (url === "/custommodules/9/customdatacategories/3/customdatavalues")
-                    return [{ id: 1, value: JSON.stringify({ usernamePrefix: guestPrefix }) }];
                 throw new Error("unexpected " + url);
             });
             return { getAllPages, get } as any;
@@ -740,13 +736,16 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             expect(client.getAllPages.mock.calls.length).toBe(calls);
         });
 
-        it("guest-prefixed unknown name returns null without a person refresh", async () => {
+        it("unknown names return null without any ChurchTools call", async () => {
             const client = snapshotClient();
             const mod = build(client);
             await mod.authorize({ username: "anna" } as any);
             const calls = client.getAllPages.mock.calls.length;
-            expect(await mod.authorize({ username: "Guest-4711" } as any)).toBeNull();
+            for (const name of ["Guest-4711", "bob", "random-1", "random-2"]) {
+                expect(await mod.authorize({ username: name } as any)).toBeNull();
+            }
             expect(client.getAllPages.mock.calls.length).toBe(calls);
+            expect(client.get).not.toHaveBeenCalled();
         });
 
         it("a change of the configured groups reloads the snapshot at the next login (item 4)", async () => {

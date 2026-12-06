@@ -124,18 +124,5 @@ export const ctCases: ContractCase<CtTarget>[] = [
       });
       assert.ok(usernames.includes(guestValueName), "the guest is among the values");
     }
-  },
-  {
-    name: "the ctradius settings category is readable",
-    async run({ client, extensionKey }) {
-      const api = createCtApi(client, extensionKey);
-      const moduleId = await api.moduleId(extensionKey);
-      assert.ok(moduleId !== null, "the extension module exists");
-      const category = (await api.categories(moduleId)).find((c) => c.name === "settings");
-      assert.ok(category, "settings category is listed");
-      const values = await api.values(moduleId, category.id);
-      assert.equal(values.length, 1, "settings hold exactly one value");
-      assert.equal(typeof JSON.parse(values[0]!.value).usernamePrefix, "string", "settings carry a string usernamePrefix");
-    }
   }
 ];

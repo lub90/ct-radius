@@ -23,9 +23,9 @@ ct-radius needs to look up persons and groups in ChurchTools. For this, you must
 Create a new ChurchTools user (the name is only for identification and will not be displayed to others). The new user must have the following rights:
 - See all persons and their usernames  
 - See all groups and their members (at least the groups configured in `wifiAccessGroups` and `vlanMapping`: ct-radius reads these groups and their members every 15 minutes, and the refresh fails without this right)  
-- **`view` on the ctradius extension (module `ctradius`), also without guests.** Every refresh of `ct-groups` reads the guest prefix from the extension's `settings` category, so the extension must be installed in ChurchTools and this user must be able to see it. The refresh fails if the module is missing or ChurchTools refuses to show it to this user; logins then keep using the last list that was loaded. Without `view`, ChurchTools answers **401**, not 403, so the log says `GET /custommodules/ctradius: ChurchTools answered 401 (...)`; ChurchTools' own message in the brackets names the missing right (e.g. `Keine ausreichende Berechtigung. Die Berechtigung "... sehen (view) - ctradius" ist notwendig.`). Here a 401 means a missing right, not a wrong token (measured on 2026-12-06; the same answer without view data on a category). If the `settings` category doesn't exist yet or holds no value (no guests set up), the refresh only logs the warning `ct-guests settings not found, assuming no guest prefix` and goes on.
+- Without guests: nothing else. ct-groups reads only persons and groups; the ctradius extension doesn't have to be installed.
 
-If you use guests (the [ct-guests](./ct-guests.md) module), this user also needs view category and view data on the categories `settings` and `guests`. **You don't grant these by hand:** the extension's setup wizard grants them, together with `view`, to the person you pick in its step 5 (see [ct-guests Setup](./ct-guests.md#setup)). Without guests there is no wizard run, so give `view` on the module by hand (ChurchTools: Permissions of the user, module ctradius). The group-read rights above stay yours to give.
+If you use guests (the [ct-guests](./ct-guests.md) module), this user also needs `view` on the ctradius extension (module `ctradius`) and view category and view data on its categories `settings` and `guests`. **You don't grant these by hand:** the extension's setup wizard grants them to the person you pick in its step 5 (see [ct-guests Setup](./ct-guests.md#setup)). The group-read rights above stay yours to give. Without one of these rights the guest refresh fails, and logins keep using the last guest list that was loaded. ChurchTools then answers **401**, not 403, so the log says e.g. `GET /custommodules/ctradius: ChurchTools answered 401 (...)`, and ChurchTools' own message in the brackets names the missing right (e.g. `Keine ausreichende Berechtigung. Die Berechtigung "... sehen (view) - ctradius" ist notwendig.`). Here a 401 means a missing right, not a wrong token (measured on 2026-12-06).
 
 This user needs no rights on the categories of the [ct-pass-store extension](https://github.com/lub90/ct-pass-store) any more (previously it had to be added as a `Read Access User`). ct-radius now gets the encrypted passwords from the ct-pass-store backend as its own registered machine client, see [Create the machine client key](#create-the-machine-client-key-and-register-it-in-ct-pass-store) below.
 
@@ -105,8 +105,8 @@ Earlier versions loaded group data on demand. Now a second service, `ct-radius-r
    volumes:
      ct-radius-cache: {}
    ```
-3. **Move the cache paths in your `config.json` to `/ct-radius/cache/...`** (e.g. `/ct-radius/cache/groups-cache.sqlite` for `pathToCacheFile` and `/ct-radius/cache/guest-cache.sqlite` for `cachePath`) and remove `cacheTimeout` from `ct-groups` and `ct-guests`. **If the paths stay at the old locations, the refresh service writes its lists where FreeRADIUS never reads them, and logins fall back to slow reloads** (the refresh service logs a warning for a cache path outside `/ct-radius/cache/`). The two modules need different files; the refresh service refuses to run if both use the same one. Old cache files may be deleted; the first refresh rebuilds everything. As long as `cacheTimeout` is still in the config, every login and every refresh logs the warning `ct-groups: 'cacheTimeout' is no longer used and can be removed from the config` (and the same for `ct-guests`); it does no harm, but it fills the logs.
-4. Make sure the ct-radius ChurchTools account can read the configured groups and their members and has `view` on the ctradius extension, also if you don't use guests (see "Create API user in ChurchTools").
+3. **Move the cache paths in your `config.json` to `/ct-radius/cache/...`** (e.g. `/ct-radius/cache/groups-cache.sqlite` for `pathToCacheFile` and `/ct-radius/cache/guest-cache.sqlite` for `cachePath`) and remove `cacheTimeout` (and `unknownNameSeconds`, if present) from `ct-groups` and `ct-guests`. **If the paths stay at the old locations, the refresh service writes its lists where FreeRADIUS never reads them, and logins fall back to slow reloads** (the refresh service logs a warning for a cache path outside `/ct-radius/cache/`). The two modules need different files; the refresh service refuses to run if both use the same one. Old cache files may be deleted; the first refresh rebuilds everything. As long as `cacheTimeout` is still in the config, every login and every refresh logs the warning `ct-groups: 'cacheTimeout' is no longer used and can be removed from the config` (and the same for `ct-guests`); it does no harm, but it fills the logs.
+4. Make sure the ct-radius ChurchTools account can read the configured groups and their members (see "Create API user in ChurchTools"). It needs rights on the ctradius extension only if you use guests.
 5. If ct-guests has `vlansRequired: true`, make sure `allowedVlans` lists your guest VLANs (the default is an empty list). Otherwise ct-radius refuses to start, so member logins fail too, not just guest logins (see [VLAN rules and checks](./ct-guests.md#vlan-rules-and-checks)).
 6. Start everything: `sudo docker compose up -d`.
 7. Check `sudo docker compose logs ct-radius-refresh`: every 15 minutes it should show one line per module with the message `Refresh of module ct-groups succeeded.` and `Refresh of module ct-guests succeeded.` (level `INFO`). A failure looks like `Refresh of module ct-groups failed: <reason>` (level `ERROR`), for example `ct-groups: GET /groups/71/members: ChurchTools answered 403 (<ChurchTools' message>)` when the account can't read a group; the old list stays in use until a refresh succeeds. The authorize log should no longer show reloads for known users. To refresh by hand, run the command as the service user (`sudo docker compose exec -u 65998:65998 ...`, see [Keep secrets out of logs and files](#keep-secrets-out-of-logs-and-files)).
@@ -299,11 +299,7 @@ ct-radius never writes a password, a token or a key passphrase into its logs (se
 - **Put secrets only into `.env`**, never on a command line (`docker run -e NAME=value`, shell history, `ps`). `generate-necessary-files.sh` creates `.env` and `clients.conf` readable by you only; `set-permissions.sh` then gives the container's group read access.
 - **Anyone who can run `docker` can read every secret** (`docker inspect` shows the variables from `.env`). Give Docker access to administrators only.
 - **The guest snapshot holds the guest passwords in cleartext** (`/ct-radius/cache/guest-cache.sqlite` in the `ct-radius-cache` volume), as ChurchTools does. ct-radius keeps it readable by its owner only; don't copy it into backups or elsewhere.
-- **Run ct-radius commands in the container as the service user: `sudo docker compose exec -u 65998:65998 ...`, or let the `ct-radius-refresh` service create the snapshots.** The snapshot files are readable by their owner only, and logins run as uid 65998. A command run as root (without `-u`) hands a snapshot file it creates to the owner of the cache directory, so logins keep working, but other files it creates there would belong to root. For a manual refresh:
-
-  ```bash
-  sudo docker compose exec -u 65998:65998 ct-radius-server node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/.env
-  ```
+- **Run ct-radius commands in the container as the service user: `sudo docker compose exec -u 65998:65998 ...`, or let the `ct-radius-refresh` service create the snapshots.** The snapshot files are readable by their owner only, and logins run as uid 65998. A command run as root (without `-u`) hands a snapshot file it creates to the owner of the cache directory, so logins keep working, but other files it creates there would belong to root. For a manual refresh use `refresh-now.sh` (next section), which runs in `ct-radius-refresh` as the service user.
 
 
 
@@ -325,6 +321,16 @@ CT_RADIUS_REFRESH_CONTAINER=ct-radius-refresh-test
 Commands in this documentation use `sudo docker compose exec <service> ...` with the service names `ct-radius-server` and `ct-radius-refresh`, so they work with any container names when run in this folder.
 
 Adjust the network settings or other settings for your container if necessary to fit your environment. Yet, the given configuration should already work.
+
+### Load ChurchTools changes at once (`refresh-now.sh`)
+
+The `ct-radius-refresh` service loads the people, their groups and the guests from ChurchTools every 15 minutes. A login never loads ChurchTools for a username it doesn't know (anyone in reach of your WiFi can send any username), so a new person or guest, a changed username or a changed guest password reaches the WiFi with the next run of the service. To load everything at once, run in the container's folder:
+
+```bash
+sudo ./refresh-now.sh
+```
+
+It runs the service's refresh command in `ct-radius-refresh` (as the service user) and prints its messages; a refresh that is already running is waited for. Exit code 0 means every module's list was loaded. `generate-necessary-files.sh` copies the script into the folder; for an existing folder copy `setup/refresh-now.sh` there yourself.
 
 
 

@@ -21,7 +21,6 @@ export interface SnapshotLoad<T> {
 export interface SnapshotCacheOptions<T> {
   cachePath: string; // *.sqlite
   load: () => Promise<SnapshotLoad<T>>; // throws on any failure
-  unknownTtlMs: number;
   maxAgeMs: number;
   logger: pino.Logger;
   lockWaitMs?: number; // a login's wait for another refresh, default 5000
@@ -30,12 +29,10 @@ export interface SnapshotCacheOptions<T> {
   failureBackoffMs?: number; // no login refresh for this long after a failed one, default 300000
   /** False: the snapshot was built for another config and counts as stale. */
   isCurrent?: (snapshot: Snapshot<T>) => boolean;
-  skipRefreshOnMiss?: (name: string, snapshot: Snapshot<T> | undefined) => boolean;
   now?: () => number; // default Date.now
 }
 
 const SNAPSHOT_KEY = "snapshot";
-const UNKNOWN_PREFIX = "unknown:";
 const BUSY_TIMEOUT_MS = 5000;
 
 /** How a locked refresh ended: this process loaded, another one held the lock, or the wait ran out. */
@@ -94,7 +91,9 @@ const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(Strin
 /**
  * A whole-list cache in one SQLite file, shared by the login processes and the refresh job
  * (design 5.2-5.3). The snapshot is one key, so a refresh replaces it in a single write and only
- * after `load` succeeded. Names that aren't in it are marked unknown for `unknownTtlMs`.
+ * after `load` succeeded. A name that isn't in it is not found: a login never refreshes for an unknown name (anyone in
+ * reach of the WiFi can send any name, and each would cost a full load of ChurchTools). New names arrive with the
+ * refresh job, which can also be started by hand.
  * Logins bound their refresh (deadline, backoff after a failure); the job waits longer and must
  * end with a newer snapshot or reject.
  */
@@ -104,7 +103,6 @@ export class SnapshotCache<T> {
   private readonly cachePath: string;
   private readonly lockPath: string;
   private readonly load: () => Promise<SnapshotLoad<T>>;
-  private readonly unknownTtlMs: number;
   private readonly maxAgeMs: number;
   private readonly logger: pino.Logger;
   private readonly lockWaitMs: number;
@@ -112,7 +110,6 @@ export class SnapshotCache<T> {
   private readonly loginDeadlineMs: number;
   private readonly failureBackoffMs: number;
   private readonly isCurrent: ((snapshot: Snapshot<T>) => boolean) | undefined;
-  private readonly skipRefreshOnMiss: ((name: string, snapshot: Snapshot<T> | undefined) => boolean) | undefined;
   private readonly now: () => number;
 
   constructor(opts: SnapshotCacheOptions<T>) {
@@ -125,7 +122,6 @@ export class SnapshotCache<T> {
     this.cachePath = opts.cachePath;
     this.lockPath = `${opts.cachePath}.lock`;
     this.load = opts.load;
-    this.unknownTtlMs = opts.unknownTtlMs;
     this.maxAgeMs = opts.maxAgeMs;
     this.logger = opts.logger;
     this.lockWaitMs = opts.lockWaitMs ?? 5000;
@@ -133,24 +129,21 @@ export class SnapshotCache<T> {
     this.loginDeadlineMs = opts.loginDeadlineMs ?? 6000;
     this.failureBackoffMs = opts.failureBackoffMs ?? 300_000;
     this.isCurrent = opts.isCurrent;
-    this.skipRefreshOnMiss = opts.skipRefreshOnMiss;
     this.now = opts.now ?? Date.now;
   }
 
-  /** The login path (design 5.2). Resolves `undefined` for "not found". */
+  /**
+   * The login path (design 5.2). Resolves `undefined` for "not found". Refreshes only when there is no snapshot or it
+   * is stale (too old, or built for another config), never because a name is missing.
+   */
   async lookup(rawName: string): Promise<T | undefined> {
     const name = normalize(rawName);
     let snapshot = await this.readSnapshot();
-    // Whether this call already tried a refresh, and whether that gave a current list.
-    let refreshTried = false;
-    let current = false;
 
     if (!snapshot || this.isStale(snapshot)) {
-      refreshTried = true;
       const result = await this.loginRefresh(snapshot);
       if (result.ok) {
         snapshot = result.snapshot;
-        current = true;
       } else if (!snapshot) {
         throw result.error;
       } else if (result.reason === "busy") {
@@ -160,31 +153,7 @@ export class SnapshotCache<T> {
       }
     }
 
-    if (Object.hasOwn(snapshot.entries, name)) return snapshot.entries[name];
-    if (await this.hasUnknownMark(name)) return undefined;
-    if (this.skipRefreshOnMiss?.(name, snapshot)) return undefined;
-
-    if (!refreshTried) {
-      const result = await this.loginRefresh(snapshot);
-      if (!result.ok) {
-        // No current list, so don't mark the name.
-        if (result.reason === "failed") {
-          this.logger.error({ err: loggableError(result.error) }, `Refresh for unknown name "${name}" failed`);
-        } else {
-          this.logger.info(`No refresh for unknown name "${name}": ${result.error.message}`);
-        }
-        return undefined;
-      }
-      snapshot = result.snapshot;
-      current = true;
-      if (Object.hasOwn(snapshot.entries, name)) return snapshot.entries[name];
-    }
-
-    // Only mark when the miss is based on a current list (not an old one kept during an outage).
-    if (current) {
-      await this.store.set(UNKNOWN_PREFIX + name, this.now() + this.unknownTtlMs, this.unknownTtlMs);
-    }
-    return undefined;
+    return Object.hasOwn(snapshot.entries, name) ? snapshot.entries[name] : undefined;
   }
 
   /**
@@ -262,7 +231,6 @@ export class SnapshotCache<T> {
 
   private async refreshUnderLock(waitMs: number, deadlineMs?: number): Promise<RefreshOutcome> {
     const outcome = await withRefreshLock(this.lockPath, waitMs, async () => {
-      let names: string[];
       try {
         const loaded =
           deadlineMs === undefined
@@ -274,23 +242,14 @@ export class SnapshotCache<T> {
         }
         const snapshot: Snapshot<T> = { createdAt: this.now(), entries, meta: loaded.meta ?? {} };
         await this.store.set(SNAPSHOT_KEY, snapshot);
-        names = Object.keys(entries);
       } catch (error) {
         await this.failures.record(this.now());
         throw error;
       }
       await this.failures.clear();
-      if (names.length > 0) {
-        await this.store.delete(names.map(n => UNKNOWN_PREFIX + n));
-      }
     });
     if (outcome.ran) return "loaded";
     return outcome.timedOut ? "timedOut" : "other";
-  }
-
-  private async hasUnknownMark(name: string): Promise<boolean> {
-    const expiry = (await this.store.get(UNKNOWN_PREFIX + name)) as number | undefined;
-    return typeof expiry === "number" && this.now() < expiry;
   }
 
   private logStaleUse(snapshot: Snapshot<T>, error: unknown): void {

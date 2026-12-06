@@ -102,8 +102,8 @@ export const CtGroupsConfigSchema = z.object({
   // no longer used; accepted so old configs keep loading (the module logs a warning)
   cacheTimeout: z.number().int().nonnegative().optional(),
 
-  // how long a name that is not in ChurchTools is remembered as unknown
-  unknownNameSeconds: z.number().int().nonnegative().default(900),
+  // no longer used (a login never refreshes for an unknown name); accepted so old configs keep loading (warning)
+  unknownNameSeconds: z.number().int().nonnegative().optional(),
 
   // a snapshot older than this triggers a refresh on the next login
   maxSnapshotAgeSeconds: z.number().int().nonnegative().default(3600),

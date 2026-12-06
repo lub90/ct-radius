@@ -35,6 +35,9 @@ export class CtGuestsModule implements AuthModule {
     if (this.config.cacheTimeout !== undefined) {
       this.logger.warn("ct-guests: 'cacheTimeout' is no longer used and can be removed from the config");
     }
+    if (this.config.unknownNameSeconds !== undefined) {
+      this.logger.warn("ct-guests: 'unknownNameSeconds' is no longer used and can be removed from the config");
+    }
   }
 
   get cachePath(): string {
@@ -70,7 +73,6 @@ export class CtGuestsModule implements AuthModule {
           allowedVlans: this.config.allowedVlans,
           vlansRequired: this.config.vlansRequired
         }),
-        unknownTtlMs: this.config.unknownNameSeconds * 1000,
         maxAgeMs: this.config.maxSnapshotAgeSeconds * 1000,
         logger: this.logger
       });

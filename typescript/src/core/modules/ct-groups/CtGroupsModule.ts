@@ -6,7 +6,7 @@ import { CtGroupsConfigSchema } from "./CtGroupsConfigSchema.js";
 import type pino from "pino";
 import { CtPasswordService } from "./CtPasswordService.js";
 import { SnapshotCache } from "../../cache/SnapshotCache.js";
-import { GUEST_PREFIX_META, configuredGroupIds, loadGroupsSnapshot, snapshotMatchesConfig } from "./loadGroupsSnapshot.js";
+import { configuredGroupIds, loadGroupsSnapshot, snapshotMatchesConfig } from "./loadGroupsSnapshot.js";
 import type { GroupsEntry } from "./loadGroupsSnapshot.js";
 import type { UserData } from "./UserData.js";
 import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
@@ -45,6 +45,9 @@ export class CtGroupsModule implements AuthModule {
 
     if (this.config.cacheTimeout !== undefined) {
       this.logger.warn("ct-groups: 'cacheTimeout' is no longer used and can be removed from the config");
+    }
+    if (this.config.unknownNameSeconds !== undefined) {
+      this.logger.warn("ct-groups: 'unknownNameSeconds' is no longer used and can be removed from the config");
     }
   }
 
@@ -252,15 +255,10 @@ export class CtGroupsModule implements AuthModule {
     this.directory = new SnapshotCache<GroupsEntry>({
       cachePath: this.config.pathToCacheFile,
       load: () => loadGroupsSnapshot(this.churchtoolsClient, usernameFieldName, groupIds, this.logger),
-      unknownTtlMs: this.config.unknownNameSeconds * 1000,
       maxAgeMs: this.config.maxSnapshotAgeSeconds * 1000,
       logger: this.logger,
       // A snapshot built for other groups or another username field is reloaded at the next login.
-      isCurrent: snap => snapshotMatchesConfig(snap.meta, groupIds, usernameFieldName),
-      skipRefreshOnMiss: (name, snap) => {
-        const p = snap?.meta[GUEST_PREFIX_META];
-        return typeof p === "string" && p !== "" && name.startsWith(p);
-      }
+      isCurrent: snap => snapshotMatchesConfig(snap.meta, groupIds, usernameFieldName)
     });
 
     return this.directory;

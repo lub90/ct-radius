@@ -247,6 +247,10 @@ ctl() { # $1 method, $2 path, $3 JSON body (optional); prints the answer
 persons_calls() {
   ctl GET /calls | "$NODE" -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).ct["/persons"]??0))'
 }
+# All ChurchTools requests so far, any path (the fake counts none while it is down: it drops the connection first)
+ct_calls() {
+  ctl GET /calls | "$NODE" -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(Object.values(JSON.parse(d).ct).reduce((a,b)=>a+b,0)))'
+}
 secret() { jget "$RUN/sentinels.json" "secrets.$1"; }
 user() { jget "$RUN/seed.json" "users.$1.username"; }
 
@@ -293,15 +297,19 @@ finish 2 1 "member without VLAN accepted, no Tunnel attributes"
 begin; login "$ANNA" 'WrongPassword1!'; check_login 3 FAILURE -
 finish 3 1 "wrong password rejected"
 
-begin; login "$UNKNOWN" 'Whatever1!'; check_login 4 FAILURE -
-before="$(persons_calls)"
-login "$UNKNOWN" 'Whatever1!'; check_login 4 FAILURE -
-after="$(persons_calls)"
-[ "$after" -eq "$before" ] || fail 4 "the repeat within the TTL called /persons $((after - before)) time(s)"
-finish 4 2 "unknown user rejected twice, no /persons call the 2nd time"
+begin; login "$G1" "$PW_G1"; check_login 4 SUCCESS "$GUEST_VLAN"
+finish 4 1 "guest accepted with VLAN $GUEST_VLAN"
 
-begin; login "$G1" "$PW_G1"; check_login 5 SUCCESS "$GUEST_VLAN"
-finish 5 1 "guest accepted with VLAN $GUEST_VLAN"
+# 5: unknown names never load ChurchTools (both snapshots are current after scenarios 1 and 4): a member-like name twice,
+# and a name with the guest prefix but no guest record
+G_UNKNOWN="$(user guestUnknown)"
+before="$(ct_calls)"
+begin; login "$UNKNOWN" 'Whatever1!'; check_login 5 FAILURE -
+login "$UNKNOWN" 'Whatever1!'; check_login 5 FAILURE -
+login "$G_UNKNOWN" 'Whatever1!'; check_login 5 FAILURE -
+after="$(ct_calls)"
+[ "$after" -eq "$before" ] || fail 5 "unknown names caused $((after - before)) ChurchTools request(s)"
+finish 5 3 "unknown user and unknown guest rejected, no ChurchTools request"
 
 begin; login "$G2" "$PW_G2"; check_login 6 FAILURE -
 finish 6 1 "expired guest rejected"
@@ -344,19 +352,21 @@ begin; login "$ANNA" "$PW_ANNA_NEW"; check_login 11 SUCCESS "$MEMBER_VLAN"
 [ "$(persons_calls)" -eq 0 ] || fail 11 "the login after the refresh called /persons"
 finish 11 1 "after refresh: member accepted without a /persons call"
 
-# 12: ChurchTools down while a guest login and the refresh job need it: both fail, and their error output
-# (ct-radius.stderr, refresh.out) is searched by the guard below
-G_UNKNOWN="$(user guestUnknown)"
+# 12: ChurchTools down: an unknown guest name is rejected from the current snapshots without trying ChurchTools
+# (a refresh attempt would log an ERROR line), and the refresh job fails; its error output (refresh.out) is
+# searched by the guard below
 ctl POST /down '{"service":"ct","down":true}' > /dev/null
 begin; login "$G_UNKNOWN" 'Whatever1!'; check_login 12 FAILURE -
-new_log | grep -qF '"level":"ERROR"' || { ctl POST /down '{"service":"ct","down":false}' > /dev/null; fail 12 "no error line for the guest refresh while ChurchTools was down"; }
+if new_log | grep -qF '"level":"ERROR"'; then
+  ctl POST /down '{"service":"ct","down":false}' > /dev/null; fail 12 "the unknown guest's login tried ChurchTools (error line)"
+fi
 if /usr/bin/env NODE_EXTRA_CA_CERTS="$RUN/ca.pem" "$NODE" "$REPO/typescript/dist/index.js" refresh \
   --config "$RUN/config.json" --env "$RUN/.env" --log "$RUN/refresh.log" >> "$RUN/refresh.out" 2>&1; then
   fail 12 "dist/index.js refresh succeeded although ChurchTools was down"
 fi
 ctl POST /down '{"service":"ct","down":false}' > /dev/null
 grep -qF 'Refresh of module ct-guests failed' "$RUN/refresh.log" || fail 12 "refresh.log does not report the failed guest refresh"
-finish 12 1 "ChurchTools down: unknown guest rejected, refresh job fails"
+finish 12 1 "ChurchTools down: unknown guest rejected without trying it, refresh job fails"
 
 # 6) Time limit: every ct-radius run under the limit
 starts="$(grep -c '^start ' "$RUN/exec-times.log")"; ends="$(grep -c '^end ' "$RUN/exec-times.log")"

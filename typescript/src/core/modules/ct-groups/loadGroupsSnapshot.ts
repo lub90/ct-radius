@@ -1,7 +1,6 @@
 import type pino from "pino";
 import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
 import type { SnapshotLoad } from "../../cache/SnapshotCache.js";
-import { createCtApi } from "ct-utils";
 import { CtStepError, ctStep } from "../../ctStep.js";
 import type { CtGroupsConfig } from "./CtGroupsConfigSchema.js";
 
@@ -10,7 +9,6 @@ export interface GroupsEntry {
   groups: number[];
 }
 
-export const GUEST_PREFIX_META = "guestPrefix";
 /** The config a snapshot was built for; a login with another config reloads it (see `snapshotMatchesConfig`). */
 export const CONFIGURED_GROUPS_META = "configuredGroupIds";
 export const USERNAME_FIELD_META = "usernameFieldName";
@@ -41,9 +39,6 @@ const normalize = (name: string): string => name.trim().toLowerCase();
 
 /** The step named in this loader's errors. */
 const STEP = "ct-groups";
-/** The ctradius extension's module, which holds the `settings` category (the guest prefix). */
-const CTRADIUS_MODULE_KEY = "ctradius";
-const SETTINGS_CATEGORY_NAME = "settings";
 
 /**
  * One configured group's member list. A deleted group counts as empty, so one stale group ID in the config doesn't
@@ -91,38 +86,6 @@ function memberPersonId(member: any): number | undefined {
   const id = typeof raw === "number" ? raw : typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : NaN;
   if (!Number.isInteger(id) || typeof member?.groupMemberStatus !== "string") return undefined;
   return id;
-}
-
-/**
- * The ct-radius settings' guest prefix (module `ctradius`, category `settings`, exactly one value). A missing category
- * or a value count other than one (never saved, or a corrupt save) gives no prefix and a warning; anything else that
- * goes wrong (no such module, no right to read the values, an HTTP or network error) fails the refresh.
- */
-async function loadGuestPrefix(client: ChurchToolsClientType, logger: pino.Logger): Promise<string> {
-  const api = createCtApi(client, CTRADIUS_MODULE_KEY);
-  const modulePath = `/custommodules/${CTRADIUS_MODULE_KEY}`;
-  const moduleId = await ctStep(STEP, "GET", modulePath, () => api.moduleId(CTRADIUS_MODULE_KEY));
-  if (moduleId === null) throw new CtStepError(STEP, "GET", modulePath, "module not found");
-  const categoriesPath = `/custommodules/${moduleId}/customdatacategories`;
-  const categories = await ctStep(STEP, "GET", categoriesPath, () => api.categories(moduleId));
-  const category = categories.find((c) => c.name === SETTINGS_CATEGORY_NAME);
-  const values =
-    category === undefined
-      ? []
-      : await ctStep(STEP, "GET", `${categoriesPath}/${category.id}/customdatavalues`, () => api.values(moduleId, category.id));
-  const value = values.length === 1 ? values[0]!.value : undefined;
-  if (value === undefined) {
-    logger.warn("ct-guests settings not found, assuming no guest prefix");
-    return "";
-  }
-  try {
-    const prefix = JSON.parse(value)?.usernamePrefix;
-    if (typeof prefix === "string") return normalize(prefix);
-  } catch {
-    // falls through to the warning
-  }
-  logger.warn("ct-guests settings have no usable usernamePrefix, assuming no guest prefix");
-  return "";
 }
 
 /**
@@ -189,11 +152,9 @@ export async function loadGroupsSnapshot(
   }
   for (const entry of Object.values(entries)) entry.groups.sort((a, b) => a - b);
 
-  const guestPrefix = await loadGuestPrefix(client, logger);
   return {
     entries,
     meta: {
-      [GUEST_PREFIX_META]: guestPrefix,
       [CONFIGURED_GROUPS_META]: sortedIds(groupIds),
       [USERNAME_FIELD_META]: usernameFieldName
     }

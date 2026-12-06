@@ -25,7 +25,6 @@ describe("SnapshotCache", () => {
     const cache = new SnapshotCache<number>({
       cachePath,
       load,
-      unknownTtlMs: 900_000,
       maxAgeMs: 3_600_000,
       logger: logger as unknown as pino.Logger,
       now: () => t,
@@ -58,40 +57,55 @@ describe("SnapshotCache", () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
-  it("unknown name is marked for 900 s", async () => {
-    const load = anna();
-    const cache = make(load);
-    await cache.refresh(); // initial load
-    expect(await cache.lookup("bob")).toBeUndefined();
-    expect(load).toHaveBeenCalledTimes(2); // initial + refresh on miss
+  describe("unknown names never refresh (refreshes come from the job or a stale snapshot)", () => {
+    it("unknown names on a current snapshot don't load, however many", async () => {
+      const load = anna();
+      const cache = make(load);
+      await cache.refresh();
+      for (let i = 0; i < 50; i++) {
+        expect(await cache.lookup(`random-${i}`)).toBeUndefined();
+        t += 60 * SEC;
+      }
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(existsSync(`${cachePath}.lock`)).toBe(false);
+    });
 
-    t += 899 * SEC;
-    expect(await cache.lookup("bob")).toBeUndefined();
-    expect(load).toHaveBeenCalledTimes(2);
+    it("a name added in ChurchTools is found after the job's next refresh", async () => {
+      const load = anna();
+      const cache = make(load);
+      await cache.refresh();
+      load.mockResolvedValue({ entries: { anna: 1, bob: 2 } });
+      expect(await cache.lookup("bob")).toBeUndefined();
+      expect(load).toHaveBeenCalledTimes(1);
+      await cache.refresh();
+      expect(await cache.lookup("Bob")).toBe(2);
+      expect(load).toHaveBeenCalledTimes(2);
+    });
 
-    t += 2 * SEC; // +901 s
-    expect(await cache.lookup("bob")).toBeUndefined();
-    expect(load).toHaveBeenCalledTimes(3);
-  });
+    it("no snapshot yet: an unknown name loads once (the first load), then not again", async () => {
+      const load = anna();
+      const cache = make(load);
+      expect(await cache.lookup("bob")).toBeUndefined();
+      expect(await cache.lookup("carl")).toBeUndefined();
+      expect(load).toHaveBeenCalledTimes(1);
+    });
 
-  it("skipRefreshOnMiss suppresses the refresh and doesn't mark", async () => {
-    const load = anna();
-    let skipGuests = true;
-    const cache = make(load, { skipRefreshOnMiss: n => skipGuests && n.startsWith("guest-") });
-    expect(await cache.lookup("anna")).toBe(1);
-    expect(await cache.lookup("Guest-X")).toBeUndefined();
-    expect(load).toHaveBeenCalledTimes(1);
+    it("an unknown name on a stale snapshot: one refresh for the age, then not found", async () => {
+      const load = anna();
+      const cache = make(load);
+      await cache.refresh();
+      t += 3601 * SEC;
+      expect(await cache.lookup("bob")).toBeUndefined();
+      expect(await cache.lookup("bob")).toBeUndefined();
+      expect(load).toHaveBeenCalledTimes(2);
+    });
 
-    skipGuests = false;
-    expect(await cache.lookup("guest-x")).toBeUndefined();
-    expect(load).toHaveBeenCalledTimes(2);
-  });
-
-  it("skipRefreshOnMiss gets the normalized name and the snapshot", async () => {
-    const skip = vi.fn(() => true);
-    const cache = make(async () => ({ entries: { anna: 1 }, meta: { prefix: "guest-" } }), { skipRefreshOnMiss: skip });
-    await cache.lookup(" GUEST-1 ");
-    expect(skip).toHaveBeenCalledWith("guest-1", expect.objectContaining({ meta: { prefix: "guest-" }, createdAt: t }));
+    it("leaves no unknown marks in the cache file", async () => {
+      const cache = make(anna());
+      await cache.refresh();
+      await cache.lookup("bob");
+      expect(await (cache as any).store.get("unknown:bob")).toBeUndefined();
+    });
   });
 
   it("stale snapshot triggers a refresh", async () => {
@@ -176,29 +190,6 @@ describe("SnapshotCache", () => {
     expect(await cache.readSnapshot()).toEqual({ createdAt: t, entries: { anna: 1 }, meta: { prefix: "g-" } });
   });
 
-  it("refresh clears unknown marks of names now present", async () => {
-    const load = anna();
-    const cache = make(load);
-    await cache.refresh(); // initial load
-    expect(await cache.lookup("bob")).toBeUndefined(); // marks bob
-    expect(load).toHaveBeenCalledTimes(2);
-
-    load.mockResolvedValue({ entries: { anna: 1, bob: 2 } });
-    await cache.refresh();
-    expect(load).toHaveBeenCalledTimes(3);
-    expect(await cache.lookup("bob")).toBe(2);
-    expect(load).toHaveBeenCalledTimes(3);
-  });
-
-  it("a miss right after the first load doesn't load twice, and marks", async () => {
-    const load = anna();
-    const cache = make(load);
-    expect(await cache.lookup("bob")).toBeUndefined();
-    expect(load).toHaveBeenCalledTimes(1);
-    expect(await cache.lookup("bob")).toBeUndefined();
-    expect(load).toHaveBeenCalledTimes(1);
-  });
-
   it("names like prototype keys are not entries", async () => {
     const load = anna();
     const cache = make(load);
@@ -218,24 +209,6 @@ describe("SnapshotCache", () => {
     expect(loadA.mock.calls.length + loadB.mock.calls.length).toBe(1);
   });
 
-  it("lock wait running out returns undefined without marking", async () => {
-    const load = anna();
-    const cache = make(load, { lockWaitMs: 300 });
-    await cache.lookup("anna");
-    const lockPath = `${cachePath}.lock`;
-    writeFileSync(lockPath, JSON.stringify({ pid: 1, time: Date.now() }));
-
-    expect(await cache.lookup("bob")).toBeUndefined();
-    expect(load).toHaveBeenCalledTimes(1);
-
-    // not marked: once the lock is gone, the next lookup refreshes
-    unlinkSync(lockPath);
-    expect(await cache.lookup("bob")).toBeUndefined();
-    expect(load).toHaveBeenCalledTimes(2);
-  });
-
-  const hasMark = async (cache: SnapshotCache<number>, name: string) =>
-    (await (cache as any).store.get("unknown:" + name)) !== undefined;
   const never = () => new Promise<SnapshotLoad<number>>(() => {});
 
   describe("failure backoff (item 1a)", () => {
@@ -275,27 +248,20 @@ describe("SnapshotCache", () => {
       expect(loadB).not.toHaveBeenCalled();
     });
 
-    it("an unknown name during the backoff: no refresh, no mark", async () => {
-      const load = anna();
-      const cache = make(load);
-      await cache.refresh();
-      load.mockRejectedValueOnce(new Error("down"));
-      expect(await cache.lookup("bob")).toBeUndefined();
-      expect(await cache.lookup("carl")).toBeUndefined();
-      expect(load).toHaveBeenCalledTimes(2);
-      expect(await hasMark(cache, "carl")).toBe(false);
-    });
-
     it("the job ignores the backoff, and a successful refresh ends it", async () => {
       const load = anna();
-      const cache = make(load);
+      let stale = false;
+      const cache = make(load, { isCurrent: () => !stale });
       await cache.refresh();
+      stale = true;
       load.mockRejectedValueOnce(new Error("down"));
-      expect(await cache.lookup("bob")).toBeUndefined();
+      expect(await cache.lookup("anna")).toBe(1); // stale use, failure recorded
+      expect(await cache.lookup("anna")).toBe(1); // backoff: no load
+      expect(load).toHaveBeenCalledTimes(2);
       t += SEC;
       await cache.refresh();
       expect(load).toHaveBeenCalledTimes(3);
-      expect(await cache.lookup("dora")).toBeUndefined();
+      expect(await cache.lookup("anna")).toBe(1); // still stale (isCurrent false), and the backoff is over
       expect(load).toHaveBeenCalledTimes(4); // backoff cleared by the job's success
     });
 
@@ -326,15 +292,6 @@ describe("SnapshotCache", () => {
       expect(load).toHaveBeenCalledTimes(2); // in backoff now
     });
 
-    it("an unknown name whose refresh runs past the deadline: undefined, no mark", async () => {
-      const load = anna();
-      const cache = make(load, { loginDeadlineMs: 50 });
-      await cache.refresh();
-      load.mockImplementation(never);
-      expect(await cache.lookup("bob")).toBeUndefined();
-      expect(await hasMark(cache, "bob")).toBe(false);
-    });
-
     it("all refreshes of one login share one budget (ct-groups and ct-guests together)", async () => {
       const load = anna();
       const cache = make(load);
@@ -356,14 +313,15 @@ describe("SnapshotCache", () => {
       const load = anna();
       const cache = make(load);
       await cache.refresh();
+      t += 3601 * SEC; // stale
       startLoginBudget(0);
       try {
-        expect(await cache.lookup("bob")).toBeUndefined();
+        expect(await cache.lookup("anna")).toBe(1);
         expect(load).toHaveBeenCalledTimes(1);
       } finally {
         startLoginBudget(undefined);
       }
-      expect(await cache.lookup("bob")).toBeUndefined();
+      expect(await cache.lookup("anna")).toBe(1);
       expect(load).toHaveBeenCalledTimes(2); // no backoff was recorded
     });
 
@@ -430,19 +388,6 @@ describe("SnapshotCache", () => {
       expect(load).toHaveBeenCalledTimes(2);
     });
 
-    it("login: the other holder gave up without a newer snapshot -> undefined, no mark, no load", async () => {
-      const load = anna();
-      const cache = make(load, { lockWaitMs: 2000 });
-      await cache.refresh();
-      foreignLock();
-      setTimeout(() => unlinkSync(lockPath()), 100);
-      expect(await cache.lookup("bob")).toBeUndefined();
-      expect(load).toHaveBeenCalledTimes(1);
-      expect(await hasMark(cache, "bob")).toBe(false);
-      expect(await cache.lookup("bob")).toBeUndefined();
-      expect(load).toHaveBeenCalledTimes(2);
-    });
-
     it("login on a stale snapshot: the other holder gave up -> old snapshot, error with the age", async () => {
       const load = anna();
       const cache = make(load, { lockWaitMs: 2000 });
@@ -459,18 +404,8 @@ describe("SnapshotCache", () => {
     });
   });
 
-  describe("failed refreshes never mark (item 8)", () => {
-    it("miss refresh rejects -> undefined, error logged, no mark", async () => {
-      const load = anna();
-      const cache = make(load);
-      await cache.refresh();
-      load.mockRejectedValueOnce(new Error("boom"));
-      expect(await cache.lookup("bob")).toBeUndefined();
-      expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ err: expect.any(Error) }), 'Refresh for unknown name "bob" failed');
-      expect(await hasMark(cache, "bob")).toBe(false);
-    });
-
-    it("stale refresh failed, then a miss -> undefined, no mark", async () => {
+  describe("failed refreshes (item 8)", () => {
+    it("stale refresh failed, then a miss -> undefined, no further load", async () => {
       const load = anna();
       const cache = make(load);
       await cache.refresh();
@@ -478,7 +413,6 @@ describe("SnapshotCache", () => {
       t += 3601 * SEC;
       expect(await cache.lookup("bob")).toBeUndefined();
       expect(load).toHaveBeenCalledTimes(2);
-      expect(await hasMark(cache, "bob")).toBe(false);
     });
   });
 
@@ -505,13 +439,10 @@ describe("SnapshotCache", () => {
     const cache = make(load, { logger: real });
     await cache.refresh();
     load.mockRejectedValueOnce(axiosError);
-    expect(await cache.lookup("bob")).toBeUndefined(); // miss path
-    load.mockRejectedValueOnce(axiosError);
     t += 3601 * SEC;
-    await new SnapshotCache<number>({ cachePath, load, unknownTtlMs: 1, maxAgeMs: 3_600_000, logger: real, now: () => t, failureBackoffMs: 0 })
+    await new SnapshotCache<number>({ cachePath, load, maxAgeMs: 3_600_000, logger: real, now: () => t, failureBackoffMs: 0 })
       .lookup("anna"); // stale use path
     const out = lines.join("");
-    expect(out).toContain("Refresh for unknown name");
     expect(out).toContain("using the old snapshot");
     expect(out).toContain("socket hang up");
     expect(out).toContain("ECONNRESET");

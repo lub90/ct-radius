@@ -183,10 +183,15 @@ describe("CtGuestsModule constructor", () => {
     expect(noisy.warn.mock.calls[0][0]).toContain("cacheTimeout");
   });
 
-  it("defaults unknownNameSeconds to 900 and maxSnapshotAgeSeconds to 3600", () => {
+  it("defaults maxSnapshotAgeSeconds to 3600", () => {
     const internal = new CtGuestsModule(mockClient, baseConfig, mockLogger) as any;
-    expect(internal.config.unknownNameSeconds).toBe(900);
     expect(internal.config.maxSnapshotAgeSeconds).toBe(3600);
+  });
+
+  it("unknownNameSeconds present gives a warning, not an error (no longer used)", () => {
+    const noisy = { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } as any;
+    expect(() => new CtGuestsModule(mockClient, { ...baseConfig, unknownNameSeconds: 900 }, noisy)).not.toThrow();
+    expect(noisy.warn).toHaveBeenCalledWith("ct-guests: 'unknownNameSeconds' is no longer used and can be removed from the config");
   });
 
   it("accepts cacheTimeout=0", () => {

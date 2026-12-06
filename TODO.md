@@ -71,13 +71,19 @@ works. Last updated 2026-12-05.
   worker. A login process (config error case, built CLI) went from ~540 ms to ~295 ms.
 - [ ] Faster logins, step 2: imports take ~245 ms per login (lazy imports, a bundle or `NODE_COMPILE_CACHE`); measure
   first.
-- [ ] Fewer ChurchTools calls (with the owner's to-do): every new unknown name triggers a full refresh during the
-  login (14 requests, ~3 s), limited only by the 900 s "unknown" mark and the lock; every refresh fetches the 3
-  custommodules requests twice (ct-groups for the guest prefix, ct-guests); `/persons` pages are fetched one after
-  another.
+- [x] No refresh for unknown names (decided 2026-12-06 by the owner): a login never loads ChurchTools for a name it
+  doesn't know (anyone in WiFi range could send random names, each costing a full refresh of 14 requests). Logins
+  refresh only without a snapshot, for a stale one (`maxSnapshotAgeSeconds`) or after a config change. New
+  people/guests and changed usernames wait for the refresh service (up to 15 min) or `setup/refresh-now.sh`
+  (copied into the container folder). The unknown marks and `unknownNameSeconds` are gone (still accepted, with a
+  warning). With that, ct-groups no longer reads the guest prefix: it needs no ctradius extension and no rights on
+  it without guests, and a refresh makes 3 requests fewer (14 → 11).
+- [ ] Refresh button in the ctradius extension (an admin without server access triggers a refresh; e.g. the
+  extension stores a request time, the refresh service checks it about every minute): GitHub issue #3, low priority.
+- [ ] Fewer ChurchTools calls (with the owner's to-do): `/persons` pages are fetched one after another.
 - [ ] One run against the deployed ct-pass-store backend (so far only its local sandbox).
 - [x] The service user right "view" on the ct-radius extension is in `docs/setup.md` as a requirement, also without
-  guests (2026-12-05).
+  guests (2026-12-05). Superseded 2026-12-06: only needed with guests (see "No refresh for unknown names").
 - [x] Measured on jeremia (2026-12-06, the service user's own ctradius grants removed for the run and restored,
   verified): without `view`, `GET /custommodules/ctradius` answers **401** with ChurchTools' message naming the right
   (not 403), `/custommodules` just omits the module, but categories and values stay readable by module ID with the
@@ -85,8 +91,8 @@ works. Last updated 2026-12-05.
   `view custom data`. The refresh fails at the module step, and the log line carries ChurchTools' message;
   `docs/setup.md` says that a 401 there means a missing right. (ct-utils' docs say 403 for values: worth a note there.)
 - [x] Migration from the version on `main`: not needed (decided 2026-12-06 by the owner).
-- [ ] Decide: should `ct-groups` need the ctradius extension at all when no guests are used? Today every refresh
-  reads the guest prefix, so an installation without the extension fails its refresh.
+- [x] `ct-groups` without the ctradius extension: no longer needs it (2026-12-06, follows from the item "No refresh
+  for unknown names").
 
 ## Review
 

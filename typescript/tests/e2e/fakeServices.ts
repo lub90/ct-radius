@@ -178,7 +178,6 @@ export async function startFakeServices(dirArg: string): Promise<FakeServices> {
       wifiAccessGroups: [ACCESS_GROUP],
       includeAssignmentGroupsInAccessGroups: true,
       pathToCacheFile: join(dir, "cache", "groups-cache.sqlite"),
-      unknownNameSeconds: 900,
       maxSnapshotAgeSeconds: SNAPSHOT_MAX_AGE_SECONDS,
       credentials: {
         usernameFieldName: "cmsUserId",
@@ -191,7 +190,6 @@ export async function startFakeServices(dirArg: string): Promise<FakeServices> {
     },
     "ct-guests": {
       cachePath: join(dir, "cache", "guest-cache.sqlite"),
-      unknownNameSeconds: 900,
       vlansRequired: false,
       allowedVlans: [30, GUEST_VLAN]
     }

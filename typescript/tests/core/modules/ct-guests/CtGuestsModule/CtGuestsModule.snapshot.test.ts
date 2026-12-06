@@ -40,12 +40,16 @@ afterEach(() => {
 });
 
 describe("CtGuestsModule with the snapshot cache", () => {
-  it("new guest is found right after a refresh triggered by the login", async () => {
+  it("a new guest is not found by a login, only after the refresh job", async () => {
     const { client, state } = makeClient([guest("alice", "2025-01-01", "2099-12-31")]);
     const mod = new CtGuestsModule(client, cfg(), logger());
     expect(String(await mod.authorize({ username: "alice" } as any))).toBe('Cleartext-Password := "pw-alice"');
 
     state.values = [...state.values, guest("bob", "2025-01-01", "2099-12-31")];
+    expect(await mod.authorize({ username: "Bob" } as any)).toBeNull();
+    expect(state.fetches).toBe(1);
+
+    await mod.refresh();
     const res: any = await mod.authorize({ username: "Bob" } as any);
     expect(res).toBeInstanceOf(ChallengeResponse);
     expect(String(res)).toBe('Cleartext-Password := "pw-bob"');
@@ -61,7 +65,7 @@ describe("CtGuestsModule with the snapshot cache", () => {
     expect(state.fetches).toBe(1);
   });
 
-  it("unknown guest is marked and does not refresh again", async () => {
+  it("an unknown guest loads only the first list, never again", async () => {
     const { client, state } = makeClient([guest("alice", "2025-01-01", "2099-12-31")]);
     const mod = new CtGuestsModule(client, cfg(), logger());
     expect(await mod.authorize({ username: "ghost" } as any)).toBeNull();

@@ -2,9 +2,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, it, expect, vi } 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createChurchToolsClient } from "../../../../src/core/churchtoolsSetup.js";
-import { FakeChurchTools, type FakeValue } from "../../../fakes/FakeChurchTools.js";
+import { FakeChurchTools } from "../../../fakes/FakeChurchTools.js";
 import { makeTestCa, trustTestCa } from "../../../fakes/testCa.js";
-import { loadGroupsSnapshot, configuredGroupIds, GUEST_PREFIX_META, CONFIGURED_GROUPS_META, USERNAME_FIELD_META } from "../../../../src/core/modules/ct-groups/loadGroupsSnapshot.js";
+import { loadGroupsSnapshot, configuredGroupIds, CONFIGURED_GROUPS_META, USERNAME_FIELD_META } from "../../../../src/core/modules/ct-groups/loadGroupsSnapshot.js";
 
 const fx = (name: string) =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`./fixtures/churchtools/${name}`, import.meta.url)), "utf8"));
@@ -15,9 +15,6 @@ const member = (personId: number | string, status = "active") => ({ personId, gr
 interface Routes {
   persons?: any[];
   members?: Record<number, any[]>;
-  settings?: any[] | Error;
-  module?: Error;
-  categories?: any[];
 }
 
 function makeClient(r: Routes) {
@@ -28,17 +25,6 @@ function makeClient(r: Routes) {
     throw new Error("unexpected " + url);
   });
   const get = vi.fn(async (url: string) => {
-    if (url === "/custommodules/ctradius") {
-      if (r.module) throw r.module;
-      return { id: 9 };
-    }
-    if (url === "/custommodules/9/customdatacategories") {
-      return r.categories ?? [{ id: 3, customModuleId: 9, name: "settings" }];
-    }
-    if (url === "/custommodules/9/customdatacategories/3/customdatavalues") {
-      if (r.settings instanceof Error) throw r.settings;
-      return r.settings ?? [{ id: 1, value: "{}" }];
-    }
     throw new Error("unexpected " + url);
   });
   return { getAllPages, get } as any;
@@ -61,7 +47,6 @@ describe("loadGroupsSnapshot", () => {
     const client = makeClient({
       persons: [...fx("persons-page1.json"), ...fx("persons-page2.json")],
       members: { 71: fx("group-members-71.json"), 194: fx("group-members-194.json") },
-      settings: fx("ctradius-settings.json"),
     });
     const res = await loadGroupsSnapshot(client, "cmsUserId", [71, 194], makeLogger());
     expect(res.entries).toEqual({
@@ -69,7 +54,7 @@ describe("loadGroupsSnapshot", () => {
       bob: { id: 2, groups: [194] },
       carla: { id: 3, groups: [] },
     });
-    expect(res.meta).toEqual({ [GUEST_PREFIX_META]: "gast-", [CONFIGURED_GROUPS_META]: [71, 194], [USERNAME_FIELD_META]: "cmsUserId" });
+    expect(res.meta).toEqual({ [CONFIGURED_GROUPS_META]: [71, 194], [USERNAME_FIELD_META]: "cmsUserId" });
   });
 
   it("waiting members are ignored", async () => {
@@ -198,50 +183,16 @@ describe("loadGroupsSnapshot", () => {
     await expect(loadGroupsSnapshot(client, "cmsUserId", [], makeLogger())).rejects.toThrow();
   });
 
+  it("never reads the ctradius extension (ct-groups works without it)", async () => {
+    const client = makeClient({ persons: [person(1, "anna")], members: { 71: [member(1)] } });
+    await loadGroupsSnapshot(client, "cmsUserId", [71], makeLogger());
+    expect(client.get).not.toHaveBeenCalled();
+  });
+
   it("no configured groups makes no member calls", async () => {
     const client = makeClient({ persons: [person(1, "anna")] });
     await loadGroupsSnapshot(client, "cmsUserId", [], makeLogger());
     expect(client.getAllPages.mock.calls.map((c: any[]) => c[0])).toEqual(["/persons"]);
-  });
-
-  it("reads the guest prefix", async () => {
-    const client = makeClient({
-      persons: [person(1, "anna")],
-      settings: [{ id: 1, value: JSON.stringify({ usernamePrefix: "Gast-" }) }],
-    });
-    const res = await loadGroupsSnapshot(client, "cmsUserId", [], makeLogger());
-    expect(res.meta?.[GUEST_PREFIX_META]).toBe("gast-");
-  });
-
-  it("an error on the module lookup fails the refresh", async () => {
-    const client = makeClient({ persons: [person(1, "anna")], module: httpError(404) });
-    await expect(loadGroupsSnapshot(client, "cmsUserId", [], makeLogger())).rejects.toThrow(
-      /^ct-groups: GET \/custommodules\/ctradius: ChurchTools answered 404/
-    );
-  });
-
-  it("missing settings category gives empty prefix", async () => {
-    const logger = makeLogger();
-    const client = makeClient({ persons: [person(1, "anna")], categories: [] });
-    const res = await loadGroupsSnapshot(client, "cmsUserId", [], logger);
-    expect(res.meta?.[GUEST_PREFIX_META]).toBe("");
-    expect(logger.warn).toHaveBeenCalledTimes(1);
-  });
-
-  it("settings category with no value gives empty prefix", async () => {
-    const logger = makeLogger();
-    const client = makeClient({ persons: [person(1, "anna")], settings: [] });
-    const res = await loadGroupsSnapshot(client, "cmsUserId", [], logger);
-    expect(res.meta?.[GUEST_PREFIX_META]).toBe("");
-    expect(logger.warn).toHaveBeenCalledTimes(1);
-  });
-
-  it("settings category with several values gives empty prefix", async () => {
-    const logger = makeLogger();
-    const client = makeClient({ persons: [person(1, "anna")], settings: [{ id: 1, value: "{}" }, { id: 2, value: "{}" }] });
-    const res = await loadGroupsSnapshot(client, "cmsUserId", [], logger);
-    expect(res.meta?.[GUEST_PREFIX_META]).toBe("");
-    expect(logger.warn).toHaveBeenCalledTimes(1);
   });
 
   it("persons without a valid id are skipped with a warning", async () => {
@@ -252,27 +203,11 @@ describe("loadGroupsSnapshot", () => {
     expect(logger.warn.mock.calls.filter(c => c[1] === "Person without a valid id is ignored")).toHaveLength(2);
   });
 
-  it("unparsable or prefix-less settings give empty prefix with a warning", async () => {
-    for (const value of ["not json", "{}", JSON.stringify({ usernamePrefix: 5 })]) {
-      const logger = makeLogger();
-      const client = makeClient({ persons: [person(1, "anna")], settings: [{ id: 1, value }] });
-      const res = await loadGroupsSnapshot(client, "cmsUserId", [], logger);
-      expect(res.meta?.[GUEST_PREFIX_META]).toBe("");
-      expect(logger.warn).toHaveBeenCalledTimes(1);
-    }
-  });
-
-  it("other settings errors fail the refresh", async () => {
-    const client = makeClient({ persons: [person(1, "anna")], settings: httpError(500) });
-    await expect(loadGroupsSnapshot(client, "cmsUserId", [], makeLogger())).rejects.toThrow();
-  });
 });
 
-// The outcome table of spec 5.2 (ct-radius settings), on the real client against the HTTPS fake.
-describe("loadGroupsSnapshot: ctradius settings against the HTTPS fake", () => {
-  const TOKEN = "fake-token-settings";
-  const VALUES_PATH = "/custommodules/9/customdatacategories/3/customdatavalues";
-  const NOT_FOUND = "ct-guests settings not found, assuming no guest prefix";
+// The real client against the HTTPS fake: an instance without the ctradius extension.
+describe("loadGroupsSnapshot against the HTTPS fake", () => {
+  const TOKEN = "fake-token-groups";
   let serverOptions: { key: string; cert: string };
   let restore: () => void;
   let fake: FakeChurchTools;
@@ -289,62 +224,12 @@ describe("loadGroupsSnapshot: ctradius settings against the HTTPS fake", () => {
   });
   afterEach(() => fake.stop());
 
-  const withModule = () => fake.addModule("ctradius", 9);
-  const withSettings = (values: FakeValue[]) => {
-    withModule();
-    fake.addCategory(9, { id: 2, shorty: "guests", name: "guests" });
-    fake.addCategory(9, { id: 3, shorty: "settings", name: "settings" });
-    fake.setValues(9, 3, values);
-  };
-  const load = (logger = makeLogger()) => loadGroupsSnapshot(createChurchToolsClient(fake.url, TOKEN, 5_000), "cmsUserId", [], logger);
-
-  it("reads the guest prefix", async () => {
-    withSettings([{ id: 1, value: JSON.stringify({ usernamePrefix: "Gast-" }) }]);
+  it("loads without the ctradius module and makes no /custommodules call", async () => {
     const logger = makeLogger();
-    expect((await load(logger)).meta?.[GUEST_PREFIX_META]).toBe("gast-");
+    const res = await loadGroupsSnapshot(createChurchToolsClient(fake.url, TOKEN, 5_000), "cmsUserId", [], logger);
+    expect(Object.keys(res.entries)).toEqual(["anna"]);
+    expect(fake.calls("/custommodules/ctradius")).toBe(0);
     expect(logger.warn).not.toHaveBeenCalled();
-  });
-
-  it("missing ctradius module fails the refresh", async () => {
-    await expect(load()).rejects.toThrow(/^ct-groups: GET \/custommodules\/ctradius: module not found$/);
-    expect(fake.calls("/custommodules/ctradius")).toBe(1);
-  });
-
-  it("missing settings category gives no prefix and a warning", async () => {
-    withModule();
-    fake.addCategory(9, { id: 2, shorty: "guests", name: "guests" });
-    const logger = makeLogger();
-    expect((await load(logger)).meta?.[GUEST_PREFIX_META]).toBe("");
-    expect(logger.warn.mock.calls).toEqual([[NOT_FOUND]]);
-  });
-
-  it("no settings value gives no prefix and a warning", async () => {
-    withSettings([]);
-    const logger = makeLogger();
-    expect((await load(logger)).meta?.[GUEST_PREFIX_META]).toBe("");
-    expect(logger.warn.mock.calls).toEqual([[NOT_FOUND]]);
-  });
-
-  it("two settings values give no prefix and a warning", async () => {
-    withSettings([
-      { id: 1, value: JSON.stringify({ usernamePrefix: "a-" }) },
-      { id: 2, value: JSON.stringify({ usernamePrefix: "b-" }) }
-    ]);
-    const logger = makeLogger();
-    expect((await load(logger)).meta?.[GUEST_PREFIX_META]).toBe("");
-    expect(logger.warn.mock.calls).toEqual([[NOT_FOUND]]);
-  });
-
-  it("403 on the settings values fails the refresh", async () => {
-    withSettings([{ id: 1, value: "{}" }]);
-    fake.forceStatus(VALUES_PATH, 403);
-    await expect(load()).rejects.toThrow(`ct-groups: GET ${VALUES_PATH}: ChurchTools answered 403`);
-  });
-
-  it("500 on the categories fails the refresh", async () => {
-    withSettings([{ id: 1, value: "{}" }]);
-    fake.forceStatus("/custommodules/9/customdatacategories", 500);
-    await expect(load()).rejects.toThrow("ct-groups: GET /custommodules/9/customdatacategories: ChurchTools answered 500");
   });
 });
 

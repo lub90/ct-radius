@@ -35,12 +35,12 @@ generated per run, both encrypted.
 Exit code 0 and `All 12 real scenarios passed.` prove that:
 
 1. a member is accepted with VLAN 42; 2. a member without VLAN is accepted without Tunnel attributes
-3. a wrong password is rejected; 4. an unknown user is rejected, and again within the TTL without a `/persons` call
-5. a guest is accepted (VLAN 40); 6. an expired guest is rejected; 7. a guest with a VLAN not in `allowedVlans` is rejected
+3. a wrong password is rejected; 4. a guest is accepted (VLAN 40); 5. an unknown user (twice) and an unknown name with the guest prefix are rejected without any ChurchTools request
+6. an expired guest is rejected; 7. a guest with a VLAN not in `allowedVlans` is rejected
 8. a password changed in the backend is accepted after the cache retry
 9. with ChurchTools down and an old snapshot, a member is accepted and an `ERROR` line is logged
 10. with the backend down the login is rejected; 11. after `dist/index.js refresh` a login needs no `/persons` call
-12. with ChurchTools down, a login that needs the guest list is rejected and the refresh job fails (their error output is searched too)
+12. with ChurchTools down, an unknown guest name is rejected without trying ChurchTools (no error line), and the refresh job fails (its error output is searched too)
 
 After each scenario the run checks that ct-radius itself ran (its runs and its own log lines). After
 all of them: every ct-radius run took less than 8 s (the slowest is printed), and no secret value and no

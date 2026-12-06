@@ -161,11 +161,19 @@ describe("CtGroupsModule constructor & config loading", () => {
         expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("cacheTimeout"));
     });
 
-    it("defaults unknownNameSeconds 900 and maxSnapshotAgeSeconds 3600", () => {
+    it("defaults maxSnapshotAgeSeconds 3600", () => {
         setEnv();
-        const { cacheTimeout, ...raw } = require(validConfigs[0]);
+        const { cacheTimeout, unknownNameSeconds, ...raw } = require(validConfigs[0]);
         const cfg = (new CtGroupsModule(fakeClient(), raw, fakeLogger()) as any).config;
-        expect(cfg.unknownNameSeconds).toBe(900);
         expect(cfg.maxSnapshotAgeSeconds).toBe(3600);
+    });
+
+    it("unknownNameSeconds present gives a warning, not an error (no longer used)", () => {
+        setEnv();
+        const logger = fakeLogger();
+        const { cacheTimeout, ...rest } = require(validConfigs[0]);
+        const raw = { ...rest, unknownNameSeconds: 900 };
+        expect(() => new CtGroupsModule(fakeClient(), raw, logger)).not.toThrow();
+        expect(logger.warn).toHaveBeenCalledWith("ct-groups: 'unknownNameSeconds' is no longer used and can be removed from the config");
     });
 });

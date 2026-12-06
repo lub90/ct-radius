@@ -69,6 +69,7 @@ copy_if_missing "$SCRIPT_DIR/config-reference.jsonc" "$TARGET_DIR/config-referen
 copy_if_missing "$SCRIPT_DIR/env.example" "$TARGET_DIR/.env" private
 copy_if_missing "$SCRIPT_DIR/clients.conf" "$TARGET_DIR/clients.conf" private
 copy_if_missing "$SCRIPT_DIR/docker-compose.yml" "$TARGET_DIR/docker-compose.yml"
+copy_if_missing "$SCRIPT_DIR/refresh-now.sh" "$TARGET_DIR/refresh-now.sh"
 
 
 

@@ -44,12 +44,9 @@
     // No need to be changed for docker containers
     // REQUIRED (CtGroupsConfigSchema.pathToCacheFile)
     "pathToCacheFile": "/ct-radius/cache/groups-cache.sqlite",
-    // How long (seconds) a name that is not in the snapshot is remembered as unknown,
-    // so it does not trigger a ChurchTools call on every login
-    // OPTIONAL (default: 900)
-    "unknownNameSeconds": 900,
     // Maximum age (seconds) of the snapshot; an older one is refreshed during a login,
-    // and if that fails the old snapshot is still used and an error is logged
+    // and if that fails the old snapshot is still used and an error is logged.
+    // A login never refreshes for an unknown name: new names come with the refresh service (or refresh-now.sh)
     // OPTIONAL (default: 3600)
     "maxSnapshotAgeSeconds": 3600,
     // Backend credentials and key paths for decryption
@@ -120,12 +117,9 @@
     // Must end with ".sqlite".
     // REQUIRED
     "cachePath": "/ct-radius/cache/guest-cache.sqlite",
-    // How long (seconds) a name that is not in the snapshot is remembered as unknown,
-    // so it does not trigger a ChurchTools call on every login
-    // OPTIONAL (default: 900)
-    "unknownNameSeconds": 900,
     // Maximum age (seconds) of the snapshot; an older one is refreshed during a login,
-    // and if that fails the old snapshot is still used and an error is logged
+    // and if that fails the old snapshot is still used and an error is logged.
+    // A login never refreshes for an unknown name: new names come with the refresh service (or refresh-now.sh)
     // OPTIONAL (default: 3600)
     "maxSnapshotAgeSeconds": 3600,
     // Whether VLAN assignment is mandatory for guest users.

@@ -93,15 +93,13 @@ Note: FreeRADIUS caches a successful answer per username for 15 minutes (see the
 
 ## How long changes take
 
-The guest list is reloaded every 15 minutes by the refresh job, and a login with a name that isn't in the list reloads it once. Guest validity (`valid.from`/`valid.to`) is checked at every login. For guests this means:
+The guest list is reloaded every 15 minutes by the refresh job; a login never loads it for a name it doesn't know, and a known guest is answered from the list (run `sudo ./refresh-now.sh` in the container's folder to load it at once, see [How the data is loaded](ct-groups.md#how-the-data-is-loaded)). Guest validity (`valid.from`/`valid.to`) is checked at every login. For guests this means:
 
 | Change | Takes effect |
 | --- | --- |
-| New guest | immediately (unknown name triggers a reload) |
-| Password set for the first time | immediately |
-| Password changed, new one used | immediately (FreeRADIUS' retry path) |
-| Old password after a change | up to 15 min, unless the new one is used first |
-| New guest whose username was already tried in the last 15 minutes | up to 15 min (the name is remembered as unknown) |
+| New guest | up to 15 min (refresh job), or at once with `refresh-now.sh` |
+| Password or username changed | up to 15 min (refresh job), or at once with `refresh-now.sh`; the old password works until then |
+| Validity (`valid.from`/`valid.to`) changed | up to 15 min (refresh job), or at once with `refresh-now.sh` |
 | Guest deleted | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
 
 Guests past their end date can still connect for up to 15 minutes after their last successful login (FreeRADIUS' answer cache). See the [full table](ct-groups.md#how-long-changes-take).
@@ -123,7 +121,6 @@ Below is a complete example configuration for the `ct-guests` module:
   // ct-guests definition starts here
   "ct-guests": {
     "cachePath": "/ct-radius/cache/guest-cache.sqlite",
-    "unknownNameSeconds": 900,
     "maxSnapshotAgeSeconds": 3600,
     "vlansRequired": false,
     "allowedVlans": [
@@ -139,11 +136,9 @@ Below is a complete example configuration for the `ct-guests` module:
 
 -  **cachePath**: Path to the SQLite file that holds the snapshot of the guest list retrieved from the ChurchTools extension. The `refresh` job writes it and logins read it, so authentication stays fast and keeps working if ChurchTools is temporarily slow or unavailable. For the Docker container it lives on the shared volume under `/ct-radius/cache/`; do not change it, and make sure an existing config uses this path (see the [upgrade steps](./setup.md#upgrading-from-an-earlier-version)).
 
--  **unknownNameSeconds**: How long a name that is not a guest is remembered as unknown. Optional, default `900` (15 minutes).
-
 -  **maxSnapshotAgeSeconds**: A guest list older than this triggers a reload on the next login; if the reload fails, the old list is kept and an `error` is logged. Optional, default `3600` (60 minutes).
 
--  **cacheTimeout** (deprecated): No longer used. It is still accepted so that old configs keep loading, but ct-radius logs a warning. Remove it.
+-  **cacheTimeout**, **unknownNameSeconds** (deprecated): No longer used. They are still accepted so that old configs keep loading, but ct-radius logs a warning. Remove them.
 
 -  **vlansRequired**: Determines whether every guest must have a VLAN assigned. If set to `true`: every guest needs a VLAN ID out of the list of `allowedVlans`; a guest without a VLAN is **rejected**. This is useful in environments where VLAN separation is mandatory for security. If set to `false`: VLAN assignment is optional. A guest may have a VLAN from the list of `allowedVlans` or none at all. Setting `true` together with an empty `allowedVlans` is a configuration error (see below).
 

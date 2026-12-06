@@ -375,14 +375,12 @@ describe.skipIf(!ENABLED)("timings of the built CLI against the test instance (C
 
       const guest: Run[] = [];
       for (let i = 0; i < RUNS; i++) guest.push(await login(TEMP_NAME));
-      // The temporary guest's name has no guest prefix (the instance's prefix is kept or set to ""), so its first login
-      // reloads ct-groups as an unknown name would; a prefixed name skips that (CtGroupsModule.authorize.test.ts).
-      describeRuns("guest, the run's temporary guest (no guest prefix: the first run reloads ct-groups)", guest);
+      describeRuns("guest, the run's temporary guest (ct-groups doesn't know it, ct-guests answers)", guest);
 
       const unknown = `ct-radius-timing-${crypto.randomBytes(6).toString("hex")}`;
       const missing: Run[] = [];
       for (let i = 0; i < RUNS; i++) missing.push(await login(unknown));
-      describeRuns("unknown name (first: refresh on the miss, then marked unknown)", missing);
+      describeRuns("unknown name (no refresh: rejected from the snapshots)", missing);
 
       // Sanity only: the expected answers, the member's path through the backend, FreeRADIUS' 10 s limit.
       expect(member.map((r) => r.answer)).toEqual(member.map(() => "reject"));
