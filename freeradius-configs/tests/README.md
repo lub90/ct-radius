@@ -24,7 +24,7 @@ backend (`typescript/tests/e2e/fakeServices.ts`, https with a throw-away CA) and
 the real `typescript/dist/index.js` through the exec line of `inner-tunnel`:
 
     <run>/timed-exec.sh /usr/bin/env NODE_EXTRA_CA_CERTS=<run>/ca.pem <node> <repo>/typescript/dist/index.js
-        --log <run>/authorize.log --config <run>/config.json --env <run>/var.env
+        --log <run>/authorize.log --config <run>/config.json --env <run>/.env
 
 `<run>` is `.cache/real/`, rebuilt each run; `<node>` is the `node` on `PATH`. `timed-exec.sh` only
 measures each ct-radius run and keeps its stderr in `<run>/ct-radius.stderr` (FreeRADIUS
@@ -45,7 +45,7 @@ Exit code 0 and `All 12 real scenarios passed.` prove that:
 After each scenario the run checks that ct-radius itself ran (its runs and its own log lines). After
 all of them: every ct-radius run took less than 8 s (the slowest is printed), and no secret value and no
 NT hash of a password is in any file of `<run>` or in FreeRADIUS' log; a hit prints only the secret's
-name. Not searched: `sentinels.json` and `var.env`, which hand the secrets out; in `<run>/cache/` the
+name. Not searched: `sentinels.json` and `.env`, which hand the secrets out; in `<run>/cache/` the
 guest passwords are allowed, the guest snapshot stores them (as ChurchTools does), but every snapshot
 file there must be readable by its owner only (mode `600`). In this mode
 FreeRADIUS logs as in production, without debug output: its debug output shows ct-radius' answer,

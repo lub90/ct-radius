@@ -42,7 +42,7 @@ describe("fakeServices", () => {
     expect(new Set(values).size).toBe(values.length);
     for (const name of Object.keys(sentinels.ntHashes)) expect(sentinels.ntHashes[name]).toBe(ntHash(sentinels.secrets[name]));
 
-    const env = dotenv.parse(readFileSync(join(dir, "var.env")));
+    const env = dotenv.parse(readFileSync(join(dir, ".env")));
     expect(env.CT_SERVER_URL).toBe(services.ct.url);
     expect(env.CT_API_TOKEN).toBe(sentinels.secrets.CT_API_TOKEN);
     expect(env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD).toBe(sentinels.secrets.decryptionKeyPassphrase);
@@ -116,7 +116,7 @@ describe("fakeServices", () => {
       const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
       for (let i = 0; i < 300 && !existsSync(join(cliDir, "control.url")); i++) await new Promise((r) => setTimeout(r, 100));
       expect(existsSync(join(cliDir, "control.url"))).toBe(true);
-      for (const f of ["config.json", "var.env", "ca.pem", "sentinels.json", "seed.json"]) expect(existsSync(join(cliDir, f))).toBe(true);
+      for (const f of ["config.json", ".env", "ca.pem", "sentinels.json", "seed.json"]) expect(existsSync(join(cliDir, f))).toBe(true);
       const url = readFileSync(join(cliDir, "control.url"), "utf8");
       expect((await fetch(`${url}/calls`)).status).toBe(200);
       child.kill("SIGTERM");

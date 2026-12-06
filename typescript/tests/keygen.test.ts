@@ -58,7 +58,7 @@ describe("runKeygen", () => {
   });
 
   it("--env reads a quoted passphrase without the quotes", async () => {
-    const envFile = path.join(dir, "var.env");
+    const envFile = path.join(dir, ".env");
     const keyPath = path.join(dir, "machine.pem");
     fs.writeFileSync(envFile, 'CT_GROUPS_MACHINE_CLIENT_KEY_PWD="quoted-pass"\n');
     const log = vi.spyOn(console, "log").mockImplementation(() => {});

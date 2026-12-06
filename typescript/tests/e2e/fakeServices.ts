@@ -4,7 +4,7 @@
  *
  *     npx tsx tests/e2e/fakeServices.ts --dir <dir>
  *
- * Writes into <dir>: config.json and var.env for ct-radius, ca.pem (the fakes' CA), both keys (encrypted),
+ * Writes into <dir>: config.json and .env for ct-radius, ca.pem (the fakes' CA), both keys (encrypted),
  * sentinels.json (every secret value of this run, fresh each time, plus the NT hash of each password),
  * seed.json (the seeded users) and, last, control.url. Runs until SIGTERM. Control endpoints (plain http):
  *   POST /set-password {"personId":n,"password":s}   new backend entry for the person
@@ -198,7 +198,7 @@ export async function startFakeServices(dirArg: string): Promise<FakeServices> {
   };
   writeFileSync(join(dir, "config.json"), JSON.stringify(config, null, 2) + "\n");
   writeFileSync(
-    join(dir, "var.env"),
+    join(dir, ".env"),
     [
       `CT_SERVER_URL="${ct.url}"`,
       `CT_API_TOKEN="${secrets.CT_API_TOKEN}"`,

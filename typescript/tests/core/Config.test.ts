@@ -41,7 +41,7 @@ describe("Config validation using fixtures", () => {
       it(`valid config ${rel(filePath)} should load successfully`, () => {
         const mocker = new FileMocker();
         const configPath = mocker.createFileFromPath("config.json", filePath);
-        const envPath = mocker.createFileFromPath("var.env", validEnvs[0]);
+        const envPath = mocker.createFileFromPath(".env", validEnvs[0]);
 
         // Backup original env
         const originalEnv: Record<string, string | undefined> = {};
@@ -135,7 +135,7 @@ describe("Config validation using fixtures", () => {
 
         const mocker = new FileMocker();
         const configPath = mocker.createFileFromPath("config.json", fixtures.getValidConfigs()[0]);
-        const envPath = mocker.createFileFromPath("var.env", envFixturePath);
+        const envPath = mocker.createFileFromPath(".env", envFixturePath);
 
         // Backup original env
         const originalEnv: Record<string, string | undefined> = {};
@@ -197,7 +197,7 @@ describe("Config validation using fixtures", () => {
           "config.json",
           validConfigs[0]
         );
-        const envPath = mocker.createFileFromPath("var.env", envFixturePath);
+        const envPath = mocker.createFileFromPath(".env", envFixturePath);
 
         // Backup original env
         const envContent = fs.readFileSync(envFixturePath, "utf-8");
@@ -252,7 +252,7 @@ describe("Config validation using fixtures", () => {
       );
 
       const envPath = mocker.createFileFromPath(
-        "var.env",
+        ".env",
         fixtures.getValidEnvs()[0]
       );
 
@@ -311,7 +311,7 @@ describe("Config validation using fixtures", () => {
         fixtures.getValidConfigs()[0]
       );
       const envPath = mocker.createFileFromPath(
-        "var.env",
+        ".env",
         fixtures.getValidEnvs()[0]
       );
 

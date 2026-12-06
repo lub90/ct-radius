@@ -72,7 +72,7 @@ describe("login against the fakes (ct-groups with the ct-pass-store backend)", (
   let secrets: Record<string, string>;
   let anna: string;
   const config = () => path.join(dir, "config.json");
-  const env = () => path.join(dir, "var.env");
+  const env = () => path.join(dir, ".env");
 
   beforeAll(async () => {
     dir = tempDir("login");
@@ -270,7 +270,7 @@ describe("keygen", () => {
     const dir = tempDir("keygen");
     try {
       const passphrase = sentinel("keygen-passphrase");
-      const envPath = path.join(dir, "var.env");
+      const envPath = path.join(dir, ".env");
       fs.writeFileSync(envPath, `CT_GROUPS_MACHINE_CLIENT_KEY_PWD="${passphrase}"\n`, { mode: 0o600 });
       const out = path.join(dir, "machine-client.pem");
 
@@ -343,7 +343,7 @@ describe("config errors", () => {
       const all = Object.values(s);
       for (const [name, cfg, envOverride] of cases) {
         const configPath = path.join(dir, "config.json");
-        const envPath = path.join(dir, "var.env");
+        const envPath = path.join(dir, ".env");
         fs.writeFileSync(configPath, typeof cfg === "string" ? cfg : JSON.stringify(cfg));
         fs.writeFileSync(envPath, envOverride ?? envText, { mode: 0o600 });
 

@@ -110,7 +110,7 @@ exit \$rc
 EOW
   chmod +x "$RUN/timed-exec.sh"
   : > "$RUN/exec-times.log"; : > "$RUN/authorize.log"; : > "$RUN/ct-radius.stderr"
-  EXEC_CMD="$RUN/timed-exec.sh /usr/bin/env NODE_EXTRA_CA_CERTS=$RUN/ca.pem $NODE $REPO/typescript/dist/index.js --log $RUN/authorize.log --config $RUN/config.json --env $RUN/var.env"
+  EXEC_CMD="$RUN/timed-exec.sh /usr/bin/env NODE_EXTRA_CA_CERTS=$RUN/ca.pem $NODE $REPO/typescript/dist/index.js --log $RUN/authorize.log --config $RUN/config.json --env $RUN/.env"
 fi
 sed -i -E "s#$EXEC_PATTERN#$EXEC_CMD#" "$RADDB/sites-enabled/inner-tunnel"
 if grep -q '/ct-radius/dist/index.js' "$RADDB/sites-enabled/inner-tunnel" \
@@ -336,7 +336,7 @@ finish 10 1 "backend down: rejected"
 # 11: the refresh job builds the snapshot from scratch; the next login needs no /persons call
 rm -f "$RUN"/cache/*
 /usr/bin/env NODE_EXTRA_CA_CERTS="$RUN/ca.pem" "$NODE" "$REPO/typescript/dist/index.js" refresh \
-  --config "$RUN/config.json" --env "$RUN/var.env" --log "$RUN/refresh.log" > "$RUN/refresh.out" 2>&1 \
+  --config "$RUN/config.json" --env "$RUN/.env" --log "$RUN/refresh.log" > "$RUN/refresh.out" 2>&1 \
   || { cat "$RUN/refresh.out"; tail -20 "$RUN/refresh.log"; fail 11 "dist/index.js refresh failed"; }
 [ -s "$RUN/cache/groups-cache.sqlite" ] || fail 11 "refresh wrote no groups snapshot"
 ctl POST /reset-calls > /dev/null
@@ -351,7 +351,7 @@ ctl POST /down '{"service":"ct","down":true}' > /dev/null
 begin; login "$G_UNKNOWN" 'Whatever1!'; check_login 12 FAILURE -
 new_log | grep -qF '"level":"ERROR"' || { ctl POST /down '{"service":"ct","down":false}' > /dev/null; fail 12 "no error line for the guest refresh while ChurchTools was down"; }
 if /usr/bin/env NODE_EXTRA_CA_CERTS="$RUN/ca.pem" "$NODE" "$REPO/typescript/dist/index.js" refresh \
-  --config "$RUN/config.json" --env "$RUN/var.env" --log "$RUN/refresh.log" >> "$RUN/refresh.out" 2>&1; then
+  --config "$RUN/config.json" --env "$RUN/.env" --log "$RUN/refresh.log" >> "$RUN/refresh.out" 2>&1; then
   fail 12 "dist/index.js refresh succeeded although ChurchTools was down"
 fi
 ctl POST /down '{"service":"ct","down":false}' > /dev/null
@@ -366,7 +366,7 @@ echo "Slowest ct-radius run: ${slowest} ms of ${starts} (limit ${EXEC_LIMIT_MS} 
 [ "$slowest" -lt "$EXEC_LIMIT_MS" ] || fail time "a ct-radius run took ${slowest} ms"
 
 # 7) Secret-in-log guard: no secret value and no NT hash of a password in any file of the run or in
-# FreeRADIUS' log. Not searched: sentinels.json and var.env (they hand the secrets out). The guest snapshot
+# FreeRADIUS' log. Not searched: sentinels.json and .env (they hand the secrets out). The guest snapshot
 # in cache/ holds the guest passwords by design (ChurchTools stores them in cleartext too), so cache/ is
 # searched for every secret except those.
 SENTINELS="$("$NODE" -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
@@ -378,7 +378,7 @@ for f in ct-radius.stderr refresh.out refresh.log authorize.log; do
 done
 hits=0
 while IFS= read -r -d '' file; do
-  case "$file" in "$RUN/sentinels.json"|"$RUN/var.env") continue ;; esac
+  case "$file" in "$RUN/sentinels.json"|"$RUN/.env") continue ;; esac
   while IFS=$'\t' read -r name value; do
     case "$file:$name" in "$RUN/cache/"*:guestPassword*) continue ;; esac
     if grep -aqiF -e "$value" "$file"; then
