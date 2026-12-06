@@ -375,7 +375,9 @@ describe.skipIf(!ENABLED)("timings of the built CLI against the test instance (C
 
       const guest: Run[] = [];
       for (let i = 0; i < RUNS; i++) guest.push(await login(TEMP_NAME));
-      describeRuns("guest, the run's temporary guest", guest);
+      // The temporary guest's name has no guest prefix (the instance's prefix is kept or set to ""), so its first login
+      // reloads ct-groups as an unknown name would; a prefixed name skips that (CtGroupsModule.authorize.test.ts).
+      describeRuns("guest, the run's temporary guest (no guest prefix: the first run reloads ct-groups)", guest);
 
       const unknown = `ct-radius-timing-${crypto.randomBytes(6).toString("hex")}`;
       const missing: Run[] = [];
