@@ -50,7 +50,12 @@ works. Last updated 2026-12-05.
   `docker compose exec` with service names; `setup/config.json` and `setup/config-reference.jsonc` are no longer
   executable.
 - [ ] **Finish the Docker image**: a real build on a Raspberry Pi (CI only emulates arm64).
-- [ ] Walk through `docs/setup.md` (fresh install and upgrade) against the built image.
+- [x] Walk through `docs/setup.md` (fresh install and upgrade) against the built image, with the local fakes
+  (2026-12-06, by hand): fresh install and the upgrade from 28b9f2c (`var.env`, gid 998) work as written; PEAP logins
+  (members, guest; wrong password, expired guest, unknown name rejected). Doc and script fixes from it are in.
+- [ ] `setup/clients.conf` template: `172.0.0.1` (client `external3`) looks like a typo, and the examples are Docker
+  gateways. Check with a real access point which source address FreeRADIUS sees behind the published UDP ports
+  (bridge network), then replace the template clients with one placeholder for the AP.
 - [ ] Later: prebuilt images. GitHub Actions builds `ct-radius-server` for amd64 and arm64 and publishes it to the
   GitHub Container Registry, so operators only `docker compose pull` instead of cloning and building. Open: version
   tags, which tags are public, the update flow in `docs/setup.md`. Decided 2026-12-05: operators build themselves
