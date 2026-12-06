@@ -65,7 +65,8 @@ works. Last updated 2026-12-05.
   `CT_CONTRACT_TIMING=1 npm run test:contract -- --silent=false`, backend = ct-pass-store's local sandbox): full
   refresh 2.9-3.4 s (645 persons, 14 ChurchTools requests); login without backend call ~0.5 s (node 30 ms, imports
   ~245 ms, config+snapshot ~30 ms, ~210 ms log flush after the answer); member login 0.9-3.4 s, of it the sandbox
-  request 0.3-2.2 s. The deployed backend's latency is still unmeasured (item below).
+  request 0.3-2.2 s. The first guest login reloaded ct-groups because the test guest's name has no guest prefix
+  (test setup; a prefixed name skips the reload, unit-tested). The deployed backend's latency is still unmeasured (item below).
 - [ ] Faster logins: the login log uses a `pino.transport` worker (~210 ms after the answer, before exit); a
   synchronous destination as in `refresh` would save most of it. Imports ~245 ms (lazy imports, bundle or
   `NODE_COMPILE_CACHE`).
