@@ -59,8 +59,13 @@ async function safeExit(logger: pino.Logger, code: number) {
     process.exit(code);
 }
 
-function createLogger(logPath?: string) {
-    const destination = logPath ?? "./authorize.log";
+/**
+ * The login's logger. Synchronous destination, as in refresh: a login process lives under a second and writes a few
+ * lines, and FreeRADIUS waits for it to exit. A pino.transport worker thread cost ~210 ms between the answer and
+ * the exit (measured in the contract run's timing case); a synchronous write costs microseconds and loses nothing.
+ */
+export function createLogger(logPath?: string) {
+    const destination = pino.destination({ dest: logPath ?? "./authorize.log", sync: true });
 
     return pino(
         {
@@ -72,10 +77,7 @@ function createLogger(logPath?: string) {
                 }
             }
         },
-        pino.transport({
-            target: "pino/file",
-            options: { destination }
-        })
+        destination
     );
 }
 

@@ -182,3 +182,33 @@ describe("main", () => {
     });
   });
 });
+
+describe("login logger", () => {
+  it("writes synchronously: a line is in the file right after the call, without a worker thread", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ct-radius-login-log-"));
+    try {
+      const logPath = path.join(dir, "authorize.log");
+      const logger = index.createLogger(logPath);
+      logger.info("first line");
+      logger.error("second line");
+      const lines = fs.readFileSync(logPath, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+      expect(lines.map((l) => [l.level, l.msg])).toEqual([["INFO", "first line"], ["ERROR", "second line"]]);
+      expect(typeof lines[0].time).toBe("string");
+      expect(lines[0].levelNum).toBe(30);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("appends to an existing log", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ct-radius-login-log-"));
+    try {
+      const logPath = path.join(dir, "authorize.log");
+      fs.writeFileSync(logPath, '{"msg":"old"}\n');
+      index.createLogger(logPath).info("new");
+      expect(fs.readFileSync(logPath, "utf8").trim().split("\n")).toHaveLength(2);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
