@@ -78,8 +78,13 @@ works. Last updated 2026-12-05.
 - [ ] One run against the deployed ct-pass-store backend (so far only its local sandbox).
 - [x] The service user right "view" on the ct-radius extension is in `docs/setup.md` as a requirement, also without
   guests (2026-12-05).
-- [ ] Measure on the real instance what ChurchTools answers when the API user lacks `view` on `ctradius` (403 on the
-  module, or the `settings` category just not listed), and adjust `docs/setup.md` if needed.
+- [x] Measured on jeremia (2026-12-06, the service user's own ctradius grants removed for the run and restored,
+  verified): without `view`, `GET /custommodules/ctradius` answers **401** with ChurchTools' message naming the right
+  (not 403), `/custommodules` just omits the module, but categories and values stay readable by module ID with the
+  category rights. Without the category rights too, the categories list is empty and values answer 401 naming
+  `view custom data`. The refresh fails at the module step, and the log line carries ChurchTools' message;
+  `docs/setup.md` says that a 401 there means a missing right. (ct-utils' docs say 403 for values: worth a note there.)
+- [x] Migration from the version on `main`: not needed (decided 2026-12-06 by the owner).
 - [ ] Decide: should `ct-groups` need the ctradius extension at all when no guests are used? Today every refresh
   reads the guest prefix, so an installation without the extension fails its refresh.
 
