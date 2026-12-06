@@ -61,7 +61,18 @@ works. Last updated 2026-12-05.
   tags, which tags are public, the update flow in `docs/setup.md`. Decided 2026-12-05: operators build themselves
   for now; the Dockerfile is kept ready for this.
 - [ ] Real phones and access points: logins with and without FreeRADIUS' answer cache, VLAN assignment, guests.
-- [ ] Measure a login on a cache miss (target well under ~2 s) and a full refresh against the real instance.
+- [x] Measure a login on a cache miss and a full refresh against the real instance (2026-12-06,
+  `CT_CONTRACT_TIMING=1 npm run test:contract -- --silent=false`, backend = ct-pass-store's local sandbox): full
+  refresh 2.9-3.4 s (645 persons, 14 ChurchTools requests); login without backend call ~0.5 s (node 30 ms, imports
+  ~245 ms, config+snapshot ~30 ms, ~210 ms log flush after the answer); member login 0.9-3.4 s, of it the sandbox
+  request 0.3-2.2 s. The deployed backend's latency is still unmeasured (item below).
+- [ ] Faster logins: the login log uses a `pino.transport` worker (~210 ms after the answer, before exit); a
+  synchronous destination as in `refresh` would save most of it. Imports ~245 ms (lazy imports, bundle or
+  `NODE_COMPILE_CACHE`).
+- [ ] Fewer ChurchTools calls (with the owner's to-do): every new unknown name triggers a full refresh during the
+  login (14 requests, ~3 s), limited only by the 900 s "unknown" mark and the lock; every refresh fetches the 3
+  custommodules requests twice (ct-groups for the guest prefix, ct-guests); `/persons` pages are fetched one after
+  another.
 - [ ] One run against the deployed ct-pass-store backend (so far only its local sandbox).
 - [x] The service user right "view" on the ct-radius extension is in `docs/setup.md` as a requirement, also without
   guests (2026-12-05).

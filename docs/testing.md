@@ -158,6 +158,39 @@ To see what the backend sandbox did, run with `CT_CONTRACT_KEEP_SANDBOX_LOGS=1 n
 stop copies its `logs/` folder and the PHP server's stderr, redacted like all output, into
 `typescript/tests/contract/.cache/sandbox-logs/<time>-<port>/` (gitignored, owner-only). Delete that folder by hand.
 
+### Timings
+
+    cd typescript && CT_CONTRACT_TIMING=1 npm run test:contract -- --silent=false
+
+Without `CT_CONTRACT_TIMING=1`, `live/timing.live.test.ts` is skipped (one skipped case); with it, the run takes about
+25 s longer. It builds `dist/` (`tsc`) and runs the built CLI as child processes, as the `ct-radius-refresh` service and
+FreeRADIUS' exec do, so node's start is included: a full `refresh` (twice), `node -e 0` and `refresh --help` as
+baselines (node alone, node with every import), then 5 logins each for the first normal (snapshot fresh), the run's
+temporary guest and a random unknown name. It prints, redacted, wall time per call (first run apart, then min/median/max),
+when the answer reached stdout, the ChurchTools and backend requests per call (method and path only), per-module
+times of the refresh and the backend request's latency. The assertions are sanity bounds only: the expected answers
+and request counts, every login under FreeRADIUS' 10 s, a refresh under 120 s.
+
+How it runs:
+
+- Its own temporary group and guest (`prepareInstance`, as the ChurchTools cases) and its own sandbox start, with a
+  machine client `ct-radius-timing` whose key is generated for the run. The first normal's backend entry is written
+  through the sandbox and deleted afterwards (the file refuses to start when that person already has one).
+- Every CLI call is `node --import live/timing-preload.mjs dist/index.js …`. The preload routes the instance's
+  `backendUrl` to the sandbox (anything else on that origin is refused, as `routedFetch`) and records the process's
+  HTTP requests through `node:diagnostics_channel`. The child's environment is `PATH` and the preload's variables only.
+- ct-radius gets its config (`setup/config.json`'s shape, the temporary group as the only group) and `.env` as in
+  production: the `.env` holds the service user's token, written mode 600 into a mode-700 folder
+  `$TMPDIR/ct-radius-timing-*` with the keys, caches and logs, deleted at the end (also on exit).
+- The backend's entry is encrypted with the instance's key, whose private half the run doesn't have: ct-radius gets a
+  generated key of the same size, so the member's login fetches the entry, imports the key and fails to decrypt
+  (Reject, checked in the log). An in-process comparison prints that a failing and a succeeding decrypt cost the same
+  (a few ms).
+
+The backend numbers are those of ct-pass-store's **local sandbox** (PHP's built-in server, which itself reads the
+instance per request), not of the deployed backend: its network path is missing and its latency varies a lot between
+runs. The login time without the backend is the guest's or the unknown name's after their first run.
+
 ## The extension's contract run
 
     cd extension && npm run test:contract
