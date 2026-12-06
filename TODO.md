@@ -67,9 +67,10 @@ works. Last updated 2026-12-05.
   ~245 ms, config+snapshot ~30 ms, ~210 ms log flush after the answer); member login 0.9-3.4 s, of it the sandbox
   request 0.3-2.2 s. The first guest login reloaded ct-groups because the test guest's name has no guest prefix
   (test setup; a prefixed name skips the reload, unit-tested). The deployed backend's latency is still unmeasured (item below).
-- [ ] Faster logins: the login log uses a `pino.transport` worker (~210 ms after the answer, before exit); a
-  synchronous destination as in `refresh` would save most of it. Imports ~245 ms (lazy imports, bundle or
-  `NODE_COMPILE_CACHE`).
+- [x] Faster logins, step 1 (2026-12-06): the login log writes synchronously instead of through a `pino.transport`
+  worker. A login process (config error case, built CLI) went from ~540 ms to ~295 ms.
+- [ ] Faster logins, step 2: imports take ~245 ms per login (lazy imports, a bundle or `NODE_COMPILE_CACHE`); measure
+  first.
 - [ ] Fewer ChurchTools calls (with the owner's to-do): every new unknown name triggers a full refresh during the
   login (14 requests, ~3 s), limited only by the 900 s "unknown" mark and the lock; every refresh fetches the 3
   custommodules requests twice (ct-groups for the guest prefix, ct-guests); `/persons` pages are fetched one after
