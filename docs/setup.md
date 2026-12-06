@@ -60,16 +60,20 @@ Three things must be right for ct-radius to reach the backend and for the backen
 
 ### Upgrading to `.env` and the service user 65998
 
-Since 2026-12 the secrets file is called `.env` (before: `var.env`), and the container's service user `freerad` has uid and gid 65998 (before: 998, which on Ubuntu hosts is the group `systemd-network`). In your container's folder:
+Since 2026-12 the secrets file is called `.env` (before: `var.env`), and the container's service user `freerad` has uid and gid 65998 (before: 998, which on Ubuntu hosts is the group `systemd-network`). Run steps 1, 3, 4 and 6 in your container's folder, steps 2 and 5 in the cloned repository:
 
 1. Stop the containers and remove the cache volume, whose files belong to the old uid: `sudo docker compose down -v`. The first refresh rebuilds it.
 2. Pull the new version and rebuild the image (see "Building the docker container").
 3. Rename the secrets file: `sudo mv var.env .env`.
-4. Change the names and the user in your `docker-compose.yml` (or copy the new `setup/docker-compose.yml`): `sudo sed -i -e 's#var\.env#.env#g' -e 's#"998:998"#"65998:65998"#' docker-compose.yml`.
+4. Change the names and the user in your `docker-compose.yml` (or copy the new `setup/docker-compose.yml`): `sudo sed -i -e 's#var\.env#.env#g' -e 's#"998:998"#"65998:65998"#' docker-compose.yml`. The `sed` keeps your container names as they are; to set them in `.env` (see [Start your Docker container](#start-your-docker-container)), copy the new file instead (and carry over your own changes).
 5. Run `set-permissions.sh` (from the `./setup` directory). It gives group 65998 access and warns if a `var.env` is still there or if the host has a group of its own with id 65998.
 6. Start everything: `sudo docker compose up -d`.
 
-Use `-u 65998:65998` instead of `-u 998:998` for commands in the container from now on. The steps below are for older installations.
+If you skipped step 1, `sudo docker compose logs ct-radius-refresh` shows `Refresh of module ct-groups failed: SQLITE_CANTOPEN: unable to open database file`, and logins are rejected. Run `sudo docker compose down -v` and `sudo docker compose up -d`.
+
+Use `-u 65998:65998` instead of `-u 998:998` for commands in the container from now on. If your installation predates the refresh service, do the steps of the next section first.
+
+### Upgrading to the refresh service (`ct-radius-refresh`)
 
 Earlier versions loaded group data on demand. Now a second service, `ct-radius-refresh`, loads usernames, group assignments and guests every 15 minutes (see [How long changes take](./ct-groups.md#how-long-changes-take)). To upgrade an existing installation:
 
@@ -154,7 +158,7 @@ After creating the folder, run the following script to generate the necessary fi
 
 ct-radius requires three server certificate files: `server.key`, `server.pem`, and `ca.pem`.
 
-If you do not already have certificates for your current WiFi setup, you need to create them. Follow the instructions in [here](./docs/certificates.md) to generate these files. Once generated, copy them into the folder you prepared for your Docker container.
+If you do not already have certificates for your current WiFi setup, you need to create them. Follow the instructions in [the certificate guide](./certificates.md) to generate these files. Once generated, copy them into the folder you prepared for your Docker container.
 
 
 
@@ -169,7 +173,7 @@ ct-radius fetches the encrypted password from the ct-pass-store backend and decr
 
 ## Create the machine client key and register it in ct-pass-store
 
-ct-radius identifies itself to the ct-pass-store backend with an Ed25519 key. This key is separate from the decryption key. Create it once with the `keygen` command, before the first start of the container. The Docker image must already be built (see "Building the docker container" above). Run the command in the folder you created for your Docker container. Its `.env` must contain `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, the passphrase of the new key (the file is explained under [Add credentials](#add-credentials)):
+ct-radius identifies itself to the ct-pass-store backend with an Ed25519 key. This key is separate from the decryption key. Create it once with the `keygen` command, before the first start of the container. The Docker image must already be built (see "Building the docker container" above). Run the command in the folder you created for your Docker container. Its `.env` must contain `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, the passphrase of the new key (the file is explained under [Add credentials](#add-credentials)). Set it to a new long random value first: the value from the template is public, and `keygen` doesn't refuse it.
 
 ```bash
 docker run --rm -v "$PWD:/out" -v "$PWD/.env:/in/.env:ro" ct-radius-server:latest node /ct-radius/dist/index.js keygen --out /out/machine-client.pem --env /in/.env
@@ -223,48 +227,11 @@ Most of the detailed configuration happens within the module definitions. Module
 
 Currently, the following modules are available:
 
-- **`ct-groups`**: Grants WiFi access and optionally assigns VLAN IDs based on ChurchTools group membership. Its configuration is documented in detail in [here](./ct-groups.md).
+- **`ct-groups`**: Grants WiFi access and optionally assigns VLAN IDs based on ChurchTools group membership. Its configuration is documented in [ct-groups](./ct-groups.md).
+- **`ct-guests`**: Guest access with time-limited credentials managed in the ctradius extension. Its configuration is documented in [ct-guests](./ct-guests.md). The generated `config.json` enables both modules; remove `ct-guests` from `modules` (and its block) if you don't use guests.
 
 
 
-
-
-
-## Configure ct-radius
-
-ct-radius is mainly configured through the `config.json` file that you will find inside your container’s folder. This file defines how authentication and VLAN assignment are handled. Setup the config.json according to your needs.
-
-A default `config.json` looks like this:
-
-```json
-{
-  "allowRequestedVlan": true,
-  "vlanSeparator": "#",
-  "modules": [
-    "ct-groups"
-  ],
-  // Module configuration starts here
-  "ct-groups": {
-    ...
-  }
-}
-```
-
-
-### Basic `ct-radius` section
-
-As you can see above, `ct-radius` itself only requires few variables to be defined.
-
-- **allowRequestedVlan**: Whether users are allowed to request a specific VLAN via the username.
-- **vlanSeparator**: The character used in usernames to request a specific VLAN. For example, `username#110` would request VLAN `110` for user `username`. The seperator only becomes relevant if `allowRequestedVlan` is `true`.
-- **modules**: An array specifing the activated modules. Modules are responsible for checking a username, assigning this username a VLAN id (if configured to do so) and provide the cleartext password to the username for the Challenge-Response-Mechanism. If a username is unknown to a module, the request will be handed on to the next module. If no module knows a username, the request will be rejected. The modules are triggered in order in which they are defined in this configuration file.
-
-### Modules section
-
-Most of the detailed configuration happens through adding and configuring the modules of `ct-radius`. Modules are responsible for checking a username, assigning this username a VLAN id (if configured to do so) and provide the cleartext password to the username for the Challenge-Response-Mechanism. As such, they have their own configuration part in the `config.json` which follows the configuration of the basic variables. Only the configruation of used modules (i.e., they are within the `modules` array) must be defined.
-
-Currently, tthe following modules are available for `ct-radius`:
-- `ct-groups` assigns wifi access and optionally VLAN ids based on ChurchTools group membership. It configuration can be found [here](./ct-groups.md).
 
 
 
@@ -311,7 +278,15 @@ Explanation of each variable:
 
 ## Update file access rights
 
-ct-radius will access your files (certificates, configs, logs) from within its Docker container. To prevent security issues while still enabling access for the Docker user, run `set-permissions.sh` from inside the `./setup` directory. This script will configure the file permissions correctly.
+ct-radius will access your files (certificates, configs, logs) from within its Docker container. To prevent security issues while still enabling access for the Docker user, run `set-permissions.sh` from inside the `./setup` directory. This script will configure the file permissions correctly:
+
+```bash
+cd setup
+./set-permissions.sh
+# 📂 Enter the path where the files are located: <your container's folder>
+```
+
+The script calls `sudo` for `chown` and `chmod`. Afterwards your own user can read `.env`, `clients.conf` and the logs only with `sudo`.
 
 
 
@@ -340,7 +315,7 @@ Inside your container's folder you will find a `docker-compose.yml` file. Naviga
 sudo docker compose up -d
 ```
 
-The containers are named `ct-radius-server` and `ct-radius-refresh`. To give them other names, for example for a second installation on the same host (which then also needs other host ports than 1812-1813), add these lines to `.env`:
+The containers are named `ct-radius-server` and `ct-radius-refresh`. To give them other names, for example for a second installation on the same host (which then also needs other host ports than 1812-1813 and a folder name of its own, because Compose names the project and the cache volume after the folder; or set `COMPOSE_PROJECT_NAME` in `.env`), add these lines to `.env`, each on its own line:
 
 ```bash
 CT_RADIUS_SERVER_CONTAINER=ct-radius-server-test

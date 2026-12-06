@@ -4,7 +4,7 @@ This guide explains how to create a custom Certificate Authority (CA) and a serv
 
 ## 🛠️ Prerequisites
 
-- FreeRADIUS is installed (e.g., under `/etc/freeradius/3.0/`)
+- FreeRADIUS is installed (e.g., under `/etc/freeradius/3.0/`), or Docker (see below: a Docker host for ct-radius usually has no FreeRADIUS of its own, and the ct-radius image empties its certificate folder)
 - OpenSSL is available
 - You have root privileges or use `sudo`
 
@@ -49,7 +49,15 @@ Additionally, it is strongly advised to protect your private keys for your ca an
 
 ## 🔐 Step 2: Generate Certificates
 
-Navigate to the certificate directory:
+Without FreeRADIUS on the host, use a throwaway container, started in your container's folder:
+
+```bash
+docker run --rm -it -v "$PWD:/out" ubuntu:24.04 bash -c 'apt-get update && apt-get install -y freeradius make && cd /etc/freeradius/3.0/certs && bash'
+```
+
+In it, edit `ca.cnf` and `server.cnf` (Step 1), run the `make` commands below, then copy the results with `cp ca.pem server.pem server.key /out/`. Keep `ca.key` somewhere safe, not in the container's folder. Note that `make` prints the key passwords on the screen.
+
+With FreeRADIUS on the host, navigate to the certificate directory:
 
 ```
 cd /etc/freeradius/3.0/certs
@@ -63,19 +71,17 @@ make ca.pem
 make server.pem
 ```
 
-These commands will four files:
+These commands create four files:
 
 - `ca.pem` – your CA certificate, necessary for your RADIUS setup
 - `server.pem` and `server.key` – your server certificate and private key, both necessary for your RADIUS setup
 - `ca.key` – your CA's private key. Make sure to protect this file as best as you can. Somebody who might gain access to it, can issue new certificates in the name of your CA. This file should not be incorporated into your FreeRADIUS server at all!
 
-PAdditionally, please be aware that if you have protected the private `server.key` file with a password (see Step 1, last paragraph), you need to provide this password within the `.env` file for your setup within the variable name `CT_RADIUS_PRIVATE_SERVER_KEY_PWD`. If you decided not to do this, be advised to restrict the access to your `server.key` file, e.g. through `chmod 600`.
-
-Additionally, a `ca.key` file will be produced. M
+Please be aware that if you have protected the private `server.key` file with a password (see Step 1, last paragraph), you need to provide this password within the `.env` file for your setup within the variable name `CT_RADIUS_PRIVATE_SERVER_KEY_PWD`. If you decided not to do this, be advised to restrict the access to your `server.key` file, e.g. through `chmod 600`.
 
 ## 📦 Step 3: Integrate Certificates into FreeRADIUS
 
-If you're using a Docker container, ensure that `server.key`, `server.pem`, and `ca.pem` are properly mounted into the container according to your Docker Compose setup (see main insturction page).
+If you're using a Docker container, ensure that `server.key`, `server.pem`, and `ca.pem` are properly mounted into the container according to your Docker Compose setup (see the [setup guide](./setup.md)).
 
 If you're running FreeRADIUS with the Ct-Radius configuration outside of Docker, specify the certificate paths in the `/etc/freeradius/3.0/mods-enabled/eap` file:
 
@@ -88,7 +94,7 @@ tls-config tls-common {
 ```
 
 
-Finally, make sure that the docker container or the freeradius user can access the three files:
+Finally, without Docker, make sure that the freeradius user can access the three files (with Docker, `set-permissions.sh` sets the rights):
 
 ```bash
 chown freerad:freerad /etc/freeradius/3.0/certs/server.pem
