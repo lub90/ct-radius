@@ -53,14 +53,18 @@ works. Last updated 2026-12-05.
 - [x] Walk through `docs/setup.md` (fresh install and upgrade) against the built image, with the local fakes
   (2026-12-06, by hand): fresh install and the upgrade from 28b9f2c (`var.env`, gid 998) work as written; PEAP logins
   (members, guest; wrong password, expired guest, unknown name rejected). Doc and script fixes from it are in.
-- [ ] `setup/clients.conf` template: `172.0.0.1` (client `external3`) looks like a typo, and the examples are Docker
-  gateways. Check with a real access point which source address FreeRADIUS sees behind the published UDP ports
-  (bridge network), then replace the template clients with one placeholder for the AP.
+- [x] CI logs in against the shipped compose setup (issue #2, 2026-12-07): `docker/compose-login-test.sh`, job
+  `compose-login` in `docker.yml`. Checked once by breaking it on purpose: mode 600 from `set-permissions.sh` (FreeRADIUS
+  does not start) and uid 998 for `ct-radius-refresh` (refresh check fails).
+- [x] `setup/clients.conf` template (2026-12-07): the three Docker-gateway clients (one of them `172.0.0.1`, a typo)
+  are replaced by one placeholder for an access point (`192.168.1.10`). Still to check with the real access points
+  (item below): FreeRADIUS sees the access point's own address behind the published UDP ports (bridge network).
 - [ ] Later: prebuilt images. GitHub Actions builds `ct-radius-server` for amd64 and arm64 and publishes it to the
   GitHub Container Registry, so operators only `docker compose pull` instead of cloning and building. Open: version
   tags, which tags are public, the update flow in `docs/setup.md`. Decided 2026-12-05: operators build themselves
   for now; the Dockerfile is kept ready for this.
-- [ ] Real phones and access points: logins with and without FreeRADIUS' answer cache, VLAN assignment, guests.
+- [ ] Real phones and access points: logins with and without FreeRADIUS' answer cache, VLAN assignment, guests, and
+  which source address FreeRADIUS sees for an access point (its `clients.conf` entry).
 - [x] Measure a login on a cache miss and a full refresh against the real instance (2026-12-06,
   `CT_CONTRACT_TIMING=1 npm run test:contract -- --silent=false`, backend = ct-pass-store's local sandbox): full
   refresh 2.9-3.4 s (645 persons, 14 ChurchTools requests); login without backend call ~0.5 s (node 30 ms, imports

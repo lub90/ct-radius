@@ -13,6 +13,7 @@ hand.
 | FreeRADIUS end to end | the login path with the real build of ct-radius against local fakes (12 scenarios, every ct-radius run under 8 s, no secret in any log, snapshot files owner-only) | `bash freeradius-configs/tests/run-eap-tests.sh --real` | CI |
 | Extension | typecheck, rule tests, view tests under jsdom, build and build check | `cd extension && npx tsc --noEmit && npm test && npm run build` | CI |
 | Docker image | the image builds for amd64 and arm64, has the pinned Node, FreeRADIUS 3.2, uid 65998, a working `keygen`; the build context holds only the allowlisted files | `docker/check-build-context.sh`, `setup/build-docker.sh`, `docker/smoke-test.sh ct-radius-server:latest` | CI (`docker.yml`) |
+| Compose setup | the shipped setup as `docs/setup.md` builds it (`generate-necessary-files.sh`, `keygen` in the image, `set-permissions.sh`, `docker compose up`): a member with VLAN and a guest log in, a wrong password and an unknown user are rejected, `ct-radius-refresh` writes both snapshots (uid 65998, owner-only), no secret in `radius.log`, `authorize.log` or the container logs | `docker/compose-login-test.sh` | CI (`docker.yml`, amd64) |
 | Secret scan | gitleaks over the whole history | `gitleaks git --config .gitleaks.toml --redact` | CI, and the pre-commit hook |
 | Privacy check | no private host or test person's name in a commit | `node scripts/check-private.mjs --staged` | the pre-commit hook; CI runs only its built-in pattern |
 | Contract run | the same client code against a real ChurchTools instance with a local ct-pass-store backend | `cd typescript && npm run test:contract` | by hand only |
@@ -23,7 +24,7 @@ reach which log, error, output or file, and why it doesn't. The extension has it
 [docs/security/leak-sweep.md](./security/leak-sweep.md).
 
 The workflows are `.github/workflows/ct-radius.yml` (typescript, freeradius-configs, setup, the guest part of the
-extension), `extension.yml` (extension), `docker.yml` (image build for amd64 and arm64 plus `docker/smoke-test.sh`; the FreeRADIUS tests above replace the exec command, so only the smoke test checks the program path inside the image) and `secrets.yml` (every push).
+extension), `extension.yml` (extension), `docker.yml` (image build for amd64 and arm64 plus `docker/smoke-test.sh`, and the compose setup on amd64; the FreeRADIUS tests above replace the exec command, the compose setup only adds the CA variable to it) and `secrets.yml` (every push).
 
 ## The pre-commit hook
 
@@ -50,6 +51,22 @@ hosts in older commits and in the current tree (forum and www links, the placeho
 Needs Ubuntu 24.04, `eapol_test` (package `eapoltest`), `openssl`, Node 24 and `npm ci` in `typescript/`. Ports 1812,
 1813 and 18120 on 127.0.0.1 are fixed, so run only one of them at a time, also not next to another FreeRADIUS. Details:
 `freeradius-configs/tests/README.md`.
+
+## The compose setup script
+
+    docker/compose-login-test.sh             # builds the image first
+    docker/compose-login-test.sh --no-build  # uses the existing ct-radius-server:latest
+
+Needs Docker with Compose, `eapol_test`, `openssl`, Node 24 and `npm ci` in `typescript/`; UDP ports 1812 and 1813 on
+this host must be free (the test puts both services on the host network). The containers are called
+`ct-radius-login-test-server` and `-refresh` (project `ct-radius-login-test`), so an installation on the same host is
+not touched. With password-less `sudo` (CI) the root steps run as `docs/setup.md` says; without it they run in
+containers (`ubuntu:24.04` for `set-permissions.sh`, `docker:cli` for `docker compose`), so a member of the `docker`
+group can run it. `KEEP=1` keeps the folder and the containers after a failure.
+
+The fakes use a throw-away CA, and logins trust public CAs only ([#1](https://github.com/lub90/ct-radius/issues/1)).
+A test-only `docker-compose.override.yml` therefore mounts that CA and an `inner-tunnel` whose exec lines differ from
+the shipped one only by `NODE_EXTRA_CA_CERTS` (the script checks that); everything else is the shipped setup.
 
 ## The contract run
 

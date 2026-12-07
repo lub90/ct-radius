@@ -1,0 +1,281 @@
+#!/usr/bin/env bash
+# Logs in against the shipped Docker setup, as an operator would set it up with docs/setup.md: builds the image,
+# creates the container folder with setup/generate-necessary-files.sh, runs keygen in the image, fills in config.json,
+# .env, clients.conf and the certificates, runs setup/set-permissions.sh and starts setup/docker-compose.yml. Then
+# eapol_test (PEAP/MSCHAPv2) from this host:
+#   1 a member with a VLAN is accepted, with the VLAN attributes   3 an unknown user is rejected
+#   2 a wrong password is rejected                                 4 a guest is accepted, with the guest VLAN
+# Afterwards: the ct-radius-refresh service loaded both lists into the cache volume (files of uid 65998, mode 600),
+# and no secret value of the run and no NT hash of a password is in radius.log, authorize.log or the container logs.
+#
+# ChurchTools and the ct-pass-store backend are the local fakes (typescript/tests/e2e/fakeServices.ts); nothing else
+# is contacted. Because the fakes use a throw-away CA and logins trust only public CAs (#1), a test-only
+# docker-compose.override.yml adds that CA (NODE_EXTRA_CA_CERTS) and an inner-tunnel whose exec lines differ from the
+# shipped one only by that variable. It also puts both services on the host network, so FreeRADIUS listens on
+# 127.0.0.1:1812-1813 (must be free) and reaches the fakes there.
+#
+# Root: with password-less sudo (CI), set-permissions.sh and `docker compose` run with sudo, as docs/setup.md says.
+# Without it (or with CT_LOGIN_TEST_ROOT=container) the root steps run in containers instead: set-permissions.sh in
+# ubuntu:24.04 with a sudo that just runs the command, `docker compose` in docker:cli with the Docker socket.
+#
+# Needs: docker (with compose), eapol_test (package eapoltest), openssl, Node 24 and `npm ci` in typescript/.
+# Usage: docker/compose-login-test.sh [--no-build]     KEEP=1 keeps the folder and the containers on failure.
+set -uo pipefail
+
+BUILD=1
+case "${1:-}" in
+  "") ;;
+  --no-build) BUILD=0 ;;
+  *) echo "usage: $0 [--no-build]"; exit 2 ;;
+esac
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$HERE/.." && pwd)"
+IMAGE="ct-radius-server:latest"
+PROJECT="ct-radius-login-test"
+SERVER_CONTAINER="ct-radius-login-test-server"
+REFRESH_CONTAINER="ct-radius-login-test-refresh"
+SVC_UID=65998
+
+for tool in docker eapol_test openssl node; do
+  command -v "$tool" > /dev/null || { echo "$tool not found on PATH"; exit 2; }
+done
+NODE="$(command -v node)"
+if ss -Hlun 2>/dev/null | grep -qE '[:.](1812|1813)\b'; then
+  echo "UDP port 1812 or 1813 is in use (another FreeRADIUS?); stop it first"; exit 2
+fi
+
+if [ "${CT_LOGIN_TEST_ROOT:-}" = container ] || ! sudo -n true 2>/dev/null; then ROOT=container; else ROOT=sudo; fi
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/ct-radius-login-test.XXXXXX")"
+RUN="$WORK/fakes"   # the fakes' files (yours)
+OP="$WORK/ct-radius" # the operator's container folder
+mkdir -p "$RUN" "$OP"
+FAKES_PID=""
+
+# Runs a shell snippet as root. The repository is mounted read-only, the work folder read-write, both at their paths.
+root_sh() {
+  if [ "$ROOT" = sudo ]; then sudo bash -c "$@"
+  else docker run --rm -v "$WORK:$WORK" -v "$REPO:$REPO:ro" ubuntu:24.04 bash -c "$@"; fi
+}
+# docker compose in the operator's folder, as root (.env is readable by root and group 65998 only)
+compose() {
+  if [ "$ROOT" = sudo ]; then (cd "$OP" && sudo docker compose -p "$PROJECT" "$@")
+  else
+    docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$OP:$OP" -w "$OP" docker:cli \
+      compose -p "$PROJECT" "$@"
+  fi
+}
+
+cleanup() {
+  local rc=$?
+  if [ "$rc" -ne 0 ] && [ "${KEEP:-}" = 1 ]; then
+    echo "KEEP=1: left $WORK and the compose project $PROJECT (docker compose -p $PROJECT down -v)"
+  else
+    [ -f "$OP/docker-compose.yml" ] && compose down -v --timeout 5 > /dev/null 2>&1
+    root_sh 'rm -rf "$1"' _ "$WORK" > /dev/null 2>&1
+    rm -rf "$WORK" 2> /dev/null # in container mode $WORK is the mount point: it is left empty, and is yours
+  fi
+  [ -n "$FAKES_PID" ] && { kill "$FAKES_PID" 2>/dev/null; wait "$FAKES_PID" 2>/dev/null; }
+  exit "$rc"
+}
+trap cleanup EXIT
+
+# Reads a root-only file of the container folder (radius.log, authorize.log) to stdout
+root_cat() { root_sh "cat '$OP/$1'"; }
+
+fail() {
+  echo "FAIL $1: $2"
+  echo "--- radius.log tail ---"; root_cat radius.log 2>/dev/null | tail -40
+  echo "--- authorize.log tail ---"; root_cat authorize.log 2>/dev/null | tail -20
+  echo "--- ct-radius-refresh log tail ---"; docker logs "$REFRESH_CONTAINER" 2>&1 | tail -20
+  echo "--- ct-radius-server log tail ---"; docker logs "$SERVER_CONTAINER" 2>&1 | tail -20
+  echo "--- fakes.log tail ---"; tail -20 "$RUN/fakes.log"
+  [ -n "${OUT:-}" ] && { echo "--- eapol_test tail ---"; echo "$OUT" | grep -v -i password | tail -25; }
+  exit 1
+}
+step() { echo "== $*"; }
+
+# 1) Image
+if [ "$BUILD" = 1 ]; then
+  step "build the image"
+  "$REPO/setup/build-docker.sh" > "$WORK/build.log" 2>&1 || { tail -40 "$WORK/build.log"; echo "image build failed"; exit 1; }
+fi
+docker image inspect "$IMAGE" > /dev/null 2>&1 || { echo "image $IMAGE not found (run without --no-build)"; exit 2; }
+
+# 2) Fakes of ChurchTools and the ct-pass-store backend on 127.0.0.1
+step "start the fakes"
+(cd "$REPO/typescript" && exec "$NODE" --import tsx tests/e2e/fakeServices.ts --dir "$RUN") > "$RUN/fakes.log" 2>&1 &
+FAKES_PID=$!
+for _ in $(seq 1 300); do
+  [ -f "$RUN/control.url" ] && break
+  kill -0 "$FAKES_PID" 2>/dev/null || { tail -30 "$RUN/fakes.log"; echo "fakeServices.ts died on startup"; exit 1; }
+  sleep 0.2
+done
+[ -f "$RUN/control.url" ] || { tail -30 "$RUN/fakes.log"; echo "fakeServices.ts did not become ready"; exit 1; }
+CONTROL="$(cat "$RUN/control.url")"
+jget() { # $1 file, $2 dotted path
+  "$NODE" -e 'let v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));for(const k of process.argv[2].split("."))v=v[k];if(v===undefined)process.exit(1);console.log(v)' "$1" "$2"
+}
+
+# 3) The container folder, as in docs/setup.md
+step "generate the container folder"
+printf '%s\n' "$OP" | "$REPO/setup/generate-necessary-files.sh" > "$WORK/generate.log" 2>&1 \
+  || { cat "$WORK/generate.log"; echo "generate-necessary-files.sh failed"; exit 1; }
+for f in config.json .env clients.conf docker-compose.yml refresh-now.sh radius.log authorize.log; do
+  [ -f "$OP/$f" ] || { cat "$WORK/generate.log"; echo "generate-necessary-files.sh did not create $f"; exit 1; }
+done
+
+# Secrets of this run that the fakes don't hand out: the server key's passphrase and the RADIUS shared secret
+SERVER_KEY_PWD="Snt-serverkey-$(openssl rand -hex 12)"
+RADIUS_SECRET="Snt-radius-$(openssl rand -hex 12)"
+
+# .env: the fakes' values, the server key's passphrase, and container names that can't clash with an installation.
+# Written into the file generate-necessary-files.sh created (mode 600), so the mode stays.
+cat "$RUN/.env" - > "$OP/.env" <<EOE
+CT_RADIUS_PRIVATE_SERVER_KEY_PWD="$SERVER_KEY_PWD"
+CT_RADIUS_SERVER_CONTAINER=$SERVER_CONTAINER
+CT_RADIUS_REFRESH_CONTAINER=$REFRESH_CONTAINER
+EOE
+
+# config.json: the fakes' config with the paths inside the container
+"$NODE" -e '
+  const fs = require("fs");
+  const c = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  c["ct-groups"].pathToCacheFile = "/ct-radius/cache/groups-cache.sqlite";
+  c["ct-groups"].credentials.pathToPrivateDecryptionKey = "/ct-radius/decryption.pem";
+  c["ct-groups"].credentials.pathToMachineClientKey = "/ct-radius/machine-client.pem";
+  c["ct-guests"].cachePath = "/ct-radius/cache/guest-cache.sqlite";
+  fs.writeFileSync(process.argv[2], JSON.stringify(c, null, 2) + "\n");' "$RUN/config.json" "$OP/config.json"
+cp "$RUN/decryption.pem" "$OP/decryption.pem"
+
+# clients.conf: this host only
+cat > "$OP/clients.conf" <<EOC
+client localhost {
+    ipaddr = 127.0.0.1
+    secret = $RADIUS_SECRET
+}
+EOC
+
+# Server certificate from a throw-away CA, the key encrypted with CT_RADIUS_PRIVATE_SERVER_KEY_PWD (2 days)
+step "create the server certificate"
+CERTS="$WORK/certs"; mkdir -p "$CERTS"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=ct-radius-login-test-ca" \
+  -keyout "$CERTS/ca.key" -out "$CERTS/ca.pem" 2>/dev/null || { echo "openssl failed (CA)"; exit 1; }
+cp "$CERTS/ca.pem" "$OP/ca.pem" # eapol_test reads the copy in certs/: set-permissions.sh makes this one root's
+openssl req -newkey rsa:2048 -subj "/CN=ct-radius-login-test-server" -passout "file:/dev/stdin" \
+  -keyout "$OP/server.key" -out "$CERTS/server.csr" <<<"$SERVER_KEY_PWD" 2>/dev/null || { echo "openssl failed (key)"; exit 1; }
+printf 'extendedKeyUsage=serverAuth\nsubjectAltName=DNS:ct-radius-login-test-server\n' > "$CERTS/ext.cnf"
+openssl x509 -req -days 2 -in "$CERTS/server.csr" -CA "$CERTS/ca.pem" -CAkey "$CERTS/ca.key" \
+  -CAcreateserial -CAserial "$CERTS/ca.srl" -extfile "$CERTS/ext.cnf" -out "$OP/server.pem" 2>/dev/null || { echo "openssl failed (cert)"; exit 1; }
+grep -q 'ENCRYPTED' "$OP/server.key" || { echo "the server key is not encrypted"; exit 1; }
+
+# keygen in the image, as docs/setup.md runs it; the public key it prints is registered in the fake backend
+step "keygen"
+KEYGEN_OUT="$(docker run --rm -v "$OP:/out" -v "$OP/.env:/in/.env:ro" "$IMAGE" \
+  node /ct-radius/dist/index.js keygen --out /out/machine-client.pem --env /in/.env 2>&1)" \
+  || { echo "$KEYGEN_OUT"; echo "keygen failed"; exit 1; }
+PUBLIC_KEY="$(sed -n 's/^Public key: *//p' <<<"$KEYGEN_OUT")"
+[ -n "$PUBLIC_KEY" ] || { echo "$KEYGEN_OUT"; echo "keygen printed no public key"; exit 1; }
+"$NODE" -e 'fetch(process.argv[1] + "/machine-client", {method: "POST", headers: {"content-type": "application/json"},
+  body: JSON.stringify({id: "ct-radius", publicKey: process.argv[2]})}).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))' \
+  "$CONTROL" "$PUBLIC_KEY" || { echo "registering the machine client in the fake backend failed"; exit 1; }
+
+# The test-only override (see the header). Its files hold no secret.
+cp "$RUN/ca.pem" "$OP/fakes-ca.pem"
+EXEC='/usr/bin/node /ct-radius/dist/index.js --log /ct-radius/authorize.log --config /ct-radius/config.json --env /ct-radius/.env'
+sed "s#\`$EXEC #\`/usr/bin/env NODE_EXTRA_CA_CERTS=/ct-radius/fakes-ca.pem $EXEC #" \
+  "$REPO/freeradius-configs/inner-tunnel" > "$OP/inner-tunnel.test"
+[ "$(grep -c 'NODE_EXTRA_CA_CERTS=/ct-radius/fakes-ca.pem /usr/bin/node' "$OP/inner-tunnel.test")" -eq 2 ] \
+  || { echo "the exec lines in freeradius-configs/inner-tunnel were not found twice; did their format change?"; exit 1; }
+diff <(sed 's#/usr/bin/env NODE_EXTRA_CA_CERTS=/ct-radius/fakes-ca.pem ##' "$OP/inner-tunnel.test") \
+  "$REPO/freeradius-configs/inner-tunnel" > /dev/null || { echo "inner-tunnel.test differs by more than the CA variable"; exit 1; }
+chmod 644 "$OP/fakes-ca.pem" "$OP/inner-tunnel.test"
+cat > "$OP/docker-compose.override.yml" <<'EOY'
+# Test only (docker/compose-login-test.sh): the fakes' CA, host network
+services:
+  ct-radius-server:
+    network_mode: host
+    ports: !reset []
+    volumes:
+      - './fakes-ca.pem:/ct-radius/fakes-ca.pem:ro'
+      - './inner-tunnel.test:/etc/freeradius/3.0/sites-available/inner-tunnel:ro'
+  ct-radius-refresh:
+    network_mode: host
+    environment:
+      NODE_EXTRA_CA_CERTS: /ct-radius/fakes-ca.pem
+    volumes:
+      - './fakes-ca.pem:/ct-radius/fakes-ca.pem:ro'
+EOY
+
+# 4) set-permissions.sh, as the operator runs it (it calls sudo itself)
+step "set-permissions.sh ($ROOT)"
+if [ "$ROOT" = sudo ]; then
+  printf '%s\n' "$OP" | "$REPO/setup/set-permissions.sh" > "$WORK/permissions.log" 2>&1
+else
+  root_sh 'printf "#!/bin/sh\nexec \"\$@\"\n" > /usr/local/bin/sudo && chmod 755 /usr/local/bin/sudo &&
+           printf "%s\n" "$1" | bash "$2"' _ "$OP" "$REPO/setup/set-permissions.sh" > "$WORK/permissions.log" 2>&1
+fi || { cat "$WORK/permissions.log"; echo "set-permissions.sh failed"; exit 1; }
+grep -q 'File not found' "$WORK/permissions.log" && { cat "$WORK/permissions.log"; echo "set-permissions.sh missed a file"; exit 1; }
+[ -r "$OP/.env" ] && [ "$ROOT" = sudo ] && [ "$(id -u)" != 0 ] && { echo ".env is still readable for $(id -un)"; exit 1; }
+
+# 5) Start
+step "docker compose up"
+compose up -d > "$WORK/up.log" 2>&1 || { cat "$WORK/up.log"; fail start "docker compose up failed"; }
+for _ in $(seq 1 60); do
+  root_cat radius.log 2>/dev/null | grep -q "Ready to process requests" && break
+  [ "$(docker inspect -f '{{.State.Running}}' "$SERVER_CONTAINER" 2>/dev/null)" = true ] || fail start "ct-radius-server is not running"
+  sleep 1
+done
+root_cat radius.log | grep -q "Ready to process requests" || fail start "FreeRADIUS did not become ready"
+
+# 6) Logins
+# shellcheck source=../freeradius-configs/tests/eapol-lib.sh
+. "$REPO/freeradius-configs/tests/eapol-lib.sh"
+EAP_WORK="$WORK"; EAP_CA="$CERTS/ca.pem"; EAP_SECRET="$RADIUS_SECRET"
+user() { jget "$RUN/seed.json" "users.$1.username"; }
+secret() { jget "$RUN/sentinels.json" "secrets.$1"; }
+MEMBER_VLAN="$(jget "$RUN/seed.json" memberVlan)"; GUEST_VLAN="$(jget "$RUN/seed.json" guestVlan)"
+
+login "$(user anna)" "$(secret annaPassword)"; check_login 1 SUCCESS "$MEMBER_VLAN"
+echo "OK   1  member accepted with VLAN $MEMBER_VLAN"
+login "$(user anna)" 'WrongPassword1!'; check_login 2 FAILURE -
+echo "OK   2  wrong password rejected"
+login "$(user unknown)" 'Whatever1!'; check_login 3 FAILURE -
+echo "OK   3  unknown user rejected"
+login "$(user guestValid)" "$(secret guestPassword1)"; check_login 4 SUCCESS "$GUEST_VLAN"
+echo "OK   4  guest accepted with VLAN $GUEST_VLAN"
+OUT=""
+
+# 7) The refresh service loaded both lists into the cache volume, as the service user, owner-only
+for _ in $(seq 1 60); do
+  logs="$(docker logs "$REFRESH_CONTAINER" 2>&1)"
+  grep -qF 'Refresh of module ct-groups succeeded' <<<"$logs" && grep -qF 'Refresh of module ct-guests succeeded' <<<"$logs" && break
+  sleep 1
+done
+grep -qF 'Refresh of module ct-groups succeeded' <<<"$logs" && grep -qF 'Refresh of module ct-guests succeeded' <<<"$logs" \
+  || fail refresh "ct-radius-refresh did not report both refreshes as succeeded"
+files="$(docker run --rm -v "${PROJECT}_ct-radius-cache:/cache:ro" --entrypoint stat "$IMAGE" -c '%n %u %a' \
+  /cache/groups-cache.sqlite /cache/guest-cache.sqlite 2>&1)" || fail refresh "a snapshot file is missing: $files"
+while read -r name uid mode; do
+  [ "$uid" = "$SVC_UID" ] || fail refresh "$name belongs to uid $uid, not $SVC_UID"
+  case "$mode" in [0-7]00) ;; *) fail refresh "$name has mode $mode (readable by others)" ;; esac
+done <<<"$files"
+echo "OK   5  ct-radius-refresh wrote both snapshots (uid $SVC_UID, owner-only)"
+
+# 8) Secret guard: no secret value and no NT hash in radius.log, authorize.log or the container logs
+SENTINELS="$("$NODE" -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
+  for (const [n,v] of Object.entries(j.secrets)) console.log(n+"\t"+v);
+  for (const [n,v] of Object.entries(j.ntHashes)) console.log(n+" (NT hash)\t"+v);' "$RUN/sentinels.json")"
+SENTINELS+=$'\n'"CT_RADIUS_PRIVATE_SERVER_KEY_PWD"$'\t'"$SERVER_KEY_PWD"$'\n'"RADIUS shared secret"$'\t'"$RADIUS_SECRET"
+hits=0
+for source in radius.log authorize.log "$SERVER_CONTAINER" "$REFRESH_CONTAINER"; do
+  case "$source" in *.log) text="$(root_cat "$source")" ;; *) text="$(docker logs "$source" 2>&1)" ;; esac
+  [ -n "$text" ] || { [ "$source" = "$SERVER_CONTAINER" ] && continue; fail secrets "$source is empty, the guard would see nothing"; }
+  while IFS=$'\t' read -r name value; do
+    if grep -aqiF -e "$value" <<<"$text"; then echo "FAIL secrets: '$name' found in $source"; hits=1; fi
+  done <<<"$SENTINELS"
+done
+[ "$hits" -eq 0 ] || exit 1
+echo "OK   6  no secret in radius.log, authorize.log or the container logs"
+echo "All 6 container checks passed."

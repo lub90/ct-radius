@@ -136,23 +136,9 @@ done
 grep -q "Ready to process requests" "$CACHE/server.log" || { echo "FreeRADIUS did not become ready"; tail -30 "$CACHE/server.log"; exit 2; }
 
 # 5) Helpers
-OUT=""
-login() { # $1 = identity, $2 = client password; sets OUT (never written to a file: it holds the password)
-  cat > "$CACHE/peap.conf" <<EOC
-network={
-    ssid="test"
-    key_mgmt=WPA-EAP
-    eap=PEAP
-    identity="$1"
-    anonymous_identity="anonymous"
-    password="$2"
-    phase2="auth=MSCHAPV2"
-    ca_cert="$CERTS/ca.pem"
-}
-EOC
-  OUT="$(eapol_test -c "$CACHE/peap.conf" -s testing123 -a 127.0.0.1 2>&1)"
-  rm -f "$CACHE/peap.conf"
-}
+# shellcheck source=eapol-lib.sh
+. "$HERE/eapol-lib.sh"
+EAP_WORK="$CACHE"; EAP_CA="$CERTS/ca.pem"; EAP_SECRET=testing123
 fail() {
   echo "FAIL scenario $1: $2"
   echo "--- server.log tail ---"; tail -60 "$CACHE/server.log"
@@ -162,45 +148,6 @@ fail() {
   fi
   echo "--- eapol_test tail ---"; echo "$OUT" | tail -25
   exit 1
-}
-
-# The VLAN attributes of the final Access-Accept as whole lines: 'Tunnel-Type = 13', 'Tunnel-Medium-Type = 6',
-# 'Tunnel-Private-Group-Id = "42"'. eapol_test prints the value of each attribute in hex on the next line.
-accept_attributes() {
-  awk '/RADIUS message: code=/{acc=($0 ~ /code=2 /); if (acc) buf=""; next}
-       acc && /^ *Attribute [0-9]+ \(/{name=$3; gsub(/[()]/, "", name); next}
-       acc && /^ *Value: / && name != ""{buf=buf name " " $2 "\n"; name=""}
-       END{printf "%s", buf}' <<<"$OUT" |
-  while read -r name value; do
-    case "$name" in
-      Tunnel-Type|Tunnel-Medium-Type) echo "$name = $((16#$value))" ;;
-      Tunnel-Private-Group-Id)
-        local s="" i
-        if [[ "$value" == \'*\' ]]; then s="${value:1:${#value}-2}"
-        else for ((i = 0; i < ${#value}; i += 2)); do s+="$(printf "\\x${value:i:2}")"; done; fi
-        echo "$name = \"$s\"" ;;
-    esac
-  done
-}
-
-# $1 nr, $2 SUCCESS|FAILURE, $3 vlan (or "-" for none)
-check_login() {
-  local nr="$1" expect="$2" vlan="$3" got attrs
-  got="$(grep -xE 'SUCCESS|FAILURE' <<<"$OUT" | tail -1)"
-  [ "$got" = "$expect" ] || fail "$nr" "expected $expect, got '${got:-none}'"
-  attrs="$(accept_attributes)"
-  if [ "$expect" = FAILURE ]; then
-    grep -q 'RADIUS message: code=2 ' <<<"$OUT" && fail "$nr" "an Access-Accept arrived for a rejected login"
-  elif [ "$vlan" = "-" ]; then
-    grep -q '^Tunnel-' <<<"$attrs" && fail "$nr" "unexpected VLAN attribute in accept: $(tr '\n' ';' <<<"$attrs")"
-    # Second check on eapol_test's raw lines, independent of the decoding above
-    awk '/RADIUS message: code=/{acc=($0 ~ /code=2 /); if (acc) buf=""} acc{buf=buf $0 "\n"} END{printf "%s", buf}' <<<"$OUT" \
-      | grep -qE 'Attribute (64|65|81) ' && fail "$nr" "unexpected attribute 64, 65 or 81 in accept"
-  else
-    for line in "Tunnel-Type = 13" "Tunnel-Medium-Type = 6" "Tunnel-Private-Group-Id = \"$vlan\""; do
-      grep -qxF -- "$line" <<<"$attrs" || fail "$nr" "accept lacks the line '$line' (got: $(tr '\n' ';' <<<"$attrs"))"
-    done
-  fi
 }
 
 if [ "$MODE" = fake ]; then

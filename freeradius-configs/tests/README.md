@@ -2,7 +2,9 @@
 
 `run-eap-tests.sh` starts a real FreeRADIUS 3.2 (Ubuntu package, unpacked locally) with the
 configs from `freeradius-configs/` and logs in over PEAP/MSCHAPv2 with `eapol_test`. The answer
-cache TTL is shortened to 6 s. It has two modes.
+cache TTL is shortened to 6 s. It has two modes. The `eapol_test` login and the checks of the answer (accept or
+reject, VLAN attributes) are in `eapol-lib.sh`, shared with `docker/compose-login-test.sh`, which logs in against the
+shipped Docker setup (see `docs/testing.md`).
 
 ## Default: the exec contract, with a fake ct-radius
 

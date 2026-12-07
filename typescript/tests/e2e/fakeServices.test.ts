@@ -104,6 +104,26 @@ describe("fakeServices", () => {
     expect((await control("/nothing")).status).toBe(404);
   });
 
+  it("machine-client registers a key from keygen's output; the backend then accepts only that key", async () => {
+    const sentinels = JSON.parse(readFileSync(join(dir, "sentinels.json"), "utf8"));
+    const config = JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));
+    const oldKey = loadMachineKey(config["ct-groups"].credentials.pathToMachineClientKey, sentinels.secrets.machineKeyPassphrase);
+    const anna = JSON.parse(readFileSync(join(dir, "seed.json"), "utf8")).users.anna.personId;
+    const read = async (key: crypto.KeyObject) =>
+      (await fetch(`${services.backend.url}/v1/entries/${anna}`, {
+        headers: { Authorization: `Bearer ${await createMachineToken(key, "ct-radius", services.backend.url)}` }
+      })).status;
+
+    const { privateKey } = crypto.generateKeyPairSync("ed25519");
+    const publicKey = crypto.createPublicKey(privateKey).export({ format: "jwk" }).x; // as keygen prints it
+    expect((await control("/machine-client", { id: "ct-radius", publicKey })).status).toBe(200);
+    expect(await read(privateKey)).toBe(200);
+    expect(await read(oldKey)).not.toBe(200);
+
+    expect((await control("/machine-client", { id: "ct-radius", publicKey: "not-a-key" })).status).toBe(400);
+    expect((await control("/machine-client", { id: "", publicKey })).status).toBe(400);
+  });
+
   it("ntHash is the MD4 of the UTF-16LE password", () => {
     expect(ntHash("password")).toBe("8846f7eaee8fb117ad06bdd830b7586c");
     expect(ntHash("")).toBe("31d6cfe0d16ae931b73c59d7e0c089c0");

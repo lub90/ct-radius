@@ -1,13 +1,15 @@
 # Checks for the ct-radius Docker image: the build context holds only allowlisted files, the image builds from
-# docker/Dockerfile for amd64 and arm64 (arm64 under QEMU), and docker/smoke-test.sh passes on both. No registry
-# login, nothing is pushed; the images stay on the runner.
+# docker/Dockerfile for amd64 and arm64 (arm64 under QEMU), and docker/smoke-test.sh passes on both. A second job sets
+# up the shipped compose folder as docs/setup.md does and logs in with eapol_test (docker/compose-login-test.sh,
+# amd64, local fakes of ChurchTools and the backend). No registry login, nothing is pushed; the images stay on the
+# runner.
 name: Docker
 
 on:
   push:
     paths:
       - 'docker/**'
-      - 'setup/build-docker.sh'
+      - 'setup/**'
       - '.dockerignore'
       - 'typescript/**'
       - 'freeradius-configs/**'
@@ -15,7 +17,7 @@ on:
   pull_request:
     paths:
       - 'docker/**'
-      - 'setup/build-docker.sh'
+      - 'setup/**'
       - '.dockerignore'
       - 'typescript/**'
       - 'freeradius-configs/**'
@@ -59,3 +61,32 @@ jobs:
 
       - name: Smoke test (arm64)
         run: docker/smoke-test.sh ct-radius-server:arm64 linux/arm64
+
+  compose-login:
+    name: login against the compose setup (amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: typescript/package-lock.json
+
+      # The fakes of ChurchTools and the backend run from typescript/ (tsx)
+      - name: Install dependencies
+        working-directory: typescript
+        run: npm ci
+
+      - name: Install eapol_test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends eapoltest openssl
+
+      # Builds the image itself; set-permissions.sh and docker compose run with sudo, as in docs/setup.md
+      - name: Log in against the compose setup
+        run: docker/compose-login-test.sh

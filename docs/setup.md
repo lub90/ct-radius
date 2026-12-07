@@ -238,11 +238,11 @@ Currently, the following modules are available:
 
 ## Configure your RADIUS clients
 
-Add your WiFi access points and/or controller devices to the `clients.conf` file inside the folder you created. Each access point or network controller must be defined with its IP address and an individual shared secret:
+Add your WiFi access points and/or controller devices to the `clients.conf` file inside the folder you created. Each access point or network controller must be defined with its IP address in your network and an individual shared secret; the template holds one placeholder block:
 
 ```bash
-client nameOfClient {
-    ipaddr = 172.17.0.1
+client access-point-1 {
+    ipaddr = 192.168.1.10
     secret = testing123
 }
 ```

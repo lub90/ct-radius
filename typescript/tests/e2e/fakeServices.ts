@@ -8,6 +8,8 @@
  * sentinels.json (every secret value of this run, fresh each time, plus the NT hash of each password),
  * seed.json (the seeded users) and, last, control.url. Runs until SIGTERM. Control endpoints (plain http):
  *   POST /set-password {"personId":n,"password":s}   new backend entry for the person
+ *   POST /machine-client {"id":s,"publicKey":s}      register (or replace) a machine client with the public key
+ *                                                    as `keygen` prints it (base64url); permission entries:read
  *   POST /down {"service":"ct"|"backend","down":bool}
  *   GET  /calls  -> {"ct":{"/persons":n,...},"backend":n}
  *   POST /reset-calls
@@ -278,6 +280,19 @@ async function handleControl(
       }
       s.backend.setEntry(body.personId, s.encrypt(body.password));
       return send(200, { ok: true });
+    case "POST /machine-client": {
+      if (typeof body?.id !== "string" || body.id === "" || typeof body?.publicKey !== "string") {
+        return send(400, { error: 'expected {"id":s,"publicKey":s}' });
+      }
+      let publicKey: crypto.KeyObject;
+      try {
+        publicKey = crypto.createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: body.publicKey }, format: "jwk" });
+      } catch {
+        return send(400, { error: "publicKey is not an Ed25519 key in base64url" });
+      }
+      s.backend.addMachineClient({ id: body.id, publicKey, permissions: ["entries:read"] });
+      return send(200, { ok: true });
+    }
     default:
       return send(404, { error: `unknown endpoint ${route}` });
   }
