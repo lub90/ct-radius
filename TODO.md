@@ -152,6 +152,12 @@ Each item: the finding, the options, a recommendation. Nothing here is implement
 
 ## Tests and tooling (smaller)
 
+- [x] Contract run on the current ct-pass-store (2026-12-11, issue #6): the lock moved from `d6068e9` (2026-11-16) to
+  `f176992`, the head of ct-pass-store's `feature/backend-cleanup` (282 commits later, machine client usage and HTTP
+  middleware changed). `npm run test:contract` passes, also with `CT_CONTRACT_TIMING=1` (22 passed); the parity copies
+  still match. Timings against the local sandbox: full refresh 2.4-3.0 s (11 ChurchTools requests), member login
+  median 662 ms (backend request median 308 ms), login without backend call ~300 ms. One first run had the backend's
+  probe answer `502 upstream-unavailable` (the test instance, transient); the next two runs passed.
 - [ ] Contract run: the measurements (refresh duration, person count, bad-token answer) are not shown in the output.
 - [ ] Contract run: vitest waits 10 s before exiting after network calls ("close timed out").
 - [ ] Better way to share ct-pass-store's sandbox than the lock file + `git archive` copy

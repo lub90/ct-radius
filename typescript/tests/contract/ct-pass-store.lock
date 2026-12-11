@@ -1,5 +1,6 @@
-# The ct-pass-store commit whose backend/ the live contract run uses as its sandbox (branch feature/sandbox-in-backend).
+# The ct-pass-store commit whose backend/ the live contract run uses as its sandbox: the head of ct-pass-store's
+# feature/backend-cleanup on 2026-12-11 (before: d6068e9 of 2026-11-16, issue #6).
 # scripts/contract.sh exports backend/ at this commit with `git archive` from $CT_PASS_STORE_DIR into
 # tests/contract/.cache/ct-pass-store-<commit>/ and runs composer install there; nothing is written into ct-pass-store.
 # TODO(owner 2026-11-16): replace this lock + git-archive copy with a better sharing mechanism (e.g. a versioned release artifact or package from ct-pass-store)
-commit = d6068e9c00c94337d70c61af812583799e941f12
+commit = f17699211aa19e2f9e77b02dd0c90dff2e6a084e
