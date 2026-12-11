@@ -2,18 +2,8 @@
  * This is just a reference file, explaining the configuration file's content to you. You can also delete it, if you don't need it.
  */
 {
-  // Backend configuration for connecting to the ChurchTools API
-  // REQUIRED (AppConfigSchema.backendConfig)
-  "backendConfig": {
-    // URL of the ChurchTools server (must start with https://)
-    // REQUIRED (AppConfigSchema.backendConfig.serverUrl)
-    // NOTE: This value MUST come from environment variables (see .env)
-    // "serverUrl": "ENV ONLY",
-    // API token for ChurchTools
-    // REQUIRED (AppConfigSchema.backendConfig.apiToken)
-    // NOTE: This value MUST come from environment variables (see .env)
-    // "apiToken": "ENV ONLY"
-  },
+  // The connection to ChurchTools is NOT configured here: do NOT add "backendConfig" to config.json (ct-radius
+  // refuses a config.json that contains it). It is built from CT_SERVER_URL (https://...) and CT_API_TOKEN in .env.
   // Whether users can request to be logged into a certain VLAN via appending a separator to their username (e.g. username#20)
   // Login is only allowed, if they have access to this VLAN
   // REQUIRED (AppConfigSchema.allowRequestedVlan)
@@ -111,7 +101,7 @@
   },
 
   // Configuration for the ct-guests module
-  // REQUIRED if ct-groups is enabled
+  // REQUIRED if ct-guests is enabled
   "ct-guests": {
     // Path to the SQLite cache file used to store guest user data.
     // Must end with ".sqlite".
@@ -127,7 +117,7 @@
     // REQUIRED
     "vlansRequired": false,
     // List of VLAN IDs that guest users are allowed to use.
-    // Values must be non-negative or integers.
+    // Values must be non-negative integers.
     // Can be empty.
     // OPTIONAL (default: [])
     "allowedVlans": [

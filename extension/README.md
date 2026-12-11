@@ -17,7 +17,7 @@ known limitations: [CHANGELOG.md](CHANGELOG.md).
 | Command | What |
 | --- | --- |
 | `npm run dev` | Dev server in demo mode: fake ChurchTools with invented data, `?role=admin` (plain admin), `?role=manager`, `?role=operator` (set up, super admin with the wizard's rights), `?role=operator-setup` (the wizard). Demo mode only: running the dev server against a real instance is not supported (see Configuration below). |
-| `npm run check` | lint, typecheck, unit tests, build (what CI runs) |
+| `npm run check` | lint, typecheck, unit tests, build (CI runs these without lint, plus `npm audit`) |
 | `npm run test:browser` | Playwright tests against the demo mode |
 | `npm run docs:screenshots` | rewrites `docs/images/` from the demo mode |
 | `npm run test:contract` | live contract run against the test instance jeremia, not in CI; needs `contract.local.json` at the repository root ([docs/testing.md](../docs/testing.md#the-extensions-contract-run)) |
@@ -27,16 +27,17 @@ known limitations: [CHANGELOG.md](CHANGELOG.md).
 
 ### Prerequisites
 
--   Node.js (version compatible with the project)
--   npm or yarn
+-   Node.js 24 (as in CI) and npm
+-   the system `zip` command, for `npm run deploy`
 
 ### Installation
 
 1. Clone the repository
 2. Install dependencies:
     ```bash
-    npm install
+    npm ci
     ```
+    The extension also imports code from `typescript/`; run `npm ci` in `typescript/` too (as CI does).
 
 ### Optional: Using Dev Container
 
@@ -94,13 +95,13 @@ npm run deploy
 This command will:
 
 1. Build the project
-2. Package it using the `scripts/package.js` script
+2. Package it using the `scripts/package.js` script (it calls the system `zip` command, which must be installed)
 
 You can find the package in the `releases` directory.
 
 ## ChurchTools API
 
-Following endpoints are available. Permissions are possible per route. Types are documented in `ct-types.d.ts` (CustomModuleCreate, CustomModuleDataCategoryCreate, CustomModuleDataValueCreate)
+Following endpoints are available. Permissions are possible per route. The extension calls them through ct-utils, whose types (e.g. for categories and values) come with the package.
 
 GET `/custommodules` get all extensions  
 GET `/custommodules/{extensionkey}` get an extensions by its key  

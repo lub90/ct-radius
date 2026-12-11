@@ -20,11 +20,11 @@ The `ct-guests` module integrates this guest‑user workflow into ct-radius, ens
 
 ## Setup
 
-The guests are managed in the ChurchTools extension (version 1.0.0, folder `extension/`). The extension 1.0.0 is a **breaking release**: it needs the ct-radius server 1.1.0 and a one-time run of its setup wizard. Until the wizard has run, guest management in ChurchTools is down (WiFi logins keep working).
+The guests are managed in the ChurchTools extension (version 1.0.0, folder `extension/`). The extension 1.0.0 is a **breaking release**: it needs the ct-radius server 1.1.0 (this branch's server; tagged at the merge) and a one-time run of its setup wizard. Until the wizard has run, guest management in ChurchTools is down (WiFi logins keep working).
 
 ### Rollout order
 
-1. **Update the ct-radius server to 1.1.0 first** (pull, rebuild the image, recreate the containers; see [Upgrading](./setup.md#upgrading-from-an-earlier-version)). Older servers don't know permanent guests (see [Permanent access](#permanent-access)).
+1. **Update the ct-radius server to 1.1.0 first** (see the [upgrade checklist](./setup.md#upgrading-from-the-version-on-main-100)). Older servers don't know permanent guests (see [Permanent access](#permanent-access)).
 2. **Install the extension 1.0.0** in ChurchTools: `cd extension && npm ci && npm run deploy` builds `extension/releases/ctradius-v<version>-<hash>.zip`; install it in ChurchTools like any extension package. The key stays `ctradius`, so an existing installation keeps its data and guests.
 3. **Give the administrator who runs the wizard two rights** on the ctradius extension (see below), then open the extension. The administrator sees the setup wizard, everybody else the text "Die Erweiterung wird gerade eingerichtet."
 4. **Run the wizard** (below).
@@ -90,6 +90,10 @@ Guests are created in the list under "WLAN-Gäste"; the guest form offers perman
 See the [extension's changelog](../extension/CHANGELOG.md#known-limitations).
 
 Note: FreeRADIUS caches a successful answer per username for 15 minutes (see the answer cache in [ct-groups](ct-groups.md)). A guest past their end date can therefore still connect for up to 15 minutes after their last successful login (see [How long changes take](ct-groups.md#how-long-changes-take)); restart the container to drop all cached answers immediately.
+
+## Usernames
+
+ct-radius asks its modules in the order of `modules` in `config.json`, and `ct-groups` comes first. ct-groups knows the members of the configured groups (`wifiAccessGroups` and the groups in `vlanMapping`); a ChurchTools person in none of these groups is unknown to it, so the name reaches ct-guests. **A guest whose username equals the username of a member of a configured group can't log in**: that member's entry answers first, with the member's password. Keep the username prefix in the extension's settings (Einstellungen, Gäste) so that guest names never look like ChurchTools usernames, and don't create a guest under a member's username by hand. Usernames are compared trimmed and in lower case.
 
 ## How long changes take
 

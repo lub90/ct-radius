@@ -5,11 +5,16 @@
 - 📡 **Network hardware with WPA Enterprise support**  
   Your access points and switches must support WPA Enterprise authentication. Please consult the manuals from your hardware vendor to confirm compatibility.
 
-- 🔐 **ChurchTools ct-pass-store extension**  
-  ct-radius relies on the [ct-pass-store extension](https://github.com/lub90/ct-pass-store) for managing secondary passwords. If you are not already using it, install this extension in your ChurchTools instance. Further information and installation instructions can be found in the [ct-pass-store README](https://github.com/lub90/ct-pass-store/blob/main/README.md).
+- 🔐 **ChurchTools ct-pass-store extension and its backend**  
+  ct-radius relies on the [ct-pass-store extension](https://github.com/lub90/ct-pass-store) for managing secondary passwords, and gets the encrypted passwords from the ct-pass-store backend. If you are not already using it, install the extension and its backend. Further information and installation instructions can be found in the [ct-pass-store README](https://github.com/lub90/ct-pass-store/blob/main/README.md).
+
+- 🔒 **Must-haves for ChurchTools and the backend**
+  - **Publicly trusted TLS certificates** (e.g. Let's Encrypt) for ChurchTools (`CT_SERVER_URL`) and the ct-pass-store backend. A certificate from your own CA is not supported: the refresh may work, but every login that needs the backend fails with "unable to verify the first certificate" ([issue #1](https://github.com/lub90/ct-radius/issues/1)).
+  - **Clocks in sync** (NTP) on the ct-radius host and the backend host. The backend only accepts tokens whose timestamps are within about 30 seconds of its own clock.
+  - **The exact backend URL**: `backendUrl` in ct-radius' `config.json` must be exactly the `backendUrl` set in ct-pass-store's settings (a trailing slash is removed automatically).
 
 - 🐳 **Server to run the Docker container**  
-  You need a machine to host the ct-radius Docker container. We strongly recommend running it on a local server within your network for in-house deployment. Resource requirements are minimal — small home servers (e.g., Raspberry Pi) have proven sufficient in our experience. The project is security-wise not designed to run on a publicly available domain.
+  You need a machine with Docker and Docker Compose to host the ct-radius containers. We strongly recommend running it on a local server within your network for in-house deployment. Resource requirements are small. The image is built for amd64 and arm64, so a small home server such as a Raspberry Pi with a 64-bit OS should work; a test on a real Raspberry Pi is still open (CI only emulates arm64). The project is security-wise not designed to run on a publicly available domain.
 
 - ⚠️ **Knowledge of network and server administration**  
   A solid understanding of network administration is strongly advised, as misconfiguration can lead to serious IT security issues. Familiarity with server management and Docker administration is also recommended.
@@ -33,32 +38,44 @@ This user needs no rights on the categories of the [ct-pass-store extension](htt
 
 ## Rollout order
 
-ct-radius no longer reads passwords directly from ChurchTools and there is no fallback to the old way, so ct-pass-store and ct-radius must be switched together. Do it in this order:
+ct-radius no longer reads passwords directly from ChurchTools and there is no fallback to the old way, so ct-pass-store and ct-radius must be switched together: first deploy the new ct-pass-store backend and run the extension's migration, then update ct-radius ([checklist](#upgrading-from-the-version-on-main-100)). The must-haves for the backend are listed under [Prerequisites](#prerequisites).
 
-1. Deploy the new ct-pass-store backend and run the extension's migration.
-2. Update ct-radius: pull the new version and rebuild the Docker image (see "Building the docker container"). The new image is needed for `keygen`.
-3. Add `CT_GROUPS_MACHINE_CLIENT_KEY_PWD` (the passphrase for the new machine client key) to your existing `.env` (called `var.env` before 2026-12, see [below](#upgrading-to-env-and-the-service-user-65998)).
-4. Run `keygen` and register the client in ct-pass-store (see below).
-5. Add the new mount line `./machine-client.pem:/ct-radius/machine-client.pem` to the volumes of your existing `docker-compose.yml` (or copy the new `docker-compose.yml` from the repository). `generate-necessary-files.sh` never overwrites existing files, so an existing folder keeps its old `docker-compose.yml`. Without the mount, every login is rejected with "Machine key file ... cannot be read".
-6. Set `backendUrl`, `machineClientId` and `pathToMachineClientKey` in ct-radius' `config.json`.
-7. Run `set-permissions.sh` (from the `./setup` directory) so that the container can read `machine-client.pem`.
-8. Recreate the container with the new image and configs: `sudo docker compose up -d --force-recreate`.
-
-For a fresh installation the normal flow below (generate the files, build the image, add the credentials including `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, run `keygen`, configure, set permissions, start) covers the same steps; the generated `docker-compose.yml` already contains the mount.
-
-An old `config.json` without the new fields makes ct-radius fail at startup with a message naming the missing fields.
-
-Three things must be right for ct-radius to reach the backend and for the backend to accept ct-radius:
-
-- **`backendUrl`** in ct-radius' `config.json` must be exactly the `backendUrl` set in ct-pass-store's settings (a trailing slash is removed automatically).
-- **Clocks must be in sync** (NTP) on the ct-radius host and the backend host. The backend only accepts tokens whose timestamps are within about 30 seconds of its own clock.
-- **The backend needs a publicly trusted TLS certificate** (e.g. Let's Encrypt). A certificate from your own CA is not supported: the refresh may work, but every login that needs the backend fails with "unable to verify the first certificate" ([issue #1](https://github.com/lub90/ct-radius/issues/1)). The same holds for ChurchTools (`CT_SERVER_URL`).
+For a fresh installation the normal flow below (generate the files, build the image, add the credentials including `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, run `keygen`, configure, set permissions, start) covers the same steps.
 
 
 
 ## Upgrading from an earlier version
 
-### Upgrading to `.env` and the service user 65998
+### Upgrading from the version on main (1.0.0)
+
+The version on `main` is 1.0.0; this one is 1.1.0 (this branch's server; tagged at the merge). Do the steps in this order. "Repository" means your clone of ct-radius, "folder" the folder of your Docker container. From step 3 until step 10 the WiFi logins don't work.
+
+1. **ct-pass-store first:** deploy the new ct-pass-store backend and run the extension's migration (see [Rollout order](#rollout-order)). Check the must-haves under [Prerequisites](#prerequisites): exact `backendUrl`, clocks in sync, publicly trusted TLS for ChurchTools and the backend.
+2. **Repository:** pull the new version (`git pull`) and rebuild the image (see [Building the docker container](#building-the-docker-container)). The old `ct-radius-base` image is no longer used; remove it, if present, with `docker image rm ct-radius-base` (`docker image prune` removes the dangling layers of the old `ct-radius-server`).
+3. **Folder:** stop the containers and remove the cache volume: `sudo docker compose down -v` (cache files of an earlier version belong to the old uid; the first refresh rebuilds them).
+4. **Folder:** rename the secrets file, `sudo mv var.env .env`, and add `CT_GROUPS_MACHINE_CLIENT_KEY_PWD` with a new long random value (e.g. with `sudo nano .env`; see [Add credentials](#add-credentials)).
+5. **Folder:** create the machine client key with `keygen` and register the client in ct-pass-store (see [Create the machine client key](#create-the-machine-client-key-and-register-it-in-ct-pass-store)).
+6. **Folder:** keep a copy of your `docker-compose.yml` (`sudo cp docker-compose.yml docker-compose.yml.old`), copy the new `setup/docker-compose.yml` from the repository over it and carry over your own changes (ports, container names, other mounts). `generate-necessary-files.sh` never overwrites existing files, so this is a manual step. The new file uses `.env` instead of `var.env`, mounts `machine-client.pem` and the cache volume, and adds the `ct-radius-refresh` service (user `65998:65998`, with its healthcheck). Without the `machine-client.pem` mount every login is rejected with "Machine key file ... cannot be read". The [reference sections below](#what-changed-reference) list the parts if you edit the file by hand.
+7. **Folder:** update `config.json` (compare with `setup/config.json` in the repository):
+   - move the cache paths under `/ct-radius/cache/`: `"pathToCacheFile": "/ct-radius/cache/groups-cache.sqlite"` in `ct-groups` and `"cachePath": "/ct-radius/cache/guest-cache.sqlite"` in `ct-guests`;
+   - remove `cacheTimeout` (and `unknownNameSeconds`, if present) from both modules;
+   - add `backendUrl`, `machineClientId` and `pathToMachineClientKey` to `ct-groups.credentials` (see [ct-groups](./ct-groups.md#credentials-section)); without them ct-radius fails at startup with a message naming the missing fields;
+   - if ct-guests has `vlansRequired: true`, make sure `allowedVlans` lists your guest VLANs (see [VLAN rules and checks](./ct-guests.md#vlan-rules-and-checks)).
+
+   Make sure the ct-radius ChurchTools account can read the configured groups and their members (see [Create API user in ChurchTools](#create-api-user-in-churchtools)).
+8. **Repository:** run `set-permissions.sh` (from the `./setup` directory, see [Update file access rights](#update-file-access-rights)). It gives group 65998 access, including to `machine-client.pem`.
+9. **Folder:** copy `setup/refresh-now.sh` from the repository into the folder (see [Load ChurchTools changes at once](#load-churchtools-changes-at-once-refresh-nowsh)).
+10. **Folder:** start everything: `sudo docker compose up -d`.
+11. **Folder:** check the result. `sudo docker compose logs ct-radius-refresh` shows `Refresh of module ct-groups succeeded.` (and the same for `ct-guests`); `sudo docker compose ps` shows `ct-radius-refresh` as `(health: starting)` and then `(healthy)` (see [Is the refresh working?](#is-the-refresh-working-healthcheck)). Then try a login. If the log shows `SQLITE_CANTOPEN: unable to open database file`, step 3 was skipped: run `sudo docker compose down -v` and `sudo docker compose up -d`.
+12. **ChurchTools:** install the extension 1.0.0 and run its setup wizard (see [ct-guests Setup](./ct-guests.md#setup)). Until the wizard has run, guest management in ChurchTools is down; WiFi logins keep working.
+
+Use `-u 65998:65998` instead of `-u 998:998` for commands in the container from now on.
+
+### What changed (reference)
+
+The checklist above covers the following changes. The sections explain each of them and the manual edits; follow the checklist for the order.
+
+#### Upgrading to `.env` and the service user 65998
 
 Since 2026-12 the secrets file is called `.env` (before: `var.env`), and the container's service user `freerad` has uid and gid 65998 (before: 998, which on Ubuntu hosts is the group `systemd-network`). Run steps 1, 3, 4 and 6 in your container's folder, steps 2 and 5 in the cloned repository:
 
@@ -71,14 +88,12 @@ Since 2026-12 the secrets file is called `.env` (before: `var.env`), and the con
 
 If you skipped step 1, `sudo docker compose logs ct-radius-refresh` shows `Refresh of module ct-groups failed: SQLITE_CANTOPEN: unable to open database file`, and logins are rejected. Run `sudo docker compose down -v` and `sudo docker compose up -d`.
 
-Use `-u 65998:65998` instead of `-u 998:998` for commands in the container from now on. If your installation predates the refresh service, do the steps of the next section first.
+#### Upgrading to the refresh service (`ct-radius-refresh`)
 
-### Upgrading to the refresh service (`ct-radius-refresh`)
+Earlier versions loaded group data on demand. Now a second service, `ct-radius-refresh`, loads usernames, group assignments and guests every 15 minutes (see [How long changes take](./ct-groups.md#how-long-changes-take)). The changes:
 
-Earlier versions loaded group data on demand. Now a second service, `ct-radius-refresh`, loads usernames, group assignments and guests every 15 minutes (see [How long changes take](./ct-groups.md#how-long-changes-take)). To upgrade an existing installation:
-
-1. Pull the new version and rebuild the image (see "Building the docker container"). The old `ct-radius-base` image is no longer used after the rebuild; remove it, if present, with `docker image rm ct-radius-base` (`docker image prune` removes the dangling layers of the old `ct-radius-server`).
-2. Add the `ct-radius-refresh` service and the `ct-radius-cache` volume to your existing `docker-compose.yml`, including the `ct-radius-cache:/ct-radius/cache` mount in `ct-radius-server` (or copy the new `docker-compose.yml` from the repository). `generate-necessary-files.sh` never overwrites existing files. If you edit the file by hand, these are the parts to add (as in `setup/docker-compose.yml`; `$$` is compose's way of writing the shell's `$`):
+1. The image: pull the new version and rebuild it (see "Building the docker container"). The old `ct-radius-base` image is no longer used after the rebuild; remove it, if present, with `docker image rm ct-radius-base` (`docker image prune` removes the dangling layers of the old `ct-radius-server`).
+2. `docker-compose.yml`: the `ct-radius-refresh` service and the `ct-radius-cache` volume, including the `ct-radius-cache:/ct-radius/cache` mount in `ct-radius-server` (or copy the new `docker-compose.yml` from the repository). `generate-necessary-files.sh` never overwrites existing files. If you edit the file by hand, these are the parts to add (as in `setup/docker-compose.yml`, which already uses `.env`; `$$` is compose's way of writing the shell's `$`):
 
    ```yaml
    services:
@@ -86,6 +101,7 @@ Earlier versions loaded group data on demand. Now a second service, `ct-radius-r
        # ... your existing settings ...
        volumes:
          # ... your existing mounts ...
+         - './machine-client.pem:/ct-radius/machine-client.pem'
          - 'ct-radius-cache:/ct-radius/cache'
 
      ct-radius-refresh:
@@ -100,25 +116,34 @@ Earlier versions loaded group data on demand. Now a second service, `ct-radius-r
          - './.env:/ct-radius/.env'
          - 'ct-radius-cache:/ct-radius/cache'
        restart: unless-stopped
+       healthcheck:
+         test: ["CMD", "node", "/ct-radius/dist/index.js", "health", "--config", "/ct-radius/config.json", "--env", "/ct-radius/.env"]
+         interval: 5m
+         timeout: 30s
+         start_period: 5m
+         retries: 1
        entrypoint: ["/bin/sh", "-c", "trap 'kill $$pid 2>/dev/null; exit 0' TERM INT; while true; do node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/.env & pid=$$!; wait $$pid; sleep 900 & pid=$$!; wait $$pid; done"]
 
    volumes:
      ct-radius-cache: {}
    ```
-3. **Move the cache paths in your `config.json` to `/ct-radius/cache/...`** (e.g. `/ct-radius/cache/groups-cache.sqlite` for `pathToCacheFile` and `/ct-radius/cache/guest-cache.sqlite` for `cachePath`) and remove `cacheTimeout` (and `unknownNameSeconds`, if present) from `ct-groups` and `ct-guests`. **If the paths stay at the old locations, the refresh service writes its lists where FreeRADIUS never reads them, and logins fall back to slow reloads** (the refresh service logs a warning for a cache path outside `/ct-radius/cache/`). The two modules need different files; the refresh service refuses to run if both use the same one. Old cache files may be deleted; the first refresh rebuilds everything. As long as `cacheTimeout` is still in the config, every login and every refresh logs the warning `ct-groups: 'cacheTimeout' is no longer used and can be removed from the config` (and the same for `ct-guests`); it does no harm, but it fills the logs.
-4. Make sure the ct-radius ChurchTools account can read the configured groups and their members (see "Create API user in ChurchTools"). It needs rights on the ctradius extension only if you use guests.
-5. If ct-guests has `vlansRequired: true`, make sure `allowedVlans` lists your guest VLANs (the default is an empty list). Otherwise ct-radius refuses to start, so member logins fail too, not just guest logins (see [VLAN rules and checks](./ct-guests.md#vlan-rules-and-checks)).
-6. Start everything: `sudo docker compose up -d`.
-7. Check `sudo docker compose logs ct-radius-refresh`: every 15 minutes it should show one line per module with the message `Refresh of module ct-groups succeeded.` and `Refresh of module ct-guests succeeded.` (level `INFO`). A failure looks like `Refresh of module ct-groups failed: <reason>` (level `ERROR`), for example `ct-groups: GET /groups/71/members: ChurchTools answered 403 (<ChurchTools' message>)` when the account can't read a group; the old list stays in use until a refresh succeeds. The authorize log should no longer show reloads for known users. To refresh by hand, run the command as the service user (`sudo docker compose exec -u 65998:65998 ...`, see [Keep secrets out of logs and files](#keep-secrets-out-of-logs-and-files)).
+3. **The cache paths in your `config.json` move to `/ct-radius/cache/...`** (e.g. `/ct-radius/cache/groups-cache.sqlite` for `pathToCacheFile` and `/ct-radius/cache/guest-cache.sqlite` for `cachePath`), and `cacheTimeout` (and `unknownNameSeconds`, if present) goes from `ct-groups` and `ct-guests`. **If the paths stay at the old locations, the refresh service writes its lists where FreeRADIUS never reads them, and logins fall back to slow reloads** (the refresh service logs a warning for a cache path outside `/ct-radius/cache/`). The two modules need different files; the refresh service refuses to run if both use the same one. Old cache files may be deleted; the first refresh rebuilds everything. As long as `cacheTimeout` is still in the config, every login and every refresh logs the warning `ct-groups: 'cacheTimeout' is no longer used and can be removed from the config` (and the same for `ct-guests`); it does no harm, but it fills the logs.
+4. The ct-radius ChurchTools account must be able to read the configured groups and their members (see "Create API user in ChurchTools"). It needs rights on the ctradius extension only if you use guests.
+5. If ct-guests has `vlansRequired: true`, `allowedVlans` must list your guest VLANs (the default is an empty list). Otherwise ct-radius refuses to start, so member logins fail too, not just guest logins (see [VLAN rules and checks](./ct-guests.md#vlan-rules-and-checks)).
+6. After `sudo docker compose up -d`, check `sudo docker compose logs ct-radius-refresh`: every 15 minutes it should show one line per module with the message `Refresh of module ct-groups succeeded.` and `Refresh of module ct-guests succeeded.` (level `INFO`). A failure looks like `Refresh of module ct-groups failed: <reason>` (level `ERROR`), for example `ct-groups: GET /groups/71/members: ChurchTools answered 403 (<ChurchTools' message>)` when the account can't read a group; the old list stays in use until a refresh succeeds. The authorize log should no longer show reloads for known users. To refresh by hand, run `sudo ./refresh-now.sh` in the container's folder (see [Load ChurchTools changes at once](#load-churchtools-changes-at-once-refresh-nowsh)).
 
+#### Upgrading to the machine client (ct-pass-store backend)
 
-### Upgrading to the healthcheck
+ct-radius gets the encrypted passwords from the ct-pass-store backend as a registered machine client: `CT_GROUPS_MACHINE_CLIENT_KEY_PWD` in `.env`, the key from `keygen` (registered in ct-pass-store), the mount `./machine-client.pem:/ct-radius/machine-client.pem` in both services, and `backendUrl`, `machineClientId` and `pathToMachineClientKey` in `config.json`. An old `config.json` without the new fields makes ct-radius fail at startup with a message naming the missing fields.
+
+#### Upgrading to the healthcheck
 
 Since 2026-12 `ct-radius-refresh` has a Docker healthcheck (see [Is the refresh working?](#is-the-refresh-working-healthcheck)). `generate-necessary-files.sh` never overwrites an existing `docker-compose.yml`, so for an existing installation:
 
 1. Pull the new version and rebuild the image (see "Building the docker container"); the `health` command is new in it.
 2. Copy the `healthcheck` block of the `ct-radius-refresh` service from `setup/docker-compose.yml` into your `docker-compose.yml` (or copy the new file and carry over your own changes).
 3. Recreate the containers: `sudo docker compose up -d`.
+
 
 
 ## Download the latest release
@@ -145,7 +170,7 @@ cd setup
 ./build-docker.sh
 ```
 
-The script builds one image, `ct-radius-server:latest`, for the architecture of the machine (amd64 or arm64). On a Raspberry Pi the first build takes several minutes. It needs internet access (Ubuntu packages, the Node image, npm and the ct-utils git dependency).
+The script builds one image, `ct-radius-server:latest`, for the architecture of the machine (amd64 or arm64). On small hardware the first build can take a while. It needs internet access (Ubuntu packages, the Node image, npm and the ct-utils git dependency).
 
 
 
@@ -181,7 +206,7 @@ ct-radius fetches the encrypted password from the ct-pass-store backend and decr
 
 ## Create the machine client key and register it in ct-pass-store
 
-ct-radius identifies itself to the ct-pass-store backend with an Ed25519 key. This key is separate from the decryption key. Create it once with the `keygen` command, before the first start of the container. The Docker image must already be built (see "Building the docker container" above). Run the command in the folder you created for your Docker container. Its `.env` must contain `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, the passphrase of the new key (the file is explained under [Add credentials](#add-credentials)). Set it to a new long random value first: the value from the template is public, and `keygen` doesn't refuse it.
+ct-radius identifies itself to the ct-pass-store backend with an Ed25519 key. This key is separate from the decryption key. Create it once with the `keygen` command, before the first start of the container. The Docker image must already be built (see "Building the docker container" above). Run the command in the folder you created for your Docker container. Its `.env` must contain `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, the passphrase of the new key (the file is explained under [Add credentials](#add-credentials)). Set it to a new long random value first: the value from the template is public, and `keygen` doesn't refuse it. Like the build, run the command as a member of the `docker` group, otherwise with `sudo`:
 
 ```bash
 docker run --rm -v "$PWD:/out" -v "$PWD/.env:/in/.env:ro" ct-radius-server:latest node /ct-radius/dist/index.js keygen --out /out/machine-client.pem --env /in/.env
@@ -236,7 +261,11 @@ Most of the detailed configuration happens within the module definitions. Module
 Currently, the following modules are available:
 
 - **`ct-groups`**: Grants WiFi access and optionally assigns VLAN IDs based on ChurchTools group membership. Its configuration is documented in [ct-groups](./ct-groups.md).
-- **`ct-guests`**: Guest access with time-limited credentials managed in the ctradius extension. Its configuration is documented in [ct-guests](./ct-guests.md). The generated `config.json` enables both modules; remove `ct-guests` from `modules` (and its block) if you don't use guests.
+- **`ct-guests`**: Guest access with time-limited credentials managed in the ctradius extension. Its configuration is documented in [ct-guests](./ct-guests.md). It needs the extension installed and set up (see [ct-guests Setup](./ct-guests.md#setup)).
+
+**The generated `config.json` enables both modules.** If you don't use guests, remove `"ct-guests"` from `modules` and delete the `ct-guests` block. Without the extension the guest refresh fails at every run (e.g. `Refresh of module ct-guests failed: ct-guests: GET /custommodules/ctradius: module not found`), and `ct-radius-refresh` turns unhealthy (see [Is the refresh working?](#is-the-refresh-working-healthcheck)).
+
+`ct-groups` comes first in `modules`, so a username known to it never reaches `ct-guests`. ct-groups knows only members of the configured groups (`wifiAccessGroups` and the groups in `vlanMapping`); a guest with the same username as such a member can't log in. Keep the guest username prefix of the extension's settings, so guest names don't collide with ChurchTools usernames (see [ct-guests](./ct-guests.md#usernames)).
 
 
 
@@ -255,7 +284,9 @@ client access-point-1 {
 }
 ```
 
-Replace `testing123` with a long random secret for each client (see [Keep secrets out of logs and files](#keep-secrets-out-of-logs-and-files)). You can also define IP address ranges. For further details, see the [FreeRADIUS clients.conf documentation](https://www.freeradius.org/documentation/freeradius-server/4.0~alpha1/raddb/clients.conf.html). 
+Replace `testing123` with a long random secret for each client (see [Keep secrets out of logs and files](#keep-secrets-out-of-logs-and-files)). You can also define IP address ranges. For further details, see the [FreeRADIUS 3.2 `clients.conf` documentation](https://github.com/FreeRADIUS/freeradius-server/blob/v3.2.x/raddb/clients.conf).
+
+If logins from an access point time out, look in `radius.log` (in the container's folder; readable with `sudo`) for `Ignoring request to auth address ... from unknown client <IP> ...`. FreeRADIUS drops requests from addresses it doesn't know without an answer: put that IP into `clients.conf` and restart the server (`sudo docker compose restart ct-radius-server`). Behind NAT or a controller this is often another address than the access point's own.
 
 
 
@@ -276,7 +307,7 @@ CT_GROUPS_MACHINE_CLIENT_KEY_PWD="password-for-your-machine-client-key-created-b
 ```
 
 Explanation of each variable:
-- **CT_RADIUS_PRIVATE_SERVER_KEY_PWD** → Password protecting your server’s certificate file (`server.pem`).  
+- **CT_RADIUS_PRIVATE_SERVER_KEY_PWD** → Password protecting your server's private key (`server.key`; the placeholder's name is historical).  
 - **CT_SERVER_URL** → URL of your ChurchTools instance. Its TLS certificate must be publicly trusted; a certificate from your own CA is not supported ([issue #1](https://github.com/lub90/ct-radius/issues/1)).  
 - **CT_API_TOKEN** → [Login token](https://forum.church.tools/topic/9496/wie-kann-ich-einen-login-token-erstellen) of your previously created ct-radius user in ChurchTools.  
 - **CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD** → Password for the `decryption.pem` file from ct-pass-store, used to decrypt secondary passwords.  
@@ -366,6 +397,24 @@ sudo docker compose exec -u 65998:65998 ct-radius-refresh node /ct-radius/dist/i
 ```
 
 Docker only reports the status; it doesn't restart the service or notify anyone. A monitoring tool that reads Docker's health status (for example Uptime Kuma, Portainer or a `docker inspect` script) can alert you; notifications by ct-radius itself are planned ([issue #4](https://github.com/lub90/ct-radius/issues/4)).
+
+### Rotate the log files
+
+`radius.log` (FreeRADIUS) and `authorize.log` (one line per login) in the container's folder are bind-mounted single files and grow without limit. Rotate them on the host with `logrotate`, using `copytruncate`: a rotation that renames the file would leave the container writing into the renamed file, because the bind mount points to the file, not to its name. For example `/etc/logrotate.d/ct-radius` (with your folder's path):
+
+```
+/path/to/your/folder/radius.log /path/to/your/folder/authorize.log {
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}
+```
+
+`copytruncate` copies the file and then empties it in place; lines written between the copy and the truncation are lost. Accounting writes no log files (FreeRADIUS answers the access points' Accounting-Requests without storing them).
 
 
 

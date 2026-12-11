@@ -117,7 +117,8 @@ RUN chown -R freerad:freerad /ct-radius
 
 # Start freeradius
 WORKDIR /
-# Forward freeradius output to /ct-radius/radius.log
+# -f: foreground. FreeRADIUS logs to /var/log/freeradius/radius.log (the package's radiusd.conf); the compose file
+# bind-mounts that file to radius.log in the container's folder.
 CMD ["freeradius", "-f"]
 
 

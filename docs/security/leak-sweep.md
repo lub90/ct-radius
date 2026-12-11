@@ -55,7 +55,7 @@ exec output); entrypoints and scripts (`set -x`, echoed variables, files written
 | user password (cleartext) | stdout: `Cleartext-Password` in the answer to FreeRADIUS | guard: successful login against the fakes | by design: only in the answer, never in a log; no other secret in the answer | `leakSweep`: `the password reaches only the FreeRADIUS reply, never a log` |
 | user password with characters that would break the answer (quote, newline) | error in the log, stdout | guard: sentinel password with `"` and a newline from the fake backend | no leak: rejected, the error doesn't quote it | `leakSweep`: `a password ct-radius cannot pass on is refused without echoing it` |
 | user and guest passwords, NT hashes | FreeRADIUS' log and ct-radius' stderr in production mode (`freeradius -f`, the package's log settings) | e2e `--real`: all run files and the FreeRADIUS log searched for every sentinel and NT hash | no leak | `run-eap-tests.sh` secret-in-log guard |
-| user and guest passwords, NT hashes | FreeRADIUS debug mode (`-X`, `-x`), `auth_goodpass`/`auth_badpass = yes` | FreeRADIUS behaviour: debug prints the control attributes, so the cleartext password, and ct-radius' stderr | operator | docs/setup.md warning; static guard: the Dockerfiles and the compose file never start FreeRADIUS with an `x` flag and never touch `radiusd.conf` |
+| user and guest passwords, NT hashes | FreeRADIUS debug mode (`-X`, `-x`), `auth_goodpass`/`auth_badpass = yes` | FreeRADIUS behaviour: debug prints the control attributes, so the cleartext password, and ct-radius' stderr | operator | docs/setup.md warning; static guard: the Dockerfile and the compose file never start FreeRADIUS with an `x` flag and never touch `radiusd.conf` |
 | user and guest passwords | shipped FreeRADIUS configs: `linelog`, `detail` outside accounting, `auth_goodpass`/`auth_badpass`, an xlat of a password attribute | static check of `default`, `inner-tunnel`, `eap`, `ct_answer_cache` | no leak (`detail` only in accounting; the answer cache copies attributes, no xlat) | `leakSweep`: `switch on no password logging` |
 | user and guest passwords | FreeRADIUS' answer cache `ct_answer_cache` | read the config | no leak: `rlm_cache_rbtree`, in memory only, 15 minutes | none |
 | guest password | warning for a skipped guest value with malformed JSON | guard: values `{"username":"g1","password":"SENTINEL-pw` (unterminated) and `{"username":"g1","password":SENTINEL-pw2}` (unexpected token: V8's own message quotes the value) from the fake | no leak: the warning names the value ID only | `leakSweep`: `skipped guest value is logged by id only` |
@@ -66,7 +66,7 @@ exec output); entrypoints and scripts (`set -x`, echoed variables, files written
 | all env secrets | committed `setup/env.example`, `setup/config.json`, `setup/config-reference.jsonc`, `setup/docker-compose.yml` | existing guard | no leak: placeholders only, secrets only through `env_file` | `tests/guards/configs.test.ts` |
 | all env secrets | shell scripts (`setup/`, `docker/`, `scripts/`) and the compose entrypoint: tracing, echoed secret variables | static check | no leak | `leakSweep`: `switch on no password logging` |
 | all secrets | output of the `health` command (stdout, stderr; Docker keeps it in the container's health log) | read the code; `tests/health.test.ts` checks the exact lines | no leak: module names, snapshot ages and states only, no value from `.env`, `config.json` or the snapshots; a config error is the same message `refresh` prints | `tests/health.test.ts` |
-| all secrets | the Docker image | read both Dockerfiles | no leak: no secret is copied or passed as a build argument; keys, `.env` and `clients.conf` are mounted at runtime | none |
+| all secrets | the Docker image | read the Dockerfile (`docker/Dockerfile`) | no leak: no secret is copied or passed as a build argument; keys, `.env` and `clients.conf` are mounted at runtime | none |
 | TLS private key, its passphrase | `eap` (`$ENV{CT_RADIUS_PRIVATE_SERVER_KEY_PWD}`), the mounted key file | read; `set-permissions.sh` sets 640 root:freerad | no leak in production mode; FreeRADIUS' debug output shows its configuration | docs/setup.md warning (debug mode) |
 | contract credentials | output of the live contract run (developer only) | existing guards | no leak; not changed here | `tests/contract/live/redact.ts`, `tests/contract/live/console-guard.ts` |
 | usernames (not a secret) | `authorize.log`, command line errors | read | accepted: a user who types the password into the username field puts it into the log, as with any RADIUS server | none |
@@ -103,7 +103,7 @@ exec output); entrypoints and scripts (`set -x`, echoed variables, files written
 ## Reported, not fixed here
 
 - ct-utils v0.1.0: `createClient`'s strip didn't reach `error.cause` (a timed-out request kept the aborted request
-  with its `Authorization` header there) and removed only `Authorization`, and only with a login token (finding 3).
+  with its `Authorization` header there) and removed only `Authorization`, and only with a login token; the latter left the extension's `CSRF-Token` in place (finding 3 above).
   Fixed upstream in ct-utils v0.1.1; ct-radius uses it and dropped its workarounds. ct-pass-store still has to move to
   v0.1.1.
 - No further issue found in ct-utils or in ct-pass-store's backend for the pairs above.

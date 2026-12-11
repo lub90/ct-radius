@@ -13,6 +13,16 @@ Configuration of ct-radius is designed to be flexible and high‑level, so admin
 Additionally, a ChurchTools extension (`extension/`, see [ct-guests](./docs/ct-guests.md)) allows your staff to easily add guest users to your WiFi for a limited amount of time or, for devices like a TV, permanently - all integrated directly into ChurchTools, with roles, a setup wizard, and printable access slips.
 
 
+## 🧭 How it works
+
+ct-radius runs as two Docker containers built from the same image:
+
+- **`ct-radius-server`** runs FreeRADIUS. For each login FreeRADIUS starts a small Node program that looks the username up in the lists loaded from ChurchTools, gets the person's encrypted secondary password from the ct-pass-store backend (or the guest's password from the guest list), and answers with the password and the VLAN.
+- **`ct-radius-refresh`** loads the usernames, group assignments and guests from ChurchTools every 15 minutes into a shared cache volume. A Docker healthcheck shows when the lists are too old, and `refresh-now.sh` loads them at once.
+
+Member passwords need the [ct-pass-store](https://github.com/lub90/ct-pass-store) extension and its backend; guests need the ChurchTools extension in `extension/`. Details: [How the data is loaded](./docs/ct-groups.md#how-the-data-is-loaded).
+
+
 ## ✨ Features
 
 - 🔐 **Personal WiFi/LAN credentials with ChurchTools login:** Each user authenticates with their own ChurchTools account, not a shared password. Through the [ct-pass-store extension](https://github.com/lub90/ct-pass-store), users create and manage a dedicated secondary password for third‑party systems like RADIUS - keeping their main ChurchTools password safe while enabling secure network access.
@@ -23,19 +33,15 @@ Additionally, a ChurchTools extension (`extension/`, see [ct-guests](./docs/ct-g
 
 - 📡 **PEAP/MSCHAPv2 for broad compatibility and security:** Uses a modern, widely supported EAP method that works reliably across Windows, Android, iOS, macOS, and Linux. Credentials are protected within a secure TLS tunnel, offering strong, up-to-date security while remaining easy to deploy.
 
-- 🔏 **Clean server-side certificate management:** Enforces a trusted RADIUS/WiFi certificate chain so clients can verify the real network and not a spoofed access point. This prevents credential harvesting and protects users from man-in-the-middle attacks.
+- 🔏 **Server certificate from your own CA:** The server presents a certificate from your own CA, so devices can verify the real network and not a spoofed access point. The check happens on the devices: they must trust your CA and expect the server's name, otherwise credentials can be harvested (see [Configure the devices](./docs/certificates.md#configure-the-devices)).
 
-- 🪶 **Lightweight footprint & effortless deployment:** ct-radius runs inside a compact, resource‑friendly Docker container designed to operate reliably even on low‑power hardware such as a Raspberry Pi. Whether deployed on a small edge device or integrated into an existing church server infrastructure, the setup process remains straightforward. Our [clear, step‑by‑step installation guide](./docs/setup.md) ensures administrators can get the system running quickly without deep RADIUS expertise.
+- 🪶 **Lightweight footprint & effortless deployment:** ct-radius runs in compact Docker containers with small resource needs. The image is built for amd64 and arm64, so low‑power hardware such as a Raspberry Pi is a target; a test on a real Raspberry Pi is still open. Whether deployed on a small edge device or integrated into an existing church server infrastructure, the setup process remains straightforward. Our [clear, step‑by‑step installation guide](./docs/setup.md) ensures administrators can get the system running quickly without deep RADIUS expertise.
 
-- ⚡ **Smart caching for fast, reliable logins:** To keep authentication snappy during peak times — especially when everyone logs in at the same time on a Sunday morning — ct-radius caches non‑critical data such as group memberships and VLAN mappings for a short amount of time. This dramatically reduces load on both the ChurchTools API and your internet connection. ct-radius itself never stores passwords; only safe, minimal metadata is cached. To speed up handovers between access points, FreeRADIUS keeps a login answer in memory for 15 minutes (see the [ct-groups documentation](./docs/ct-groups.md)).
+- ⚡ **Local lists for fast, reliable logins:** To keep authentication snappy during peak times — especially when everyone logs in at the same time on a Sunday morning — ct-radius reloads usernames, group memberships and guests every 15 minutes and answers logins from these lists. This dramatically reduces load on both the ChurchTools API and your internet connection. Member passwords are not stored by ct-radius: they are fetched encrypted from the ct-pass-store backend at each login. The guest list, including the guests' passwords, is stored in a file readable by its owner only (see [Keep secrets out of logs and files](./docs/setup.md#keep-secrets-out-of-logs-and-files)). To speed up handovers between access points, FreeRADIUS keeps a login answer in memory for 15 minutes (see the [ct-groups documentation](./docs/ct-groups.md)).
 
 - 🔀 **On-demand VLAN selection by username suffix:** Users can request a specific VLAN by appending `#VLAN_ID` to their username (e.g., `alice#30`). If permitted by the ChurchTools configuration, they are placed into that VLAN - ideal for roles like caretakers who occasionally need access to internal, non-internet networks while typically using the standard WiFi.
 
 - 🧳 **Guest access via ChurchTools extension:** Admins or office staff (two roles: admins and WiFi managers) can issue time-limited or permanent WiFi credentials for seminar participants, guest speakers or devices without a ChurchTools person, print them as a slip or share them as text - granting the right level of access without compromising overall security. Directly from within ChurchTools. A setup wizard installs and migrates the extension. See [ct-guests](./docs/ct-guests.md#setup).
-
-- 🧭 **Planned: Rich policy rules beyond groups:** VLAN assignment and access decisions based not only on groups, but also additional ChurchTools attributes like user status or location - enabling fine-grained, context-aware network policies.
-
-- 🛠️ **Under review: Full RADIUS server management via ChurchTools extension:** A future extension will allow administrators to configure and control the entire ct-radius setup directly from within ChurchTools, simplifying management and reducing the need for manual server-side adjustments. — Yet, this might also lead to inconsistencies within your network setup. As such, we are currently discussing whether we will implement this feature. Feel free, to share your opinion.
 
 ## 🧪 Testing
 
@@ -51,37 +57,30 @@ We welcome contributions of all kinds!
 If you’ve discovered a bug, have an idea for improvement, or already prepared a fix, feel free to get involved.  
 
 You can reach out and share your feedback or code either through:  
-- [GitHub](https://github.com/lub90/)  
+- [GitHub issues](https://github.com/lub90/ct-radius/issues)  
 - [ChurchTools Forum](https://forum.church.tools/user/lubl)  
 
 Together we can make this project stronger.
 
 ### 🛠️ Development
 
-Run `bash scripts/install-hooks.sh` once after cloning. It enables a pre-commit hook that runs [gitleaks](https://github.com/gitleaks/gitleaks) (secret patterns) and `scripts/check-private.mjs` (private terms; they are read from a local ct-pass-store checkout, see the header of that script) on every commit.
+Run `bash scripts/install-hooks.sh` once after cloning. It enables a pre-commit hook that runs [gitleaks](https://github.com/gitleaks/gitleaks) (secret patterns) and `scripts/check-private.mjs` (private terms; they are read from a local ct-pass-store checkout, see the header of that script) on every commit. Without these private sources (a local ct-pass-store checkout and `contract.local.json`) the hook stops. Contributors without them set `CT_PRIVATE_CHECK=skip` (e.g. `CT_PRIVATE_CHECK=skip git commit ...`): the check then warns and checks only the sources it can read and its built-in pattern (see [docs/testing.md](./docs/testing.md#the-credentials-file-contractlocaljson)).
 
 
-## 📝 TODOs
+## 🗺️ Roadmap and open work
 
-The following tasks are planned to improve stability, test coverage, and feature completeness of **ct-radius**:
+Planned features and known open work are tracked as [GitHub issues](https://github.com/lub90/ct-radius/issues), for example:
 
-### ✅ Testing
+- certificates from your own CA for ChurchTools and the ct-pass-store backend ([#1](https://github.com/lub90/ct-radius/issues/1)),
+- a refresh button in the extension ([#3](https://github.com/lub90/ct-radius/issues/3)),
+- notifications when the refresh fails ([#4](https://github.com/lub90/ct-radius/issues/4)).
 
-ct-radius already provides quite extensive tests of its core modules to ensure reliability and security. Yet, the following tasks would further improve this:
+Ideas under consideration:
 
-- Implement end-to-end tests using `eapol_test` to validate full authentication flows.  
-- Add tests for logging behavior and console output (both when a logging file is present and when it is absent) for all parts of the code.  
-- Add tests that logger is created properly in the `index.ts` file
-- Test that `index.ts` really calls `main()` correctly when it is run as a script.
-- Structure tests better and avoid code duplicate
-- Move tests towards parameterized testing
+- **Rich policy rules beyond groups:** VLAN assignment and access decisions based also on other ChurchTools attributes like user status or location.
+- **Full RADIUS server management via the ChurchTools extension:** configure the whole ct-radius setup from within ChurchTools. This might also lead to inconsistencies within your network setup, so whether it will be implemented is still open. Feel free to share your opinion.
 
-
-### 🚀 Features & Improvements
-- Refactor configuration keywords out of classes into separate modules for a more modular and testable architecture.
-- Audit all classes for unnecessary imports and remove them to streamline the codebase.
-- Extend support to **EAP-TTLS with PAP** as a fallback option, providing resilience if PEAP-MSCHAPv2 becomes deprecated (e.g., TLS 1.3 compatibility concerns).  
-- Add a README for contributors, explaining the architecture, the reasoning behind it and how to run the tests
+The detailed list of open tasks (tests, a run on a real Raspberry Pi, decisions before production) is in [TODO.md](./TODO.md).
 
 
 ## 📜 License
