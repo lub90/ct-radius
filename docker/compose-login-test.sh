@@ -269,10 +269,11 @@ OUT=""
 
 # Check 5: accounting from an access point gets its answer, and FreeRADIUS writes no accounting files (they would grow
 #    without rotation). radclient runs in the server container (host network); the secret goes through a file.
-ACCT="$(printf '%s' "$RADIUS_SECRET" | docker exec -i "$SERVER_CONTAINER" sh -c '
+ACCT="$(docker exec -i "$SERVER_CONTAINER" sh -c '
   umask 077; cat > /tmp/acct-secret
   printf "User-Name = \"acct-probe\"\nAcct-Status-Type = Start\nAcct-Session-Id = \"probe-1\"\nNAS-IP-Address = 127.0.0.1\n" \
-    | radclient -r 1 -t 3 -S /tmp/acct-secret 127.0.0.1:1813 acct; rc=$?; rm -f /tmp/acct-secret; exit $rc' 2>&1)" \
+    | radclient -r 1 -t 3 -S /tmp/acct-secret 127.0.0.1:1813 acct; rc=$?; rm -f /tmp/acct-secret; exit $rc' \
+  2>&1 <<<"$RADIUS_SECRET")" \
   || fail 5 "no Accounting-Response: $ACCT"
 grep -q 'Accounting-Response' <<<"$ACCT" || fail 5 "no Accounting-Response: $ACCT"
 docker exec "$SERVER_CONTAINER" sh -c 'test ! -e /var/log/freeradius/radacct' \
