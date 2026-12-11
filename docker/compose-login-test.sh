@@ -304,6 +304,8 @@ done
 for name in CT_SERVER_URL CT_API_TOKEN; do
   docker exec "$REFRESH_CONTAINER" printenv "$name" > /dev/null 2>&1 || fail 7 "ct-radius-refresh lacks $name"
 done
+# positive control: a failing `docker exec ... test` must not pass as "file absent"
+docker exec "$REFRESH_CONTAINER" test -e /ct-radius/config.json || fail 7 "cannot check files in ct-radius-refresh (no config.json seen)"
 for file in /ct-radius/.env /ct-radius/machine-client.pem /ct-radius/decryption.pem; do
   if docker exec "$REFRESH_CONTAINER" test -e "$file"; then fail 7 "ct-radius-refresh has $file"; fi
 done

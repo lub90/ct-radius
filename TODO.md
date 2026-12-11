@@ -158,6 +158,12 @@ Each item: the finding, the options, a recommendation. Nothing here is implement
   still match. Timings against the local sandbox: full refresh 2.4-3.0 s (11 ChurchTools requests), member login
   median 662 ms (backend request median 308 ms), login without backend call ~300 ms. One first run had the backend's
   probe answer `502 upstream-unavailable` (the test instance, transient); the next two runs passed.
+- [ ] Re-pin `typescript/tests/contract/ct-pass-store.lock` once ct-pass-store merges `feature/backend-cleanup` (the
+  pinned commit is that branch's head; a deleted branch would leave it reachable only while the clone keeps it).
+- [ ] Small points from the final review of issues #5/#6 (2026-12-11): compose `${CT_API_TOKEN:?...}` so a missing
+  value stops `docker compose up` (today: a warning, then the refresh fails); a note that `.env` values with `$` need
+  single quotes (true for `env_file` too); the old `refresh-now.sh` error could say "copy the new script"; a missing
+  passphrase logs one error per member login.
 - [ ] Contract run: the measurements (refresh duration, person count, bad-token answer) are not shown in the output.
 - [ ] Contract run: vitest waits 10 s before exiting after network calls ("close timed out").
 - [ ] Better way to share ct-pass-store's sandbox than the lock file + `git archive` copy
