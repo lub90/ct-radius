@@ -211,4 +211,13 @@ describe("login logger", () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(process.platform !== "linux")("a failing write (disk full) never throws into the login", () => {
+    const logger = index.createLogger("/dev/full");
+    expect(() => {
+      logger.info("a line that can't be written");
+      logger.error("another one");
+      logger.flush();
+    }).not.toThrow();
+  });
 });

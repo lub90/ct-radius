@@ -71,6 +71,16 @@ async function safeExit(logger: pino.Logger, code: number) {
  */
 export function createLogger(logPath?: string) {
     const destination = pino.destination({ dest: logPath ?? "./authorize.log", sync: true });
+    // Best effort: a log that can't be written (disk full, file gone) must not turn a login into a Reject or a crash.
+    const write = destination.write.bind(destination);
+    destination.write = (chunk: string) => {
+        try {
+            return write(chunk);
+        } catch {
+            return true;
+        }
+    };
+    destination.on("error", () => {});
 
     return pino(
         {

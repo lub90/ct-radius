@@ -33,6 +33,31 @@ describe('authenticateUser', () => {
     vi.restoreAllMocks();
   });
 
+  describe('a logger that throws (disk full)', () => {
+    const throwingLogger = () => {
+      const fail = () => { throw new Error('ENOSPC: no space left on device, write'); };
+      return { info: fail, warn: fail, error: fail, debug: fail } as any;
+    };
+
+    it('an answer already printed stays the only answer, exit 0', async () => {
+      vi.mocked(CtAuthProvider).mockImplementation(function () {
+        return { authorize: vi.fn().mockResolvedValue(new AcceptResponse()) } as unknown as CtAuthProvider;
+      });
+      expect(await authenticateUser('c.json', 'e', 'user', throwingLogger())).toBe(0);
+      expect(console.log).toHaveBeenCalledTimes(1);
+      expect(console.log).toHaveBeenCalledWith('Auth-Type := Accept');
+    });
+
+    it('an error is answered with one Reject, and the failing log does not escape', async () => {
+      vi.mocked(CtAuthProvider).mockImplementation(function () {
+        return { authorize: vi.fn().mockRejectedValue(new Error('boom')) } as unknown as CtAuthProvider;
+      });
+      expect(await authenticateUser('c.json', 'e', 'user', throwingLogger())).toBe(1);
+      expect(console.log).toHaveBeenCalledTimes(1);
+      expect(console.log).toHaveBeenCalledWith('Auth-Type := Reject');
+    });
+  });
+
   describe('successful authorization', () => {
     it('should handle AcceptResponse', async () => {
       const CtAuthProviderMock = vi.mocked(CtAuthProvider);
