@@ -6,6 +6,10 @@ import type pino from "pino";
 
 type KeyObject = crypto.KeyObject;
 
+
+/** Standard base64 (RFC 4648 section 4) with padding; nothing else, no whitespace inside. */
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
 export class CtPasswordService {
     private readonly pathToPrivateKey: string;
     private readonly privateKeyPwd: string;
@@ -60,14 +64,12 @@ export class CtPasswordService {
             throw new Error("encryptedPwd must be a non-empty string");
         }
 
-        // Expect base64 string
+        // Standard base64 with padding, as the backend sends it (Buffer.from would skip invalid characters)
         const trimmed = encryptedPwd.trim();
-        const encrypted = Buffer.from(trimmed, "base64");
-
-        // Check if decoding was valid base64
-        if (encrypted.length === 0 && trimmed.length > 0) {
+        if (!BASE64.test(trimmed)) {
             throw new Error("Encrypted password is not valid base64");
         }
+        const encrypted = Buffer.from(trimmed, "base64");
 
 
         const plain = await this._decrypt(encrypted);

@@ -198,6 +198,24 @@ describe("CtPasswordService", () => {
     await expect(instance.decryptPwd(null as any)).rejects.toThrow();
   });
 
+  it.each([
+    ["a character outside base64", "abc$defg"],
+    ["a length that is not a multiple of 4", "abcde"],
+    ["padding in the middle", "ab=cdefg"],
+    ["base64url characters", "ab-_cdef"],
+    ["whitespace inside", "abcd efgh"],
+  ])("decryptPwd rejects %s with the base64 message (before any decryption)", async (_what, input) => {
+    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+    await expect(instance.decryptPwd(input)).rejects.toThrow("Encrypted password is not valid base64");
+  });
+
+  it("decryptPwd accepts the backend's padded base64 with surrounding whitespace", async () => {
+    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+    const enc = encryptWithPublic("padded!");
+    expect(enc).toMatch(/=$/);
+    await expect(instance.decryptPwd(`  ${enc}\n`)).resolves.toBe("padded!");
+  });
+
 
 
 
