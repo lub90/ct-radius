@@ -1,4 +1,4 @@
-// Limits on a login's refresh (design 5.2-5.3): a backoff after a failure, a deadline per refresh,
+// Limits on a login's refresh (a login refreshes only a missing, stale or outdated snapshot): a backoff after a failure, a deadline per refresh,
 // and a budget shared by all refreshes of one login process.
 import type Keyv from "keyv";
 import type pino from "pino";
@@ -8,7 +8,7 @@ const FAILED_KEY = "lastFailedAttemptAt";
 
 /**
  * When the last refresh failed, kept in the cache file so every login process sees it. Logins
- * don't start a refresh for a while after a failure (design 5.2: a failing ChurchTools must not
+ * don't start a refresh for a while after a failure (a failing ChurchTools must not
  * cost every login a full, failing download); the refresh job ignores it.
  */
 export class RefreshFailureRecord {

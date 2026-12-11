@@ -74,11 +74,11 @@ server default {
         # }
     }
 
-    # Accounting phase: log usage data
+    # Accounting phase: ct-radius doesn't use accounting data. `ok` makes FreeRADIUS answer the access points'
+    # Accounting-Requests (otherwise they retry); `detail`, `unix` and `exec` are gone: nothing read their files, and
+    # they grew in the container without rotation.
     accounting {
-        detail
-        unix
-        exec
+        ok
         attr_filter.accounting_response
 
         # CtRADIUS: Not used — SQL accounting disabled

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * BACKEND CONFIG (timeout + username_field_name)
+ * The username field, the decryption key and the ct-pass-store backend (passphrases and token come from .env)
  */
 const CredentialsConfigSchema = z.object({
 
@@ -87,13 +87,10 @@ const VlanMappingSchema = z.object({
  * FULL MODULE CONFIG (flattened)
  */
 export const CtGroupsConfigSchema = z.object({
-  // formerly basic.wifi_access_groups
   wifiAccessGroups: z.array(z.number().int().nonnegative()).default([]),
 
-  // formerly basic.include_assignment_groups_in_access_groups
   includeAssignmentGroupsInAccessGroups: z.boolean().default(false),
 
-  // formerly basic.path_to_cache_file
   pathToCacheFile: z.string().refine(
     (val) => val.endsWith(".sqlite"),
     "cachePath must end with .sqlite"

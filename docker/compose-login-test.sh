@@ -6,12 +6,13 @@
 #   1 a member with a VLAN is accepted, with the VLAN attributes   3 an unknown user is rejected
 #   2 a wrong password is rejected                                 4 a guest is accepted, with the guest VLAN
 # Afterwards:
-#   5 the ct-radius-refresh service loaded both lists into the cache volume (files of uid 65998, mode 600)
-#   6 its healthcheck turns healthy
-#   7 with the fakes' ChurchTools down it turns unhealthy once the lists are older than the limit, and a manual refresh
+#   5 an Accounting-Request (radclient) is answered, and FreeRADIUS writes no accounting files
+#   6 the ct-radius-refresh service loaded both lists into the cache volume (files of uid 65998, mode 600)
+#   7 its healthcheck turns healthy
+#   8 with the fakes' ChurchTools down it turns unhealthy once the lists are older than the limit, and a manual refresh
 #     (refresh-now.sh) fails
-#   8 with ChurchTools back, the manual refresh succeeds and the service turns healthy again
-#   9 no secret value of the run and no NT hash of a password is in radius.log, authorize.log, the container logs,
+#   9 with ChurchTools back, the manual refresh succeeds and the service turns healthy again
+#  10 no secret value of the run and no NT hash of a password is in radius.log, authorize.log, the container logs,
 #     the healthcheck output or the manual refreshes' output
 # The override shortens the healthcheck to a 1 minute limit, checked every 3 s; its command is the shipped one plus
 # --max-age-minutes (the script checks that).
@@ -248,7 +249,7 @@ for _ in $(seq 1 60); do
 done
 root_cat radius.log | grep -q "Ready to process requests" || fail start "FreeRADIUS did not become ready"
 
-# 6) Logins
+# 6) Logins (checks 1-4)
 # shellcheck source=../freeradius-configs/tests/eapol-lib.sh
 . "$REPO/freeradius-configs/tests/eapol-lib.sh"
 EAP_WORK="$WORK"; EAP_CA="$CERTS/ca.pem"; EAP_SECRET="$RADIUS_SECRET"
@@ -266,7 +267,19 @@ login "$(user guestValid)" "$(secret guestPassword1)"; check_login 4 SUCCESS "$G
 echo "OK   4  guest accepted with VLAN $GUEST_VLAN"
 OUT=""
 
-# 7) The refresh service loaded both lists into the cache volume, as the service user, owner-only
+# Check 5: accounting from an access point gets its answer, and FreeRADIUS writes no accounting files (they would grow
+#    without rotation). radclient runs in the server container (host network); the secret goes through a file.
+ACCT="$(printf '%s' "$RADIUS_SECRET" | docker exec -i "$SERVER_CONTAINER" sh -c '
+  umask 077; cat > /tmp/acct-secret
+  printf "User-Name = \"acct-probe\"\nAcct-Status-Type = Start\nAcct-Session-Id = \"probe-1\"\nNAS-IP-Address = 127.0.0.1\n" \
+    | radclient -r 1 -t 3 -S /tmp/acct-secret 127.0.0.1:1813 acct; rc=$?; rm -f /tmp/acct-secret; exit $rc' 2>&1)" \
+  || fail 5 "no Accounting-Response: $ACCT"
+grep -q 'Accounting-Response' <<<"$ACCT" || fail 5 "no Accounting-Response: $ACCT"
+docker exec "$SERVER_CONTAINER" sh -c 'test ! -e /var/log/freeradius/radacct' \
+  || fail 5 "FreeRADIUS wrote accounting files to /var/log/freeradius/radacct"
+echo "OK   5  accounting answered, no accounting files written"
+
+# Check 6: the refresh service loaded both lists into the cache volume, as the service user, owner-only
 for _ in $(seq 1 60); do
   logs="$(docker logs "$REFRESH_CONTAINER" 2>&1)"
   grep -qF 'Refresh of module ct-groups succeeded' <<<"$logs" && grep -qF 'Refresh of module ct-guests succeeded' <<<"$logs" && break
@@ -280,9 +293,9 @@ while read -r name uid mode; do
   [ "$uid" = "$SVC_UID" ] || fail refresh "$name belongs to uid $uid, not $SVC_UID"
   case "$mode" in [0-7]00) ;; *) fail refresh "$name has mode $mode (readable by others)" ;; esac
 done <<<"$files"
-echo "OK   5  ct-radius-refresh wrote both snapshots (uid $SVC_UID, owner-only)"
+echo "OK   6  ct-radius-refresh wrote both snapshots (uid $SVC_UID, owner-only)"
 
-# 6-8) The healthcheck of ct-radius-refresh
+# Checks 7-9: the healthcheck of ct-radius-refresh
 health() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$REFRESH_CONTAINER" 2>/dev/null; }
 wait_health() { # $1 wanted status, $2 seconds, $3 check
   local _
@@ -305,24 +318,24 @@ refresh_now() {
 }
 : > "$WORK/refresh-now.out"
 
-wait_health healthy 120 6
-echo "OK   6  ct-radius-refresh is healthy"
+wait_health healthy 120 7
+echo "OK   7  ct-radius-refresh is healthy"
 
 ct_down true
-wait_health unhealthy 150 7
-refresh_now && { ct_down false; fail 7 "the manual refresh succeeded although ChurchTools was down"; }
+wait_health unhealthy 150 8
+refresh_now && { ct_down false; fail 8 "the manual refresh succeeded although ChurchTools was down"; }
 sleep 6
-[ "$(health)" = unhealthy ] || { ct_down false; fail 7 "ct-radius-refresh turned '$(health)' after a failed refresh"; }
+[ "$(health)" = unhealthy ] || { ct_down false; fail 8 "ct-radius-refresh turned '$(health)' after a failed refresh"; }
 grep -qF 'Refresh of module ct-groups failed' "$WORK/refresh-now.out" || {
-  ct_down false; tail -5 "$WORK/refresh-now.out" | cut -c1-300; fail 7 "the manual refresh did not report the failure"; }
-echo "OK   7  ChurchTools down: unhealthy once the lists are older than the limit; the manual refresh fails"
+  ct_down false; tail -5 "$WORK/refresh-now.out" | cut -c1-300; fail 8 "the manual refresh did not report the failure"; }
+echo "OK   8  ChurchTools down: unhealthy once the lists are older than the limit; the manual refresh fails"
 
 ct_down false
-refresh_now || fail 8 "the manual refresh failed with ChurchTools back"
-wait_health healthy 30 8
-echo "OK   8  ChurchTools back: the manual refresh succeeds, healthy again"
+refresh_now || fail 9 "the manual refresh failed with ChurchTools back"
+wait_health healthy 30 9
+echo "OK   9  ChurchTools back: the manual refresh succeeds, healthy again"
 
-# 9) Secret guard: no secret value and no NT hash in radius.log, authorize.log, the container logs, the healthcheck
+# Check 10, secret guard: no secret value and no NT hash in radius.log, authorize.log, the container logs, the healthcheck
 #    output and the manual refreshes' output
 SENTINELS="$("$NODE" -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
   for (const [n,v] of Object.entries(j.secrets)) console.log(n+"\t"+v);
@@ -342,5 +355,5 @@ for source in radius.log authorize.log "$SERVER_CONTAINER" "$REFRESH_CONTAINER" 
   done <<<"$SENTINELS"
 done
 [ "$hits" -eq 0 ] || exit 1
-echo "OK   9  no secret in radius.log, authorize.log, the container logs, the healthcheck or refresh output"
-echo "All 9 container checks passed."
+echo "OK   10 no secret in radius.log, authorize.log, the container logs, the healthcheck or refresh output"
+echo "All 10 container checks passed."

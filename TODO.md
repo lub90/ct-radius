@@ -1,7 +1,7 @@
 # TODO
 
 Open work on `feature/backend-cleanup`. Work stays on this branch; `main` is merged much later, once everything here
-works. Last updated 2026-12-05.
+works. Last updated 2026-12-11.
 
 ## Security
 
@@ -88,7 +88,8 @@ works. Last updated 2026-12-05.
 - [ ] Refresh button in the ctradius extension (an admin without server access triggers a refresh; e.g. the
   extension stores a request time, the refresh service checks it about every minute): GitHub issue #3, low priority.
 - [ ] Fewer ChurchTools calls (with the owner's to-do): `/persons` pages are fetched one after another.
-- [ ] One run against the deployed ct-pass-store backend (so far only its local sandbox).
+- [ ] **Go-live blocker:** one run against the deployed ct-pass-store backend of the test instance (allowed
+  2026-12-11; never the production instance). So far only its local sandbox; the backend's latency feeds into the login time budget.
 - [x] The service user right "view" on the ct-radius extension is in `docs/setup.md` as a requirement, also without
   guests (2026-12-05). Superseded 2026-12-06: only needed with guests (see "No refresh for unknown names").
 - [x] Measured on jeremia (2026-12-06, the service user's own ctradius grants removed for the run and restored,
@@ -97,16 +98,61 @@ works. Last updated 2026-12-05.
   category rights. Without the category rights too, the categories list is empty and values answer 401 naming
   `view custom data`. The refresh fails at the module step, and the log line carries ChurchTools' message;
   `docs/setup.md` says that a 401 there means a missing right. (ct-utils' docs say 403 for values: worth a note there.)
-- [x] Migration from the version on `main`: not needed (decided 2026-12-06 by the owner).
+- [x] Migration from the version on `main`: no migration tooling needed (decided 2026-12-06 by the owner); `docs/setup.md`
+  keeps one ordered upgrade checklist for installations of that version.
 - [x] `ct-groups` without the ctradius extension: no longer needs it (2026-12-06, follows from the item "No refresh
   for unknown names").
 
 ## Review
 
-- [ ] **Architecture, documentation and specs review** of the whole branch: does the architecture still fit after
-  backend cleanup, fewer ChurchTools calls, guest fixes, test layers, frontend rework and contract credentials; are
-  `README.md`, `docs/*.md` and the extension docs correct and complete; are the specs under `docs/superpowers/specs/`
-  up to date with what was built, or marked as superseded.
+- [x] **Architecture and documentation review** of the whole branch (2026-12-11, three independent reviewers:
+  healthcheck, architecture, documentation). Fixed: a failing log write turned logins into Rejects (disk full);
+  ct-groups kept every ChurchTools person, so a non-member shadowed a guest of the same name; a failed cleanup failed a
+  successful refresh; FreeRADIUS accounting wrote unrotated files; the documentation findings (upgrade checklist,
+  README claims and roadmap, prerequisites, device configuration, certificate lifetime, log rotation and more). The
+  proposals that change design or operator behaviour are below, for the owner.
+- [x] Specs under `docs/superpowers/specs/` are historical records of what was decided when; the parts that were
+  superseded later say so at their top.
+
+## Decisions before production (from the architecture review, for the owner)
+
+Each item: the finding, the options, a recommendation. Nothing here is implemented yet.
+
+- [ ] **Memory per login on a Raspberry Pi.** Every login is its own Node process (~90 MB RSS); FreeRADIUS' stock
+  thread pool allows up to 32 at once (~2.8 GB), and FreeRADIUS' answer cache is empty after a restart, so an access
+  point reboot can start dozens at once. Options: (a) a `thread pool` override with `max_servers` 6-8 in the image,
+  measured on a Pi; (b) later a resident Node service in the server container (FreeRADIUS `rest` module to
+  localhost), which also removes ~245 ms of imports per login. Recommendation: (a) with the Pi build; (b) instead of
+  "Faster logins, step 2".
+- [ ] **The refresh service gets every secret.** The ct-groups schema requires both key passphrases (and an unused
+  `credentials.apiToken`), so `refresh` and `health` need them, and the refresh container mounts
+  `machine-client.pem` it never reads. Option: check the password part lazily in `getPasswordService`, drop
+  `credentials.apiToken`, give the refresh service only `CT_SERVER_URL`/`CT_API_TOKEN` and no key mount.
+  Recommendation: do it before the first production install (smaller blast radius of the refresh container).
+- [ ] **A cache path outside `/ct-radius/cache/` only warns.** An installation upgraded with an old `config.json` gets a
+  refresh service and healthcheck that say healthy while logins keep private snapshots in the server container.
+  Option: make it an error in `refresh` and `health` when running in the container (e.g. when `/ct-radius/cache`
+  exists). Recommendation: do it.
+- [ ] **Drop the login-path refresh.** Since logins never refresh for unknown names, the refresh service owns
+  freshness. Logins would only read: a stale snapshot is used and logged, a missing one rejects. Removes
+  `LoginRefreshLimits`, half of `SnapshotCache`, the lock handling in logins and the ChurchTools token from the
+  network-facing container. Cost: after a config change, logins wait for the next refresh (or `refresh-now.sh`).
+  Recommendation: yes, together with the secrets split.
+- [ ] **Login time budget vs the backend call.** Worst case ~0.3 s start + 6 s refresh + 3 s backend is close to
+  FreeRADIUS' 10 s kill and past typical access point timeouts. Solved by dropping the login-path refresh; otherwise
+  give the refresh budget 6 s minus the backend timeout.
+- [ ] **Config typos are ignored.** Unknown keys are dropped silently (`vlanMaping` would drop every VLAN assignment).
+  Option: strict schemas with the deprecated keys listed, and a warning for a module block not listed in `modules`.
+  Recommendation: do it; it can reject configs that work today, so with a release note.
+- [ ] **One structured line per login** (`user`, `module`, `decision`, `vlan`) instead of "Forwarded response to user
+  X"; guest errors are logged twice today.
+- [ ] **Smaller code cleanups:** the config key `backendConfig` means ChurchTools while "backend" means ct-pass-store
+  everywhere else; `Config.ts` uses `in` on parsed JSON without checking it is an object; the decryption passphrase is
+  trimmed, the machine-key passphrase not; `isEncryptedPrivateKey` calls any unparsable file "encrypted"; dead code
+  (`AcceptResponse`/`AuthType`, `UserData.ts`, duplicate client/logger checks); three logger factories; username
+  normalisation in five places; a removal date for `cacheTimeout`/`unknownNameSeconds`.
+- [ ] **Tag the versions at the merge:** server `v1.1.0` and `extension-v1.0.0` (docs name these versions; no tag
+  exists yet).
 
 ## Tests and tooling (smaller)
 
@@ -133,4 +179,5 @@ works. Last updated 2026-12-05.
 - [ ] Two old stashes (January 2026) on `feature/convertToTypescript`: look at them, then drop or keep.
 - [ ] Branches `feature/ct-guests`, `feature/vpn`, `feature/convertToTypescript`: still needed?
 - [ ] Pushed history still holds an absolute home path (commits `879d804`, `b75565f`); rewriting it is the owner's call.
+- [x] The stale prompt file `commands` at the root is deleted (it described an old ct-guests design).
 - [ ] Later: merge into `main`.

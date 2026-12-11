@@ -96,7 +96,7 @@ const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(Strin
 
 /**
  * A whole-list cache in one SQLite file, shared by the login processes and the refresh job
- * (design 5.2-5.3). The snapshot is one key, so a refresh replaces it in a single write and only
+ * (docs/ct-groups.md, "How the data is loaded"). The snapshot is one key, so a refresh replaces it in a single write and only
  * after `load` succeeded. A name that isn't in it is not found: a login never refreshes for an unknown name (anyone in
  * reach of the WiFi can send any name, and each would cost a full load of ChurchTools). New names arrive with the
  * refresh job, which can also be started by hand.
@@ -139,7 +139,7 @@ export class SnapshotCache<T> {
   }
 
   /**
-   * The login path (design 5.2). Resolves `undefined` for "not found". Refreshes only when there is no snapshot or it
+   * The login path. Resolves `undefined` for "not found". Refreshes only when there is no snapshot or it
    * is stale (too old, or built for another config), never because a name is missing.
    */
   async lookup(rawName: string): Promise<T | undefined> {

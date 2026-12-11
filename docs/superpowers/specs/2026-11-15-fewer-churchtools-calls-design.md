@@ -1,5 +1,9 @@
 # ct-radius: fewer ChurchTools calls per login (Design)
 
+> **Superseded in part (2026-12-06):** logins no longer refresh for an unknown name, and the unknown-name marks
+> (`unknownNameSeconds`) are gone; see `docs/ct-groups.md`, "How the data is loaded". Since 2026-12-11 the ct-groups
+> snapshot holds members of configured groups only.
+
 > Status: draft for review, 2026-11-15. Branch `feature/backend-cleanup`, second part after
 > [2026-11-15-backend-cleanup-design.md](2026-11-15-backend-cleanup-design.md) (section 8 listed this as the owner's
 > follow-up). Part one is built: FreeRADIUS runs ct-radius once per login behind a 15-minute answer cache, and
