@@ -5,8 +5,16 @@
 # eapol_test (PEAP/MSCHAPv2) from this host:
 #   1 a member with a VLAN is accepted, with the VLAN attributes   3 an unknown user is rejected
 #   2 a wrong password is rejected                                 4 a guest is accepted, with the guest VLAN
-# Afterwards: the ct-radius-refresh service loaded both lists into the cache volume (files of uid 65998, mode 600),
-# and no secret value of the run and no NT hash of a password is in radius.log, authorize.log or the container logs.
+# Afterwards:
+#   5 the ct-radius-refresh service loaded both lists into the cache volume (files of uid 65998, mode 600)
+#   6 its healthcheck turns healthy
+#   7 with the fakes' ChurchTools down it turns unhealthy once the lists are older than the limit, and a manual refresh
+#     (refresh-now.sh) fails
+#   8 with ChurchTools back, the manual refresh succeeds and the service turns healthy again
+#   9 no secret value of the run and no NT hash of a password is in radius.log, authorize.log, the container logs,
+#     the healthcheck output or the manual refreshes' output
+# The override shortens the healthcheck to a 1 minute limit, checked every 3 s; its command is the shipped one plus
+# --max-age-minutes (the script checks that).
 #
 # ChurchTools and the ct-pass-store backend are the local fakes (typescript/tests/e2e/fakeServices.ts); nothing else
 # is contacted. Because the fakes use a throw-away CA and logins trust only public CAs (#1), a test-only
@@ -191,8 +199,12 @@ sed "s#\`$EXEC #\`/usr/bin/env NODE_EXTRA_CA_CERTS=/ct-radius/fakes-ca.pem $EXEC
 diff <(sed 's#/usr/bin/env NODE_EXTRA_CA_CERTS=/ct-radius/fakes-ca.pem ##' "$OP/inner-tunnel.test") \
   "$REPO/freeradius-configs/inner-tunnel" > /dev/null || { echo "inner-tunnel.test differs by more than the CA variable"; exit 1; }
 chmod 644 "$OP/fakes-ca.pem" "$OP/inner-tunnel.test"
-cat > "$OP/docker-compose.override.yml" <<'EOY'
-# Test only (docker/compose-login-test.sh): the fakes' CA, host network
+# The healthcheck: the shipped command plus a short limit (1 minute instead of 45)
+SHIPPED_TEST="$(sed -n 's/^      test: \(\[.*"health".*\]\)$/\1/p' "$OP/docker-compose.yml")"
+[ "$(grep -c '"health"' <<<"$SHIPPED_TEST")" -eq 1 ] || { echo "no single healthcheck test line in docker-compose.yml"; exit 1; }
+HEALTH_TEST="$("$NODE" -e 'console.log(JSON.stringify([...JSON.parse(process.argv[1]), "--max-age-minutes", "1"]).replace(/,/g, ", "))' "$SHIPPED_TEST")"
+cat > "$OP/docker-compose.override.yml" <<EOY
+# Test only (docker/compose-login-test.sh): the fakes' CA, host network, a short healthcheck
 services:
   ct-radius-server:
     network_mode: host
@@ -206,6 +218,11 @@ services:
       NODE_EXTRA_CA_CERTS: /ct-radius/fakes-ca.pem
     volumes:
       - './fakes-ca.pem:/ct-radius/fakes-ca.pem:ro'
+    healthcheck:
+      test: $HEALTH_TEST
+      interval: 3s
+      start_period: 0s
+      retries: 1
 EOY
 
 # 4) set-permissions.sh, as the operator runs it (it calls sudo itself)
@@ -263,19 +280,62 @@ while read -r name uid mode; do
 done <<<"$files"
 echo "OK   5  ct-radius-refresh wrote both snapshots (uid $SVC_UID, owner-only)"
 
-# 8) Secret guard: no secret value and no NT hash in radius.log, authorize.log or the container logs
+# 6-8) The healthcheck of ct-radius-refresh
+health() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$REFRESH_CONTAINER" 2>/dev/null; }
+wait_health() { # $1 wanted status, $2 seconds, $3 check
+  local _
+  for _ in $(seq 1 "$2"); do [ "$(health)" = "$1" ] && return 0; sleep 1; done
+  fail "$3" "ct-radius-refresh is '$(health)', not '$1', after $2 s"
+}
+ct_down() { # $1 true|false
+  "$NODE" -e 'fetch(process.argv[1] + "/down", {method: "POST", headers: {"content-type": "application/json"},
+    body: JSON.stringify({service: "ct", down: process.argv[2] === "true"})}).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))' \
+    "$CONTROL" "$1" || fail health "switching the fake ChurchTools failed"
+}
+# The operator's manual refresh: refresh-now.sh with sudo; in container mode its command through compose (docker:cli
+# has no bash). Its output is kept for the secret guard.
+refresh_now() {
+  if [ "$ROOT" = sudo ]; then (cd "$OP" && sudo ./refresh-now.sh)
+  else compose exec -T ct-radius-refresh node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/.env
+  fi >> "$WORK/refresh-now.out" 2>&1
+}
+: > "$WORK/refresh-now.out"
+
+wait_health healthy 120 6
+echo "OK   6  ct-radius-refresh is healthy"
+
+ct_down true
+wait_health unhealthy 150 7
+refresh_now && { ct_down false; fail 7 "the manual refresh succeeded although ChurchTools was down"; }
+sleep 6
+[ "$(health)" = unhealthy ] || { ct_down false; fail 7 "ct-radius-refresh turned '$(health)' after a failed refresh"; }
+grep -qF 'Refresh of module ct-groups failed' "$WORK/refresh-now.out" || { ct_down false; fail 7 "the manual refresh did not report the failure"; }
+echo "OK   7  ChurchTools down: unhealthy once the lists are older than the limit; the manual refresh fails"
+
+ct_down false
+refresh_now || fail 8 "the manual refresh failed with ChurchTools back"
+wait_health healthy 30 8
+echo "OK   8  ChurchTools back: the manual refresh succeeds, healthy again"
+
+# 9) Secret guard: no secret value and no NT hash in radius.log, authorize.log, the container logs, the healthcheck
+#    output and the manual refreshes' output
 SENTINELS="$("$NODE" -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
   for (const [n,v] of Object.entries(j.secrets)) console.log(n+"\t"+v);
   for (const [n,v] of Object.entries(j.ntHashes)) console.log(n+" (NT hash)\t"+v);' "$RUN/sentinels.json")"
 SENTINELS+=$'\n'"CT_RADIUS_PRIVATE_SERVER_KEY_PWD"$'\t'"$SERVER_KEY_PWD"$'\n'"RADIUS shared secret"$'\t'"$RADIUS_SECRET"
 hits=0
-for source in radius.log authorize.log "$SERVER_CONTAINER" "$REFRESH_CONTAINER"; do
-  case "$source" in *.log) text="$(root_cat "$source")" ;; *) text="$(docker logs "$source" 2>&1)" ;; esac
+for source in radius.log authorize.log "$SERVER_CONTAINER" "$REFRESH_CONTAINER" healthcheck refresh-now; do
+  case "$source" in
+    *.log) text="$(root_cat "$source")" ;;
+    healthcheck) text="$(docker inspect -f '{{json .State.Health.Log}}' "$REFRESH_CONTAINER")" ;;
+    refresh-now) text="$(cat "$WORK/refresh-now.out")" ;;
+    *) text="$(docker logs "$source" 2>&1)" ;;
+  esac
   [ -n "$text" ] || { [ "$source" = "$SERVER_CONTAINER" ] && continue; fail secrets "$source is empty, the guard would see nothing"; }
   while IFS=$'\t' read -r name value; do
     if grep -aqiF -e "$value" <<<"$text"; then echo "FAIL secrets: '$name' found in $source"; hits=1; fi
   done <<<"$SENTINELS"
 done
 [ "$hits" -eq 0 ] || exit 1
-echo "OK   6  no secret in radius.log, authorize.log or the container logs"
-echo "All 6 container checks passed."
+echo "OK   9  no secret in radius.log, authorize.log, the container logs, the healthcheck or refresh output"
+echo "All 9 container checks passed."

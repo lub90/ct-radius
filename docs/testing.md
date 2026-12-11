@@ -13,7 +13,7 @@ hand.
 | FreeRADIUS end to end | the login path with the real build of ct-radius against local fakes (12 scenarios, every ct-radius run under 8 s, no secret in any log, snapshot files owner-only) | `bash freeradius-configs/tests/run-eap-tests.sh --real` | CI |
 | Extension | typecheck, rule tests, view tests under jsdom, build and build check | `cd extension && npx tsc --noEmit && npm test && npm run build` | CI |
 | Docker image | the image builds for amd64 and arm64, has the pinned Node, FreeRADIUS 3.2, uid 65998, a working `keygen`; the build context holds only the allowlisted files | `docker/check-build-context.sh`, `setup/build-docker.sh`, `docker/smoke-test.sh ct-radius-server:latest` | CI (`docker.yml`) |
-| Compose setup | the shipped setup as `docs/setup.md` builds it (`generate-necessary-files.sh`, `keygen` in the image, `set-permissions.sh`, `docker compose up`): a member with VLAN and a guest log in, a wrong password and an unknown user are rejected, `ct-radius-refresh` writes both snapshots (uid 65998, owner-only), no secret in `radius.log`, `authorize.log` or the container logs | `docker/compose-login-test.sh` | CI (`docker.yml`, amd64) |
+| Compose setup | the shipped setup as `docs/setup.md` builds it (`generate-necessary-files.sh`, `keygen` in the image, `set-permissions.sh`, `docker compose up`): a member with VLAN and a guest log in, a wrong password and an unknown user are rejected, `ct-radius-refresh` writes both snapshots (uid 65998, owner-only), its healthcheck turns healthy, unhealthy when the lists age with ChurchTools down (a manual refresh fails), healthy again after `refresh-now.sh`; no secret in `radius.log`, `authorize.log`, the container logs or the healthcheck and refresh output | `docker/compose-login-test.sh` | CI (`docker.yml`, amd64) |
 | Secret scan | gitleaks over the whole history | `gitleaks git --config .gitleaks.toml --redact` | CI, and the pre-commit hook |
 | Privacy check | no private host or test person's name in a commit | `node scripts/check-private.mjs --staged` | the pre-commit hook; CI runs only its built-in pattern |
 | Contract run | the same client code against a real ChurchTools instance with a local ct-pass-store backend | `cd typescript && npm run test:contract` | by hand only |
@@ -66,7 +66,9 @@ group can run it. `KEEP=1` keeps the folder and the containers after a failure.
 
 The fakes use a throw-away CA, and logins trust public CAs only ([#1](https://github.com/lub90/ct-radius/issues/1)).
 A test-only `docker-compose.override.yml` therefore mounts that CA and an `inner-tunnel` whose exec lines differ from
-the shipped one only by `NODE_EXTRA_CA_CERTS` (the script checks that); everything else is the shipped setup.
+the shipped one only by `NODE_EXTRA_CA_CERTS` (the script checks that). It also shortens the healthcheck of
+`ct-radius-refresh` (limit 1 minute instead of 45, a check every 3 s, no start period); its command is the shipped one
+plus `--max-age-minutes`. Everything else is the shipped setup.
 
 ## The contract run
 
