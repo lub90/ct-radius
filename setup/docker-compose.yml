@@ -42,8 +42,8 @@ services:
       - 'ct-radius-cache:/ct-radius/cache'
     restart: unless-stopped
     # Unhealthy when a module's list is missing, was made for another config (e.g. changed groups) or is older than
-    # 45 minutes (two refreshes in a row failed). Docker only reports it (`sudo docker compose ps`); see docs/setup.md,
-    # "Is the refresh working?". The first check counts 5 minutes after a start.
+    # 45 minutes (about three refreshes in a row failed). Docker only reports it (`sudo docker compose ps`); see
+    # docs/setup.md, "Is the refresh working?". Failed checks in the first 5 minutes after a start don't count.
     healthcheck:
       test: ["CMD", "node", "/ct-radius/dist/index.js", "health", "--config", "/ct-radius/config.json", "--env", "/ct-radius/.env"]
       interval: 5m

@@ -16,7 +16,7 @@ it.
 - `ct-radius-refresh` becomes `unhealthy` when, for any configured module, the snapshot
   - is missing,
   - was made for another config (the module's `isCurrent` check is false, e.g. changed groups), or
-  - is older than 45 minutes (two refreshes in a row failed).
+  - is older than 45 minutes (about three refreshes in a row failed; the first version of this spec said two).
 - After a (re)start the service has 5 minutes before a failed check counts.
 - The check never calls ChurchTools or the backend, and prints no secret.
 - Operators can read the status and know what to do.

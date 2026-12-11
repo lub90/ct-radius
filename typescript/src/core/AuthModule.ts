@@ -13,6 +13,6 @@ export interface AuthModule {
   /** Reloads the module's cached data from ChurchTools (called by the refresh job). */
   refresh?(): Promise<void>;
 
-  /** The state of the module's stored snapshot, for the health command (reads only, no ChurchTools call). */
+  /** The state of the module's stored snapshot, for the health command (no ChurchTools call, no refresh). */
   snapshotStatus?(): Promise<SnapshotStatus>;
 }

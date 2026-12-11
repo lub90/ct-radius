@@ -138,12 +138,14 @@ done
 SERVER_KEY_PWD="Snt-serverkey-$(openssl rand -hex 12)"
 RADIUS_SECRET="Snt-radius-$(openssl rand -hex 12)"
 
-# .env: the fakes' values, the server key's passphrase, and container names that can't clash with an installation.
+# .env: the fakes' values, the server key's passphrase, and container and project names that can't clash with an
+# installation (refresh-now.sh runs `docker compose` without -p, so the project name must come from .env).
 # Written into the file generate-necessary-files.sh created (mode 600), so the mode stays.
 cat "$RUN/.env" - > "$OP/.env" <<EOE
 CT_RADIUS_PRIVATE_SERVER_KEY_PWD="$SERVER_KEY_PWD"
 CT_RADIUS_SERVER_CONTAINER=$SERVER_CONTAINER
 CT_RADIUS_REFRESH_CONTAINER=$REFRESH_CONTAINER
+COMPOSE_PROJECT_NAME=$PROJECT
 EOE
 
 # config.json: the fakes' config with the paths inside the container
@@ -292,11 +294,13 @@ ct_down() { # $1 true|false
     body: JSON.stringify({service: "ct", down: process.argv[2] === "true"})}).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))' \
     "$CONTROL" "$1" || fail health "switching the fake ChurchTools failed"
 }
-# The operator's manual refresh: refresh-now.sh with sudo; in container mode its command through compose (docker:cli
-# has no bash). Its output is kept for the secret guard.
+# The operator's manual refresh: refresh-now.sh with sudo; in container mode its command through docker:cli (no
+# bash there), like the script without -p. Its output is kept for the secret guard.
 refresh_now() {
   if [ "$ROOT" = sudo ]; then (cd "$OP" && sudo ./refresh-now.sh)
-  else compose exec -T ct-radius-refresh node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/.env
+  else # what refresh-now.sh runs, also without -p
+    docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$OP:$OP" -w "$OP" docker:cli \
+      compose exec -T ct-radius-refresh node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/.env
   fi >> "$WORK/refresh-now.out" 2>&1
 }
 : > "$WORK/refresh-now.out"
@@ -309,7 +313,8 @@ wait_health unhealthy 150 7
 refresh_now && { ct_down false; fail 7 "the manual refresh succeeded although ChurchTools was down"; }
 sleep 6
 [ "$(health)" = unhealthy ] || { ct_down false; fail 7 "ct-radius-refresh turned '$(health)' after a failed refresh"; }
-grep -qF 'Refresh of module ct-groups failed' "$WORK/refresh-now.out" || { ct_down false; fail 7 "the manual refresh did not report the failure"; }
+grep -qF 'Refresh of module ct-groups failed' "$WORK/refresh-now.out" || {
+  ct_down false; tail -5 "$WORK/refresh-now.out" | cut -c1-300; fail 7 "the manual refresh did not report the failure"; }
 echo "OK   7  ChurchTools down: unhealthy once the lists are older than the limit; the manual refresh fails"
 
 ct_down false

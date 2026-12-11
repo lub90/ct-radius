@@ -4,8 +4,8 @@ import { CtAuthProvider } from "./core/CtAuthProvider.js";
 import type { SnapshotStatus } from "./core/cache/SnapshotCache.js";
 
 /**
- * A snapshot older than this means the refresh service failed twice in a row (it refreshes every 15 minutes,
- * setup/docker-compose.yml). The healthcheck of ct-radius-refresh then reports the service as unhealthy.
+ * A snapshot older than this means no refresh succeeded for 45 minutes: the service refreshes, then sleeps 15
+ * minutes (setup/docker-compose.yml), so about three refreshes in a row failed. The healthcheck of ct-radius-refresh then reports the service as unhealthy.
  */
 export const DEFAULT_MAX_AGE_MINUTES = 45;
 
@@ -31,7 +31,8 @@ function describe(module: string, status: SnapshotStatus, maxAgeMinutes: number)
 /**
  * Runs `health`; argv are the arguments after the word "health". Reads the stored snapshots only: no ChurchTools or
  * backend call, no refresh, no refresh lock. Returns 0 if every module's snapshot is there, made for this config and
- * not older than --max-age-minutes; 1 otherwise or on an error; 2 for invalid arguments.
+ * not older than --max-age-minutes; 1 otherwise, on an error or a missing or unknown option; 2 for an invalid
+ * --max-age-minutes.
  */
 export async function runHealth(argv: string[]): Promise<number> {
   const program = new Command();

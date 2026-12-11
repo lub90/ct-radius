@@ -185,7 +185,8 @@ export class SnapshotCache<T> {
     throw new Error(`Refreshes of ${this.cachePath} by other processes kept ending without a newer snapshot`);
   }
 
-  /** The stored snapshot's state and age (a createdAt in the future counts as 0). Reads only: never loads or locks. */
+  /** The stored snapshot's state and age (a createdAt in the future counts as 0). Never loads or locks; like every
+   * SnapshotCache it opens the cache file, creating an empty one (mode 600) if it is missing. */
   async status(): Promise<SnapshotStatus> {
     const snapshot = await this.readSnapshot();
     if (!snapshot) return { state: "missing" };

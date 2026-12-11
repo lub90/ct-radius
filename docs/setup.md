@@ -350,9 +350,9 @@ sudo docker compose ps
 
 The `STATUS` of `ct-radius-refresh` ends in:
 
-- `(health: starting)`: in the first 5 minutes after a start, before the first check.
+- `(health: starting)`: after a start, until the first check passes. Failed checks in the first 5 minutes don't count, so a list that is still loading doesn't make the service unhealthy.
 - `(healthy)`: every module's list was loaded at most 45 minutes ago, for the current `config.json`.
-- `(unhealthy)`: a module's list is missing, was loaded for another config (e.g. you changed the groups in `config.json`), or is older than 45 minutes; the service refreshes every 15 minutes, so two refreshes in a row failed. Logins still use the old lists.
+- `(unhealthy)`: a module's list is missing, was loaded for another config (e.g. you changed the groups in `config.json`), or is older than 45 minutes: no refresh succeeded for that long (the service refreshes every 15 minutes, so about three refreshes in a row failed). Logins still use the old lists.
 
 The check runs every 5 minutes and never contacts ChurchTools. If the service is unhealthy:
 
