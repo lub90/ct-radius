@@ -129,10 +129,11 @@ Each item: the finding, the options, a recommendation. Nothing here is implement
   `machine-client.pem` it never reads. Option: check the password part lazily in `getPasswordService`, drop
   `credentials.apiToken`, give the refresh service only `CT_SERVER_URL`/`CT_API_TOKEN` and no key mount.
   Recommendation: do it before the first production install (smaller blast radius of the refresh container).
+  Decided 2026-12-11: do it, GitHub issue #5 (priority high).
 - [ ] **A cache path outside `/ct-radius/cache/` only warns.** An installation upgraded with an old `config.json` gets a
   refresh service and healthcheck that say healthy while logins keep private snapshots in the server container.
   Option: make it an error in `refresh` and `health` when running in the container (e.g. when `/ct-radius/cache`
-  exists). Recommendation: do it.
+  exists). Recommendation: do it. Decided 2026-12-11: GitHub issue #5 (priority high).
 - [ ] **Drop the login-path refresh.** Since logins never refresh for unknown names, the refresh service owns
   freshness. Logins would only read: a stale snapshot is used and logged, a missing one rejects. Removes
   `LoginRefreshLimits`, half of `SnapshotCache`, the lock handling in logins and the ChurchTools token from the
