@@ -12,6 +12,7 @@ import type { UserData } from "./UserData.js";
 import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
 import { PassStoreBackendClient } from "./PassStoreBackendClient.js";
 import { loadMachineKey } from "./MachineToken.js";
+import { field } from "../../field.js";
 
 export class CtGroupsModule implements AuthModule {
   name = "ct-groups";
@@ -23,7 +24,7 @@ export class CtGroupsModule implements AuthModule {
   private directory: SnapshotCache<GroupsEntry> | null;
 
 
-  constructor(churchtoolsClient: ChurchToolsClientType, config: any, logger: pino.Logger) {
+  constructor(churchtoolsClient: ChurchToolsClientType, config: unknown, logger: pino.Logger) {
 
     if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") {
       throw new Error("NODE_TLS_REJECT_UNAUTHORIZED=0 disables certificate checks for the ct-pass-store backend; remove it.");
@@ -55,25 +56,26 @@ export class CtGroupsModule implements AuthModule {
     return this.config.pathToCacheFile;
   }
 
-  private loadConfig(rawConfig: any): CtGroupsConfig {
-    if (rawConfig.credentials?.privateDecryptionKeyPassword !== undefined) {
+  private loadConfig(rawConfig: unknown): CtGroupsConfig {
+    const rawCredentials = field(rawConfig, "credentials");
+    if (field(rawCredentials, "privateDecryptionKeyPassword") !== undefined) {
       throw new Error("privateDecryptionKeyPassword must not be defined in the JSON config file. Use environment variables instead.");
     }
 
-    if (rawConfig.credentials?.apiToken !== undefined) {
+    if (field(rawCredentials, "apiToken") !== undefined) {
       throw new Error("apiToken must not be defined in the JSON config file. Use environment variables instead.");
     }
 
-    if (rawConfig.credentials?.machineClientKeyPassword !== undefined) {
+    if (field(rawCredentials, "machineClientKeyPassword") !== undefined) {
       throw new Error("machineClientKeyPassword must not be defined in the JSON config file. Use environment variables instead.");
     }
 
     // Merge environment variables into the raw config
     const merged = {
-      ...rawConfig,
+      ...(typeof rawConfig === "object" ? rawConfig : {}),
 
       credentials: {
-        ...rawConfig.credentials,
+        ...(typeof rawCredentials === "object" ? rawCredentials : {}),
 
         // An empty value counts as unset (checked at the first member login)
         privateDecryptionKeyPassword:
@@ -124,7 +126,7 @@ export class CtGroupsModule implements AuthModule {
 
 
     // Get user's cleartext password
-    const passwordService = await this.getPasswordService(this.churchtoolsClient);
+    const passwordService = await this.getPasswordService();
     const pwd = await passwordService.getCleartextPwd(userData.id);
 
     if (!pwd) {
@@ -267,7 +269,7 @@ export class CtGroupsModule implements AuthModule {
     return this.directory;
   }
 
-  private async getPasswordService(churchtoolsClient: ChurchToolsClientType): Promise<CtPasswordService> {
+  private async getPasswordService(): Promise<CtPasswordService> {
     if (this.passwordService !== null) {
       return this.passwordService;
     }

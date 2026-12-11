@@ -8,6 +8,12 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 
+/** A JSON fixture, parsed fresh on every call (a shared require() cache would let one test's change leak into the next). */
+function loadJson(p: string) {
+    return JSON.parse(fs.readFileSync(path.resolve(__dirname, p), "utf8"));
+}
+
+
 const tempDirs: string[] = [];
 function makeTempCachePath() {
     const dir = fs.mkdtempSync(join(tmpdir(), "ct-cache-"));
@@ -41,7 +47,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
         process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD = read("privateKey1Passphrase");
         process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD = read("machineKey1Passphrase");
 
-        const base = require("../authorize-fixtures/fullyDefined/config.json");
+        const base = loadJson("../authorize-fixtures/fullyDefined/config.json");
         const cfg = {
             ...base,
             pathToCacheFile: makeTempCachePath(),
@@ -70,7 +76,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
     });
 
     describe("passphrases are checked at the first member login", () => {
-        const base = require("../authorize-fixtures/fullyDefined/config.json");
+        const base = loadJson("../authorize-fixtures/fullyDefined/config.json");
         const member = { username: "ida", id: 42, groups: [1] };
 
         function moduleWithMember(user: unknown) {
@@ -114,7 +120,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
     });
 
     describe("fullyDefined config", () => {
-        const cfg = require("../authorize-fixtures/fullyDefined/config.json");
+        const cfg = loadJson("../authorize-fixtures/fullyDefined/config.json");
         cfg.pathToCacheFile = makeTempCachePath();
 
         it("returns null for unknown user (directory.lookup returns undefined)", async () => {
@@ -214,7 +220,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
             const spyUD = vi.spyOn(mod as any, "getDirectory").mockResolvedValue(userdata as any);
             const spyPwd = vi.spyOn(mod as any, "getPasswordService").mockResolvedValue(pwd as any);
 
-            const res = await mod.authorize(req);
+            await mod.authorize(req);
             expect(userdata.lookup).toHaveBeenCalledWith("hank");
             expect(pwd.getCleartextPwd).toHaveBeenCalledWith(8);
 
@@ -244,7 +250,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
     });
 
     describe("noVlanMapping config", () => {
-        const cfg = require("../authorize-fixtures/noVlanMapping/config.json");
+        const cfg = loadJson("../authorize-fixtures/noVlanMapping/config.json");
         cfg.pathToCacheFile = makeTempCachePath();
 
         it("returns ChallengeResponse without VLAN when no VLAN assigned and none requested", async () => {
@@ -286,7 +292,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
     });
 
     describe("VLAN 0", () => {
-        const base = require("../authorize-fixtures/fullyDefined/config.json");
+        const base = loadJson("../authorize-fixtures/fullyDefined/config.json");
 
         async function run(vlanMapping: any, req: any, groups: number[]) {
             const cfg = { ...base, pathToCacheFile: makeTempCachePath(), vlanMapping };
@@ -324,7 +330,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
     });
 
     describe("defaultOnly config", () => {
-        const cfg = require("../authorize-fixtures/defaultOnly/config.json");
+        const cfg = loadJson("../authorize-fixtures/defaultOnly/config.json");
         cfg.pathToCacheFile = makeTempCachePath();
 
         it("assigns default VLAN when configured and none requested", async () => {
@@ -388,7 +394,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
     });
 
     describe("onlyAssignment config", () => {
-        const cfg = require("../authorize-fixtures/onlyAssignment/config.json");
+        const cfg = loadJson("../authorize-fixtures/onlyAssignment/config.json");
         cfg.pathToCacheFile = makeTempCachePath();
 
         it("assigns VLAN from assignment when applicable", async () => {
@@ -476,7 +482,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
 
     describe("assignmentIfRequested config", () => {
-        const cfg = require("../authorize-fixtures/assignmentIfRequested/config.json");
+        const cfg = loadJson("../authorize-fixtures/assignmentIfRequested/config.json");
         cfg.pathToCacheFile = makeTempCachePath();
 
         it("assigns default VLAN if user has wifi access but no assignment match and no request", async () => {
@@ -597,7 +603,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
     });
 
     describe("assignmentAndDefault config", () => {
-        const cfg = require("../authorize-fixtures/assignmentAndDefault/config.json");
+        const cfg = loadJson("../authorize-fixtures/assignmentAndDefault/config.json");
         cfg.pathToCacheFile = makeTempCachePath();
 
         it("assigns first matching assignment VLAN when user has assignment match", async () => {
@@ -676,7 +682,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
     });
 
     describe("assignmentIfRequestedOnly config", () => {
-        const cfg = require("../authorize-fixtures/assignmentIfRequestedOnly/config.json");
+        const cfg = loadJson("../authorize-fixtures/assignmentIfRequestedOnly/config.json");
         cfg.pathToCacheFile = makeTempCachePath();
 
         it("assigns no VLAN and returns ChallengeResponse when no VLAN requested or matched", async () => {
@@ -750,7 +756,7 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
 
 
     describe("snapshot cache (fake ChurchTools client)", () => {
-        const base = require("../authorize-fixtures/fullyDefined/config.json");
+        const base = loadJson("../authorize-fixtures/fullyDefined/config.json");
 
         function snapshotClient() {
             const getAllPages = vi.fn(async (url: string) => {

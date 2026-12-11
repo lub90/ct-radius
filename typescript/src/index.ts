@@ -1,4 +1,4 @@
-import { Command, type OptionValues } from "commander";
+import { Command } from "commander";
 import pino from "pino";
 import { authenticateUser } from "./authenticateUser.js";
 import { runKeygen } from "./keygen.js";

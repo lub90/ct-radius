@@ -111,7 +111,7 @@ describe("CtAuthProvider constructor", () => {
             }
         });
 
-        const provider = new CtAuthProvider("config.json", "envfile", fakeLogger);
+        new CtAuthProvider("config.json", "envfile", fakeLogger);
 
         expect(Config).toHaveBeenCalledTimes(1);
         expect(Config).toHaveBeenCalledWith("config.json", "envfile");
@@ -128,7 +128,7 @@ describe("CtAuthProvider constructor", () => {
             }
         });
 
-        const provider = new CtAuthProvider("config.json", undefined, fakeLogger);
+        new CtAuthProvider("config.json", undefined, fakeLogger);
 
         expect(Config).toHaveBeenCalledWith("config.json", undefined);
         expect(mockConfigInstance.get).toHaveBeenCalledTimes(1);
@@ -303,7 +303,7 @@ describe("CtAuthProvider constructor", () => {
             }
         });
 
-        const provider = new CtAuthProvider("config.json", undefined, fakeLogger);
+        new CtAuthProvider("config.json", undefined, fakeLogger);
 
         // Factory is called with (churchtoolsClient, moduleConfig, logger)
         const callArgsA = (moduleRegistry["A"] as any).mock.calls[0];
@@ -342,7 +342,7 @@ describe("CtAuthProvider constructor", () => {
             }
         });
 
-        const provider = new CtAuthProvider("config.json", undefined, fakeLogger);
+        new CtAuthProvider("config.json", undefined, fakeLogger);
 
         // Factory is called with (churchtoolsClient, moduleConfig, logger)
         const callArgs = (moduleRegistry["A"] as any).mock.calls[0];
@@ -366,7 +366,7 @@ describe("CtAuthProvider constructor", () => {
             }
         });
 
-        const provider = new CtAuthProvider("config.json", undefined, fakeLogger);
+        new CtAuthProvider("config.json", undefined, fakeLogger);
 
         // Verify ChurchToolsClient was instantiated with correct parameters
         // The actual client is passed as first argument to each module factory

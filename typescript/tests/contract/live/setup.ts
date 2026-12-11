@@ -249,7 +249,7 @@ async function readInstanceFacts(env: ContractEnv): Promise<{ facts: InstanceFac
   const settings = await newest("settings");
   const encryption = await newest("encryptionSettings");
   const backendUrl = settings?.value.backendUrl;
-  let url: URL | null = null;
+  let url: URL | null;
   try {
     url = typeof backendUrl === "string" ? new URL(backendUrl) : null;
   } catch {
@@ -258,7 +258,7 @@ async function readInstanceFacts(env: ContractEnv): Promise<{ facts: InstanceFac
   if (!settings || !url || url.protocol !== "https:" || url.search !== "" || url.hash !== "" || url.username !== "") {
     missing.push("an https backendUrl in ct-pass-store's settings value on the instance (the run reads it, never writes it)");
   }
-  let keyBytes = 0;
+  let keyBytes: number;
   try {
     const bits = crypto.createPublicKey(String(encryption?.value.publicKey)).asymmetricKeyDetails?.modulusLength;
     keyBytes = typeof bits === "number" ? bits / 8 : 0;

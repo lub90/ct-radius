@@ -240,7 +240,7 @@ describe("CtGuestsModule constructor", () => {
 
     const module = new CtGuestsModule(mockClient, configWithAllowedVlans, mockLogger);
 
-    // @ts-expect-error
+    // @ts-expect-error config is private; the test reads the parsed value
     expect(module.config.allowedVlans).toEqual([0, 10, 4094]);
   });
 

@@ -4,12 +4,13 @@ import { createClient } from "ct-utils";
 const require = createRequire(import.meta.url);
 
 // Import ChurchTools (CommonJS)
-const { ChurchToolsClient, deactivateLogging } = require("@churchtools/churchtools-client");
+const churchtoolsClientModule = require("@churchtools/churchtools-client");
+const { deactivateLogging } = churchtoolsClientModule;
 
 // Disable ChurchTools logging - yet this function is very buggy and will still print warnings to stderr, but stdout is all that matters for FreeRADIUS
 deactivateLogging();
 
-export type ChurchToolsClientType = InstanceType<typeof ChurchToolsClient>;
+export type ChurchToolsClientType = InstanceType<typeof churchtoolsClientModule.ChurchToolsClient>;
 
 /**
  * Creates the ChurchTools client of ct-utils (>= 0.1.1), which authenticates every request with the "Login <token>"

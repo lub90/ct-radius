@@ -27,7 +27,6 @@ vi.mock("../../../src/core/churchtoolsSetup.js", () => {
     }),
   };
 });
-import { createChurchToolsClient } from "../../../src/core/churchtoolsSetup.js";
 
 // Fake logger
 const fakeLogger = pino({ level: "silent" });

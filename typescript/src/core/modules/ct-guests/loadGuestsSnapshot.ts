@@ -7,6 +7,7 @@ import type { GuestUser } from "./GuestUser.js";
 import { GuestUserSchema } from "./GuestUser.js";
 import { isAllowedString } from "../../../types/isAllowedString.js";
 import { CT_GUESTS } from "./constants.js";
+import { field } from "../../field.js";
 
 export interface VlanRules {
   allowedVlans: number[];
@@ -16,9 +17,9 @@ export interface VlanRules {
 const normalize = (name: string): string => name.trim().toLowerCase();
 
 /** The username if the record's JSON is readable, else the KV value id. Never the value text (it holds the password). */
-function readableUsername(entry: any): string | undefined {
+function readableUsername(entry: unknown): string | undefined {
   try {
-    const username = JSON.parse(entry?.value)?.username;
+    const username = field(JSON.parse(String(field(entry, "value"))), "username");
     if (typeof username === "string") return username;
   } catch {
     // not readable
@@ -26,19 +27,20 @@ function readableUsername(entry: any): string | undefined {
   return undefined;
 }
 
-function describeEntry(entry: any): string {
+function describeEntry(entry: unknown): string {
   const username = readableUsername(entry);
-  return username !== undefined ? `username '${username}'` : `id ${entry?.id}`;
+  return username !== undefined ? `username '${username}'` : `id ${field(entry, "id")}`;
 }
 
-function parseEntry(entry: any): GuestUser {
-  if (!entry || typeof entry !== "object" || !entry.value) {
+function parseEntry(entry: unknown): GuestUser {
+  const value = field(entry, "value");
+  if (!entry || typeof entry !== "object" || !value) {
     throw new Error("Invalid guest user data retrieved - it is not an object!");
   }
 
-  let jsonObject;
+  let jsonObject: unknown;
   try {
-    jsonObject = JSON.parse(entry.value);
+    jsonObject = JSON.parse(String(value));
   } catch {
     // the parser's message can quote the value, which holds the password
     throw new Error("Failed to parse guest user data: not valid JSON");

@@ -2,6 +2,7 @@ import type pino from "pino";
 import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
 import type { SnapshotLoad } from "../../cache/SnapshotCache.js";
 import { CtStepError, ctStep } from "../../ctStep.js";
+import { field } from "../../field.js";
 import type { CtGroupsConfig } from "./CtGroupsConfigSchema.js";
 
 export interface GroupsEntry {
@@ -47,7 +48,7 @@ const STEP = "ct-groups";
  * see (measured 2026-11-22). So a 403 is followed by `GET /groups/{id}`: only its 404 marks the group as deleted. Any
  * other failure (403 of a group that exists or can't be looked up, an answer that isn't a list) fails the refresh.
  */
-async function loadMembers(client: ChurchToolsClientType, groupId: number, logger: pino.Logger): Promise<any[]> {
+async function loadMembers(client: ChurchToolsClientType, groupId: number, logger: pino.Logger): Promise<unknown[]> {
   const path = `/groups/${groupId}/members`;
   let members: unknown;
   try {
@@ -81,10 +82,10 @@ async function groupIsGone(client: ChurchToolsClientType, groupId: number): Prom
 }
 
 /** The member's person ID, or undefined when the entry has no usable personId/groupMemberStatus. */
-function memberPersonId(member: any): number | undefined {
-  const raw = member?.personId;
+function memberPersonId(member: unknown): number | undefined {
+  const raw = field(member, "personId");
   const id = typeof raw === "number" ? raw : typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : NaN;
-  if (!Number.isInteger(id) || typeof member?.groupMemberStatus !== "string") return undefined;
+  if (!Number.isInteger(id) || typeof field(member, "groupMemberStatus") !== "string") return undefined;
   return id;
 }
 
@@ -98,20 +99,24 @@ export async function loadGroupsSnapshot(
   groupIds: number[],
   logger: pino.Logger
 ): Promise<SnapshotLoad<GroupsEntry>> {
-  const persons: any[] = await ctStep(STEP, "GET", "/persons", () => client.getAllPages("/persons"));
+  const persons: unknown = await ctStep(STEP, "GET", "/persons", () => client.getAllPages("/persons"));
+  if (persons !== undefined && persons !== null && !Array.isArray(persons)) {
+    throw new Error("Unrecognized persons answer");
+  }
 
   const idsByName = new Map<string, Set<number>>();
   for (const p of persons ?? []) {
-    const raw = p?.[usernameFieldName];
+    const raw = field(p, usernameFieldName);
     if (typeof raw !== "string" || raw.trim() === "") continue;
     const name = normalize(raw);
-    if (!Number.isInteger(p.id) || p.id <= 0) {
+    const id = field(p, "id");
+    if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) {
       logger.warn({ username: name }, "Person without a valid id is ignored");
       continue;
     }
     let ids = idsByName.get(name);
     if (!ids) idsByName.set(name, (ids = new Set()));
-    ids.add(p.id);
+    ids.add(id);
   }
   if (idsByName.size === 0) {
     throw new Error("ChurchTools returned no persons with a username");
@@ -139,7 +144,7 @@ export async function loadGroupsSnapshot(
         continue;
       }
       usable++;
-      if (member.groupMemberStatus !== "active") continue;
+      if (field(member, "groupMemberStatus") !== "active") continue;
       const name = idToName.get(personId);
       if (name === undefined) continue;
       const entry = entries[name]!;

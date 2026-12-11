@@ -43,6 +43,12 @@ describe("loadGroupsSnapshot", () => {
     expect(res.entries).toEqual({ anna: { id: 1, groups: [71] }, bob: { id: 2, groups: [194] } });
   });
 
+  it("an answer to /persons that is not a list fails the refresh", async () => {
+    const client = makeClient({});
+    client.getAllPages.mockImplementation(async () => ({ data: [person(1, "anna")] }));
+    await expect(loadGroupsSnapshot(client, "cmsUserId", [71], makeLogger())).rejects.toThrow("Unrecognized persons answer");
+  });
+
   it("works with the recorded fixtures", async () => {
     const client = makeClient({
       persons: [...fx("persons-page1.json"), ...fx("persons-page2.json")],

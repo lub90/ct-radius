@@ -251,7 +251,7 @@ async function handleControl(
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify(body));
   };
-  let body: any = undefined;
+  let body: any;
   try {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);

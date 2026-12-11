@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "fs";
 import { join } from "path";
 import { randomUUID } from "crypto";
 import { CtGuestsModule } from "../../../../../src/core/modules/ct-guests/CtGuestsModule";
-import { ChallengeResponse, RejectResponse } from "../../../../../src/types/RadiusResponse";
+import { ChallengeResponse } from "../../../../../src/types/RadiusResponse";
 
 const logger = () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn() }) as any;
 

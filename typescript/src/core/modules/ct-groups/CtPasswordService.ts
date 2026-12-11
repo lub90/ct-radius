@@ -90,8 +90,8 @@ export class CtPasswordService {
         let pemData: Buffer;
         try {
             pemData = await fs.promises.readFile(this.pathToPrivateKey);
-        } catch (e: any) {
-            throw new Error(`Could not read private key file '${this.pathToPrivateKey}': ${e?.message ?? e}`);
+        } catch (e) {
+            throw new Error(`Could not read private key file '${this.pathToPrivateKey}': ${e instanceof Error ? e.message : String(e)}`);
         }
 
         // Load the private key with passphrase
@@ -99,8 +99,8 @@ export class CtPasswordService {
             // createPrivateKey accepts PEM with passphrase
             this.privateKeyCache = crypto.createPrivateKey({ key: pemData, passphrase: this.privateKeyPwd });
             return this.privateKeyCache;
-        } catch (e: any) {
-            throw new Error(`Failed to load private key: ${e?.message ?? e}`);
+        } catch (e) {
+            throw new Error(`Failed to load private key: ${e instanceof Error ? e.message : String(e)}`);
         }
     }
 
@@ -113,12 +113,12 @@ export class CtPasswordService {
                     key: keyObj,
                     padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
                     oaepHash: "sha256",
-                } as any,
+                },
                 encrypted
             );
             return decrypted;
-        } catch (e: any) {
-            throw new Error(`Decryption failed: ${e?.message ?? e}`);
+        } catch (e) {
+            throw new Error(`Decryption failed: ${e instanceof Error ? e.message : String(e)}`);
         }
     }
 }
