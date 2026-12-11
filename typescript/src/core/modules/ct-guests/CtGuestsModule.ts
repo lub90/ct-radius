@@ -4,7 +4,7 @@ import { ChallengeResponse, RadiusResponse, RejectResponse } from "../../../type
 import type { CtGuestsConfig } from "./CtGuestsConfigSchema.js";
 import { CtGuestsConfigSchema } from "./CtGuestsConfigSchema.js";
 import type pino from "pino";
-import { SnapshotCache } from "../../cache/SnapshotCache.js";
+import { SnapshotCache, type SnapshotStatus } from "../../cache/SnapshotCache.js";
 import { loadGuestsSnapshot } from "./loadGuestsSnapshot.js";
 import type { GuestUser } from "./GuestUser.js";
 import { GuestUserSchema } from "./GuestUser.js";
@@ -63,6 +63,11 @@ export class CtGuestsModule implements AuthModule {
   async refresh(): Promise<void> {
     const directory = await this.getDirectory();
     await directory.refresh();
+  }
+
+  /** The state of the stored snapshot (used by the health command). */
+  async snapshotStatus(): Promise<SnapshotStatus> {
+    return (await this.getDirectory()).status();
   }
 
   private async getDirectory(): Promise<SnapshotCache<GuestUser>> {

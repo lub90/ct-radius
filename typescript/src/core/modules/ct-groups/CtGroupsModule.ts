@@ -5,7 +5,7 @@ import type { CtGroupsConfig } from "./CtGroupsConfigSchema.js";
 import { CtGroupsConfigSchema } from "./CtGroupsConfigSchema.js";
 import type pino from "pino";
 import { CtPasswordService } from "./CtPasswordService.js";
-import { SnapshotCache } from "../../cache/SnapshotCache.js";
+import { SnapshotCache, type SnapshotStatus } from "../../cache/SnapshotCache.js";
 import { configuredGroupIds, loadGroupsSnapshot, snapshotMatchesConfig } from "./loadGroupsSnapshot.js";
 import type { GroupsEntry } from "./loadGroupsSnapshot.js";
 import type { UserData } from "./UserData.js";
@@ -243,6 +243,11 @@ export class CtGroupsModule implements AuthModule {
   async refresh(): Promise<void> {
     const directory = await this.getDirectory();
     await directory.refresh();
+  }
+
+  /** The state of the stored snapshot (used by the health command). */
+  async snapshotStatus(): Promise<SnapshotStatus> {
+    return (await this.getDirectory()).status();
   }
 
   private async getDirectory(): Promise<SnapshotCache<GroupsEntry>> {

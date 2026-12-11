@@ -13,6 +13,12 @@ export interface Snapshot<T> {
   meta: Record<string, unknown>;
 }
 
+/** What is stored, for the health command: no snapshot, one made for another config, or one of this config. */
+export type SnapshotStatus =
+  | { state: "missing" }
+  | { state: "otherConfig"; ageMs: number }
+  | { state: "present"; ageMs: number };
+
 export interface SnapshotLoad<T> {
   entries: Record<string, T>;
   meta?: Record<string, unknown>;
@@ -177,6 +183,15 @@ export class SnapshotCache<T> {
       }
     }
     throw new Error(`Refreshes of ${this.cachePath} by other processes kept ending without a newer snapshot`);
+  }
+
+  /** The stored snapshot's state and age (a createdAt in the future counts as 0). Reads only: never loads or locks. */
+  async status(): Promise<SnapshotStatus> {
+    const snapshot = await this.readSnapshot();
+    if (!snapshot) return { state: "missing" };
+    const ageMs = Math.max(0, this.now() - snapshot.createdAt);
+    if (this.isCurrent !== undefined && !this.isCurrent(snapshot)) return { state: "otherConfig", ageMs };
+    return { state: "present", ageMs };
   }
 
   async readSnapshot(): Promise<Snapshot<T> | undefined> {

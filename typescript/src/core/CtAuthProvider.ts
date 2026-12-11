@@ -8,6 +8,7 @@ import { moduleRegistry } from "./ModuleRegistry.js";
 import pino from "pino";
 import { createChurchToolsClient } from "./churchtoolsSetup.js";
 import { startLoginBudget } from "./cache/LoginRefreshLimits.js";
+import type { SnapshotStatus } from "./cache/SnapshotCache.js";
 
 
 
@@ -86,6 +87,16 @@ export class CtAuthProvider {
     /** The cache file of every module that has one. */
     cachePaths(): { module: string; path: string }[] {
         return this.modules.flatMap((m) => (m.cachePath === undefined ? [] : [{ module: m.name, path: m.cachePath }]));
+    }
+
+    /** The stored snapshot of every module that has one, in config order (the health command; no ChurchTools call). */
+    async snapshotStatuses(): Promise<{ module: string; status: SnapshotStatus }[]> {
+        const statuses: { module: string; status: SnapshotStatus }[] = [];
+        for (const module of this.modules) {
+            if (!module.snapshotStatus) continue;
+            statuses.push({ module: module.name, status: await module.snapshotStatus() });
+        }
+        return statuses;
     }
 
     /** Runs refresh() of every module that has one, one after another; a failing module does not stop the others. */

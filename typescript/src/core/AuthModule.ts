@@ -1,5 +1,6 @@
 import type { UserRequest } from "../types/UserRequest.js";
 import { RadiusResponse } from "../types/RadiusResponse.js";
+import type { SnapshotStatus } from "./cache/SnapshotCache.js";
 
 export interface AuthModule {
   name: string;
@@ -11,4 +12,7 @@ export interface AuthModule {
 
   /** Reloads the module's cached data from ChurchTools (called by the refresh job). */
   refresh?(): Promise<void>;
+
+  /** The state of the module's stored snapshot, for the health command (reads only, no ChurchTools call). */
+  snapshotStatus?(): Promise<SnapshotStatus>;
 }

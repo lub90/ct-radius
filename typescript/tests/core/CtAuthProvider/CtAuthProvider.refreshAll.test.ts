@@ -52,6 +52,21 @@ describe("CtAuthProvider.refreshAll", () => {
     expect(logger.logs.some((l) => l.level === "info" && l.msg.includes("b"))).toBe(true);
   });
 
+  it("snapshotStatuses lists the modules that report one, in config order; others are skipped", async () => {
+    const p = provider(
+      {
+        a: () => ({ name: "a", authorize: vi.fn(), snapshotStatus: vi.fn().mockResolvedValue({ state: "missing" }) }),
+        b: () => ({ name: "b", authorize: vi.fn() }),
+        c: () => ({ name: "c", authorize: vi.fn(), snapshotStatus: vi.fn().mockResolvedValue({ state: "present", ageMs: 5 }) }),
+      },
+      new MockLogger(),
+    );
+    expect(await p.snapshotStatuses()).toEqual([
+      { module: "a", status: { state: "missing" } },
+      { module: "c", status: { state: "present", ageMs: 5 } },
+    ]);
+  });
+
   it("skips modules without refresh", async () => {
     const p = provider({ a: () => ({ name: "a", authorize: vi.fn() }) }, new MockLogger());
     expect(await p.refreshAll()).toEqual([]);

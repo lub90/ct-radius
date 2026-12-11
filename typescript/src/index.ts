@@ -3,11 +3,16 @@ import pino from "pino";
 import { authenticateUser } from "./authenticateUser.js";
 import { runKeygen } from "./keygen.js";
 import { runRefresh } from "./refresh.js";
+import { runHealth } from "./health.js";
 import { installLockReleaseOnSignals } from "./core/cache/RefreshLock.js";
 
 export async function main() {
     if (process.argv[2] === "keygen") {
         process.exit(await runKeygen(process.argv.slice(3)));
+    }
+    // Reads the snapshots only and takes no refresh lock (the healthcheck of ct-radius-refresh)
+    if (process.argv[2] === "health") {
+        process.exit(await runHealth(process.argv.slice(3)));
     }
 
     // FreeRADIUS kills a slow login with SIGTERM, which skips `finally`: release a held refresh lock first.

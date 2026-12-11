@@ -57,6 +57,38 @@ describe("SnapshotCache", () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  describe("status (the health command)", () => {
+    it("missing without a snapshot, and never loads", async () => {
+      const load = anna();
+      const cache = make(load);
+      expect(await cache.status()).toEqual({ state: "missing" });
+      expect(load).not.toHaveBeenCalled();
+    });
+
+    it("present with its age after a refresh", async () => {
+      const load = anna();
+      const cache = make(load);
+      await cache.refresh();
+      t += 90 * SEC;
+      expect(await cache.status()).toEqual({ state: "present", ageMs: 90 * SEC });
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it("otherConfig when isCurrent is false", async () => {
+      const cache = make(anna(), { isCurrent: () => false });
+      await cache.refresh();
+      t += 30 * SEC;
+      expect(await cache.status()).toEqual({ state: "otherConfig", ageMs: 30 * SEC });
+    });
+
+    it("a createdAt in the future counts as age 0", async () => {
+      const cache = make(anna());
+      await cache.refresh();
+      t -= 60 * SEC;
+      expect(await cache.status()).toEqual({ state: "present", ageMs: 0 });
+    });
+  });
+
   describe("unknown names never refresh (refreshes come from the job or a stale snapshot)", () => {
     it("unknown names on a current snapshot don't load, however many", async () => {
       const load = anna();
