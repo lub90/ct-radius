@@ -112,6 +112,14 @@ Earlier versions loaded group data on demand. Now a second service, `ct-radius-r
 7. Check `sudo docker compose logs ct-radius-refresh`: every 15 minutes it should show one line per module with the message `Refresh of module ct-groups succeeded.` and `Refresh of module ct-guests succeeded.` (level `INFO`). A failure looks like `Refresh of module ct-groups failed: <reason>` (level `ERROR`), for example `ct-groups: GET /groups/71/members: ChurchTools answered 403 (<ChurchTools' message>)` when the account can't read a group; the old list stays in use until a refresh succeeds. The authorize log should no longer show reloads for known users. To refresh by hand, run the command as the service user (`sudo docker compose exec -u 65998:65998 ...`, see [Keep secrets out of logs and files](#keep-secrets-out-of-logs-and-files)).
 
 
+### Upgrading to the healthcheck
+
+Since 2026-12 `ct-radius-refresh` has a Docker healthcheck (see [Is the refresh working?](#is-the-refresh-working-healthcheck)). `generate-necessary-files.sh` never overwrites an existing `docker-compose.yml`, so for an existing installation:
+
+1. Pull the new version and rebuild the image (see "Building the docker container"); the `health` command is new in it.
+2. Copy the `healthcheck` block of the `ct-radius-refresh` service from `setup/docker-compose.yml` into your `docker-compose.yml` (or copy the new file and carry over your own changes).
+3. Recreate the containers: `sudo docker compose up -d`.
+
 
 ## Download the latest release
 
@@ -331,6 +339,33 @@ sudo ./refresh-now.sh
 ```
 
 It runs the service's refresh command in `ct-radius-refresh` (as the service user) and prints its messages; a refresh that is already running is waited for. Exit code 0 means every module's list was loaded. `generate-necessary-files.sh` copies the script into the folder; for an existing folder copy `setup/refresh-now.sh` there yourself.
+
+### Is the refresh working? (healthcheck)
+
+Known people keep getting in from the last loaded lists even when the refresh fails, so a failing refresh shows up only when a new person, a changed username or a guest change doesn't work. Docker's healthcheck of `ct-radius-refresh` makes it visible earlier. Check it in the container's folder:
+
+```bash
+sudo docker compose ps
+```
+
+The `STATUS` of `ct-radius-refresh` ends in:
+
+- `(health: starting)`: in the first 5 minutes after a start, before the first check.
+- `(healthy)`: every module's list was loaded at most 45 minutes ago, for the current `config.json`.
+- `(unhealthy)`: a module's list is missing, was loaded for another config (e.g. you changed the groups in `config.json`), or is older than 45 minutes; the service refreshes every 15 minutes, so two refreshes in a row failed. Logins still use the old lists.
+
+The check runs every 5 minutes and never contacts ChurchTools. If the service is unhealthy:
+
+1. Look for the reason: `sudo docker compose logs --tail 50 ct-radius-refresh` shows `Refresh of module ct-groups failed: <reason>` (for example ChurchTools answered 401 because the login token was revoked or a right is missing, see "Create API user in ChurchTools").
+2. Fix the cause, then load the lists at once with `sudo ./refresh-now.sh` (see above). The status turns `healthy` at the next check, within 5 minutes.
+
+To run the check by hand (prints one line per module):
+
+```bash
+sudo docker compose exec -u 65998:65998 ct-radius-refresh node /ct-radius/dist/index.js health --config /ct-radius/config.json --env /ct-radius/.env
+```
+
+Docker only reports the status; it doesn't restart the service or notify anyone. A monitoring tool that reads Docker's health status (for example Uptime Kuma, Portainer or a `docker inspect` script) can alert you; notifications by ct-radius itself are planned ([issue #4](https://github.com/lub90/ct-radius/issues/4)).
 
 
 

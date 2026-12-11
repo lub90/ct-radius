@@ -53,6 +53,9 @@ works. Last updated 2026-12-05.
 - [x] Walk through `docs/setup.md` (fresh install and upgrade) against the built image, with the local fakes
   (2026-12-06, by hand): fresh install and the upgrade from 28b9f2c (`var.env`, gid 998) work as written; PEAP logins
   (members, guest; wrong password, expired guest, unknown name rejected). Doc and script fixes from it are in.
+- [x] Healthcheck of `ct-radius-refresh` (2026-12-11, spec `docs/superpowers/specs/2026-12-11-refresh-healthcheck-design.md`):
+  `health` command, unhealthy when a list is missing, made for another config or older than 45 minutes; every 5 min,
+  5 min start period. Notifications and an automatic restart: issue #4.
 - [x] CI logs in against the shipped compose setup (issue #2, 2026-12-07): `docker/compose-login-test.sh`, job
   `compose-login` in `docker.yml`. Checked once by breaking it on purpose: mode 600 from `set-permissions.sh` (FreeRADIUS
   does not start) and uid 998 for `ct-radius-refresh` (refresh check fails).
