@@ -32,8 +32,13 @@ export class RefreshFailureRecord {
     }
   }
 
+  /** Best effort: the refresh before it succeeded and wrote its snapshot; a failed cleanup must not report it as failed. */
   async clear(): Promise<void> {
-    await this.store.delete(FAILED_KEY);
+    try {
+      await this.store.delete(FAILED_KEY);
+    } catch (error) {
+      this.logger.warn({ err: loggableError(error) }, "Could not clear the time of the last failed refresh");
+    }
   }
 }
 
