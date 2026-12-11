@@ -159,7 +159,7 @@ describe("committed config files", () => {
   it("setup/docker-compose.yml has no inline secret", () => {
     const { envNames } = collectSecretNames();
     const lines = read(path.join(setupDir, "docker-compose.yml")).split("\n");
-    // the secrets come only through env_file
+    // the secrets come only through env_file, or as `NAME: ${NAME}` from the folder's .env
     expect(lines.some(l => /^\s*env_file:/.test(l))).toBe(true);
     let envIndent = -1;
     lines.forEach((line, i) => {
@@ -177,11 +177,15 @@ describe("committed config files", () => {
       if (envIndent >= 0) {
         const entry = code.trim().replace(/^-\s*/, "").replace(/^["']|["']$/g, "");
         const name = entry.split(/[=:]/)[0].trim();
-        const hasValue = /[=:]\s*\S/.test(entry);
-        expect((SECRET_WORD.test(name) || envNames.has(name)) && hasValue, `${where}: environment entry "${name}" has a value`).toBe(false);
+        const value = entry.slice(name.length).replace(/^\s*[=:]\s*/, "").trim();
+        // allowed: no value, or the same variable interpolated from the folder's .env (`NAME: ${NAME}`)
+        const inline = value !== "" && value !== `\${${name}}`;
+        expect((SECRET_WORD.test(name) || envNames.has(name)) && inline, `${where}: environment entry "${name}" has a value`).toBe(false);
       }
       for (const n of envNames) {
-        expect(new RegExp(`${n}\\s*[=:]\\s*\\S`).test(code), `${where}: ${n} is set inline`).toBe(false);
+        // `NAME: ${NAME}` passes the folder's .env value through (ct-radius-refresh), it is not a value
+        const inline = new RegExp(`${n}\\s*[=:]\\s*(?!\\$\\{${n}\\}\\s*$)\\S`);
+        expect(inline.test(code), `${where}: ${n} is set inline`).toBe(false);
       }
     });
   });

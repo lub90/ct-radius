@@ -16,22 +16,21 @@ function serviceBlock(name: string): string {
   return end < 0 ? compose.slice(start) : compose.slice(start, start + 1 + end);
 }
 
-/** `--config <path>` and `--env <path>` of the refresh loop's command. */
-function loopFiles(): { config: string; env: string } {
-  const m = /do node (\S+) refresh --config (\S+) --env (\S+) &/.exec(serviceBlock("ct-radius-refresh"));
+/** `--config <path>` of the refresh loop's command (no --env: the service gets two variables, see below). */
+function loopConfig(): string {
+  const m = /do node (\S+) refresh --config (\S+) &/.exec(serviceBlock("ct-radius-refresh"));
   if (!m) throw new Error("no refresh command in the ct-radius-refresh entrypoint");
-  return { config: m[2]!, env: m[3]! };
+  return m[2]!;
 }
 
 describe("healthcheck of ct-radius-refresh", () => {
   const refresh = serviceBlock("ct-radius-refresh");
 
-  it("runs the health command with the refresh loop's config and env", () => {
-    const { config, env } = loopFiles();
+  it("runs the health command with the refresh loop's config", () => {
     const test = /^ {6}test: (\[.*\])\s*$/m.exec(refresh);
     expect(test, "healthcheck test line").not.toBeNull();
     expect(JSON.parse(test![1]!)).toEqual([
-      "CMD", "node", "/ct-radius/dist/index.js", "health", "--config", config, "--env", env,
+      "CMD", "node", "/ct-radius/dist/index.js", "health", "--config", loopConfig(),
     ]);
   });
 
@@ -50,5 +49,29 @@ describe("healthcheck of ct-radius-refresh", () => {
 
   it("ct-radius-server has no healthcheck", () => {
     expect(serviceBlock("ct-radius-server")).not.toMatch(/healthcheck:/);
+  });
+});
+
+// Issue #5: the refresh container holds only what it needs to load the lists from ChurchTools.
+describe("ct-radius-refresh gets only the ChurchTools URL and token", () => {
+  const refresh = serviceBlock("ct-radius-refresh");
+
+  it("has no env_file and no --env (the whole .env would come with them)", () => {
+    expect(refresh).not.toMatch(/env_file:/);
+    expect(refresh).not.toMatch(/--env\b/);
+  });
+
+  it("mounts neither .env nor a key", () => {
+    const volumes = refresh.split("\n").filter((l) => /^ {6}- ['"]?\.\//.test(l));
+    for (const v of volumes) {
+      expect(v).not.toMatch(/\.env|\.pem|\.key/);
+    }
+  });
+
+  it("gets exactly CT_SERVER_URL and CT_API_TOKEN, interpolated from the folder's .env", () => {
+    const env = /^ {4}environment:\n((?: {6}.*\n)+)/m.exec(refresh);
+    expect(env, "environment block").not.toBeNull();
+    const entries = env![1]!.split("\n").filter(Boolean).map((l) => l.trim());
+    expect(entries).toEqual(["CT_SERVER_URL: ${CT_SERVER_URL}", "CT_API_TOKEN: ${CT_API_TOKEN}"]);
   });
 });

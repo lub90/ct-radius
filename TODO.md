@@ -124,16 +124,11 @@ Each item: the finding, the options, a recommendation. Nothing here is implement
   measured on a Pi; (b) later a resident Node service in the server container (FreeRADIUS `rest` module to
   localhost), which also removes ~245 ms of imports per login. Recommendation: (a) with the Pi build; (b) instead of
   "Faster logins, step 2".
-- [ ] **The refresh service gets every secret.** The ct-groups schema requires both key passphrases (and an unused
-  `credentials.apiToken`), so `refresh` and `health` need them, and the refresh container mounts
-  `machine-client.pem` it never reads. Option: check the password part lazily in `getPasswordService`, drop
-  `credentials.apiToken`, give the refresh service only `CT_SERVER_URL`/`CT_API_TOKEN` and no key mount.
-  Recommendation: do it before the first production install (smaller blast radius of the refresh container).
-  Decided 2026-12-11: do it, GitHub issue #5 (priority high).
-- [ ] **A cache path outside `/ct-radius/cache/` only warns.** An installation upgraded with an old `config.json` gets a
-  refresh service and healthcheck that say healthy while logins keep private snapshots in the server container.
-  Option: make it an error in `refresh` and `health` when running in the container (e.g. when `/ct-radius/cache`
-  exists). Recommendation: do it. Decided 2026-12-11: GitHub issue #5 (priority high).
+- [x] **The refresh service gets every secret** (done 2026-12-11, issue #5): the passphrases are checked at the first
+  member login, `credentials.apiToken` is gone, `ct-radius-refresh` gets only `CT_SERVER_URL`/`CT_API_TOKEN` (compose
+  interpolation) and no key, no `.env`; the container test checks it.
+- [x] **A cache path outside `/ct-radius/cache/` only warns** (done 2026-12-11, issue #5): an error in `refresh` and
+  `health` when `/ct-radius/cache` exists (in the container), a warning elsewhere.
 - [ ] **Drop the login-path refresh.** Since logins never refresh for unknown names, the refresh service owns
   freshness. Logins would only read: a stale snapshot is used and logged, a missing one rejects. Removes
   `LoginRefreshLimits`, half of `SnapshotCache`, the lock handling in logins and the ChurchTools token from the

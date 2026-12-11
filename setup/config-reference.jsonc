@@ -58,12 +58,10 @@
       // Path to the machine client's encrypted private key (created with the keygen command, see docs/setup.md)
       // REQUIRED (CredentialsConfigSchema.pathToMachineClientKey)
       "pathToMachineClientKey": "/ct-radius/machine-client.pem"
-      // NOTE: privateDecryptionKeyPassword is REQUIRED
-      // but intentionally omitted here because it must come from environment variables (see .env)
-      // REQUIRED (but not stored in JSON)
+      // NOTE: privateDecryptionKeyPassword (CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD) and machineClientKeyPassword
+      // (CT_GROUPS_MACHINE_CLIENT_KEY_PWD) come from the environment (.env) only; ct-radius refuses them in this file.
+      // REQUIRED for member logins (ct-radius-server); the refresh service runs without them.
       // "privateDecryptionKeyPassword": "ENV ONLY"
-      // NOTE: machineClientKeyPassword is REQUIRED as well (environment variable CT_GROUPS_MACHINE_CLIENT_KEY_PWD)
-      // REQUIRED (but not stored in JSON)
       // "machineClientKeyPassword": "ENV ONLY"
     },
     // VLAN mapping block - it defines which VLANs users are assigned to

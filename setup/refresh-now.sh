@@ -9,4 +9,4 @@
 # already running is waited for. The exit code is the refresh's: 0 = every module's list was loaded.
 set -euo pipefail
 cd "$(dirname "$0")"
-exec docker compose exec -T ct-radius-refresh node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/.env
+exec docker compose exec -T ct-radius-refresh node /ct-radius/dist/index.js refresh --config /ct-radius/config.json

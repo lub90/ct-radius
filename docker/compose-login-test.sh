@@ -8,11 +8,12 @@
 # Afterwards:
 #   5 an Accounting-Request (radclient) is answered, and FreeRADIUS writes no accounting files
 #   6 the ct-radius-refresh service loaded both lists into the cache volume (files of uid 65998, mode 600)
-#   7 its healthcheck turns healthy
-#   8 with the fakes' ChurchTools down it turns unhealthy once the lists are older than the limit, and a manual refresh
+#   7 the ct-radius-refresh container has no key, no .env and no passphrase (only the ChurchTools URL and token)
+#   8 its healthcheck turns healthy
+#   9 with the fakes' ChurchTools down it turns unhealthy once the lists are older than the limit, and a manual refresh
 #     (refresh-now.sh) fails
-#   9 with ChurchTools back, the manual refresh succeeds and the service turns healthy again
-#  10 no secret value of the run and no NT hash of a password is in radius.log, authorize.log, the container logs,
+#  10 with ChurchTools back, the manual refresh succeeds and the service turns healthy again
+#  11 no secret value of the run and no NT hash of a password is in radius.log, authorize.log, the container logs,
 #     the healthcheck output or the manual refreshes' output
 # The override shortens the healthcheck to a 1 minute limit, checked every 3 s; its command is the shipped one plus
 # --max-age-minutes (the script checks that).
@@ -296,7 +297,19 @@ while read -r name uid mode; do
 done <<<"$files"
 echo "OK   6  ct-radius-refresh wrote both snapshots (uid $SVC_UID, owner-only)"
 
-# Checks 7-9: the healthcheck of ct-radius-refresh
+# Check 7: the refresh container holds only the ChurchTools URL and token (issue #5). Names only, never values.
+for name in CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD CT_GROUPS_MACHINE_CLIENT_KEY_PWD CT_RADIUS_PRIVATE_SERVER_KEY_PWD; do
+  if docker exec "$REFRESH_CONTAINER" printenv "$name" > /dev/null 2>&1; then fail 7 "ct-radius-refresh has $name in its environment"; fi
+done
+for name in CT_SERVER_URL CT_API_TOKEN; do
+  docker exec "$REFRESH_CONTAINER" printenv "$name" > /dev/null 2>&1 || fail 7 "ct-radius-refresh lacks $name"
+done
+for file in /ct-radius/.env /ct-radius/machine-client.pem /ct-radius/decryption.pem; do
+  if docker exec "$REFRESH_CONTAINER" test -e "$file"; then fail 7 "ct-radius-refresh has $file"; fi
+done
+echo "OK   7  ct-radius-refresh has only the ChurchTools URL and token: no key, no .env, no passphrase"
+
+# Checks 8-10: the healthcheck of ct-radius-refresh
 health() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$REFRESH_CONTAINER" 2>/dev/null; }
 wait_health() { # $1 wanted status, $2 seconds, $3 check
   local _
@@ -314,29 +327,29 @@ refresh_now() {
   if [ "$ROOT" = sudo ]; then (cd "$OP" && sudo ./refresh-now.sh)
   else # what refresh-now.sh runs, also without -p
     docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$OP:$OP" -w "$OP" docker:cli \
-      compose exec -T ct-radius-refresh node /ct-radius/dist/index.js refresh --config /ct-radius/config.json --env /ct-radius/.env
+      compose exec -T ct-radius-refresh node /ct-radius/dist/index.js refresh --config /ct-radius/config.json
   fi >> "$WORK/refresh-now.out" 2>&1
 }
 : > "$WORK/refresh-now.out"
 
-wait_health healthy 120 7
-echo "OK   7  ct-radius-refresh is healthy"
+wait_health healthy 120 8
+echo "OK   8  ct-radius-refresh is healthy"
 
 ct_down true
-wait_health unhealthy 150 8
-refresh_now && { ct_down false; fail 8 "the manual refresh succeeded although ChurchTools was down"; }
+wait_health unhealthy 150 9
+refresh_now && { ct_down false; fail 9 "the manual refresh succeeded although ChurchTools was down"; }
 sleep 6
-[ "$(health)" = unhealthy ] || { ct_down false; fail 8 "ct-radius-refresh turned '$(health)' after a failed refresh"; }
+[ "$(health)" = unhealthy ] || { ct_down false; fail 9 "ct-radius-refresh turned '$(health)' after a failed refresh"; }
 grep -qF 'Refresh of module ct-groups failed' "$WORK/refresh-now.out" || {
-  ct_down false; tail -5 "$WORK/refresh-now.out" | cut -c1-300; fail 8 "the manual refresh did not report the failure"; }
-echo "OK   8  ChurchTools down: unhealthy once the lists are older than the limit; the manual refresh fails"
+  ct_down false; tail -5 "$WORK/refresh-now.out" | cut -c1-300; fail 9 "the manual refresh did not report the failure"; }
+echo "OK   9  ChurchTools down: unhealthy once the lists are older than the limit; the manual refresh fails"
 
 ct_down false
-refresh_now || fail 9 "the manual refresh failed with ChurchTools back"
-wait_health healthy 30 9
-echo "OK   9  ChurchTools back: the manual refresh succeeds, healthy again"
+refresh_now || fail 10 "the manual refresh failed with ChurchTools back"
+wait_health healthy 30 10
+echo "OK   10 ChurchTools back: the manual refresh succeeds, healthy again"
 
-# Check 10, secret guard: no secret value and no NT hash in radius.log, authorize.log, the container logs, the healthcheck
+# Check 11, secret guard: no secret value and no NT hash in radius.log, authorize.log, the container logs, the healthcheck
 #    output and the manual refreshes' output
 SENTINELS="$("$NODE" -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
   for (const [n,v] of Object.entries(j.secrets)) console.log(n+"\t"+v);
@@ -356,5 +369,5 @@ for source in radius.log authorize.log "$SERVER_CONTAINER" "$REFRESH_CONTAINER" 
   done <<<"$SENTINELS"
 done
 [ "$hits" -eq 0 ] || exit 1
-echo "OK   10 no secret in radius.log, authorize.log, the container logs, the healthcheck or refresh output"
-echo "All 10 container checks passed."
+echo "OK   11 no secret in radius.log, authorize.log, the container logs, the healthcheck or refresh output"
+echo "All 11 container checks passed."
