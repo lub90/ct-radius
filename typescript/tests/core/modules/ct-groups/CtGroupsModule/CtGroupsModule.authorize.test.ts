@@ -69,6 +69,50 @@ describe("CtGroupsModule.authorize - unit tests with mocked services", () => {
         expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/v1\/entries\/42$/);
     });
 
+    describe("passphrases are checked at the first member login", () => {
+        const base = require("../authorize-fixtures/fullyDefined/config.json");
+        const member = { username: "ida", id: 42, groups: [1] };
+
+        function moduleWithMember(user: unknown) {
+            const mod = new CtGroupsModule(fakeClient(), { ...base, pathToCacheFile: makeTempCachePath() }, fakeLogger());
+            vi.spyOn(mod as any, "getDirectory").mockResolvedValue({ lookup: vi.fn().mockResolvedValue(user) } as any);
+            return mod;
+        }
+
+        it("a member login without both passphrases fails naming both variables", async () => {
+            delete process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD;
+            delete process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD;
+            await expect(moduleWithMember(member).authorize({ username: "ida" } as any)).rejects.toThrow(
+                "ct-groups: CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD and CT_GROUPS_MACHINE_CLIENT_KEY_PWD must be set for member logins"
+            );
+        });
+
+        it("names only the missing passphrase", async () => {
+            delete process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD;
+            await expect(moduleWithMember(member).authorize({ username: "ida" } as any)).rejects.toThrow(
+                "ct-groups: CT_GROUPS_MACHINE_CLIENT_KEY_PWD must be set for member logins"
+            );
+            process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD = "mpwd";
+            delete process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD;
+            await expect(moduleWithMember(member).authorize({ username: "ida" } as any)).rejects.toThrow(
+                "ct-groups: CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD must be set for member logins"
+            );
+        });
+
+        it("an empty passphrase counts as missing", async () => {
+            process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD = "";
+            await expect(moduleWithMember(member).authorize({ username: "ida" } as any)).rejects.toThrow(
+                "ct-groups: CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD must be set for member logins"
+            );
+        });
+
+        it("an unknown name without passphrases falls through to the next module", async () => {
+            delete process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD;
+            delete process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD;
+            expect(await moduleWithMember(undefined).authorize({ username: "guest-x" } as any)).toBeNull();
+        });
+    });
+
     describe("fullyDefined config", () => {
         const cfg = require("../authorize-fixtures/fullyDefined/config.json");
         cfg.pathToCacheFile = makeTempCachePath();

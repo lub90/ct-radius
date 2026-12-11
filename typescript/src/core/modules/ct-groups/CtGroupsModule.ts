@@ -75,14 +75,12 @@ export class CtGroupsModule implements AuthModule {
       credentials: {
         ...rawConfig.credentials,
 
+        // An empty value counts as unset (checked at the first member login)
         privateDecryptionKeyPassword:
-          process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD,
+          process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD || undefined,
 
         machineClientKeyPassword:
-          process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD,
-
-        apiToken:
-          process.env.CT_API_TOKEN
+          process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD || undefined
       }
     };
 
@@ -92,7 +90,7 @@ export class CtGroupsModule implements AuthModule {
       const errors = parsed.error.issues
         .map(e => `- ${e.path.join(".")}: ${e.message}`)
         .join("\n");
-      const backendFields = ["backendUrl", "machineClientId", "pathToMachineClientKey", "machineClientKeyPassword"];
+      const backendFields = ["backendUrl", "machineClientId", "pathToMachineClientKey"];
       const hint = parsed.error.issues.some(e => backendFields.includes(String(e.path[1])))
         ? "\nSee docs/setup.md (ct-pass-store machine client)."
         : "";
@@ -275,17 +273,27 @@ export class CtGroupsModule implements AuthModule {
     }
 
     const credentials = this.config.credentials;
+    const decryptionKeyPassword = credentials.privateDecryptionKeyPassword;
+    const machineKeyPassword = credentials.machineClientKeyPassword;
+    if (decryptionKeyPassword === undefined || machineKeyPassword === undefined) {
+      const missing = [
+        ...(decryptionKeyPassword === undefined ? ["CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD"] : []),
+        ...(machineKeyPassword === undefined ? ["CT_GROUPS_MACHINE_CLIENT_KEY_PWD"] : []),
+      ];
+      throw new Error(`ct-groups: ${missing.join(" and ")} must be set for member logins`);
+    }
+
     const backend = new PassStoreBackendClient(
       credentials.backendUrl,
       credentials.machineClientId,
-      loadMachineKey(credentials.pathToMachineClientKey, credentials.machineClientKeyPassword),
+      loadMachineKey(credentials.pathToMachineClientKey, machineKeyPassword),
       this.logger
     );
 
     this.passwordService = new CtPasswordService(
       backend,
-      this.config.credentials.pathToPrivateDecryptionKey,
-      this.config.credentials.privateDecryptionKeyPassword,
+      credentials.pathToPrivateDecryptionKey,
+      decryptionKeyPassword,
       this.logger
     );
 

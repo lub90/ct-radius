@@ -66,7 +66,8 @@ describe("CtGroupsModule constructor & config loading", () => {
         }
     });
 
-    it("rejects invalid env files", async () => {
+    it("constructs without the passphrases and the API token (the refresh service has only the ChurchTools values)", async () => {
+        // these env files lack a passphrase or the token: fine for the module, a member login checks the passphrases
         for (const envPath of invalidEnvs) {
             delete process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD;
             delete process.env.CT_API_TOKEN;
@@ -77,9 +78,23 @@ describe("CtGroupsModule constructor & config loading", () => {
             Object.assign(process.env, parsed);
 
             const raw = require(validConfigs[0]);
-            expect(() => new CtGroupsModule(fakeClient(), raw, fakeLogger())).toThrow();
+            expect(() => new CtGroupsModule(fakeClient(), raw, fakeLogger())).not.toThrow();
 
             Object.keys(parsed).forEach(k => delete process.env[k]);
+        }
+    });
+
+    it("has no apiToken in its credentials", () => {
+        process.env.CT_API_TOKEN = "token";
+        const mod = new CtGroupsModule(fakeClient(), require(validConfigs[0]), fakeLogger());
+        expect((mod as any).config.credentials).not.toHaveProperty("apiToken");
+    });
+
+    it("still refuses apiToken and the passphrases in the JSON config", () => {
+        const base = require(validConfigs[0]);
+        for (const key of ["apiToken", "privateDecryptionKeyPassword", "machineClientKeyPassword"]) {
+            const raw = { ...base, credentials: { ...base.credentials, [key]: "x" } };
+            expect(() => new CtGroupsModule(fakeClient(), raw, fakeLogger())).toThrow(new RegExp(key));
         }
     });
 
@@ -147,11 +162,6 @@ describe("CtGroupsModule constructor & config loading", () => {
         expect(() => new CtGroupsModule(fakeClient(), raw, fakeLogger())).toThrow(/docs\/setup\.md/);
     });
 
-    it("points to docs/setup.md when the machine key password is missing", () => {
-        setEnv();
-        delete process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD;
-        expect(() => new CtGroupsModule(fakeClient(), require(validConfigs[0]), fakeLogger())).toThrow(/docs\/setup\.md/);
-    });
 
     it("cacheTimeout present gives a warning, not an error", () => {
         setEnv();

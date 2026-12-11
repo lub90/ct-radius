@@ -1,17 +1,16 @@
 import { z } from "zod";
 
 /**
- * The username field, the decryption key and the ct-pass-store backend (passphrases and token come from .env)
+ * The username field, the decryption key and the ct-pass-store backend. The passphrases come from .env and are
+ * optional here: only member logins need them (CtGroupsModule.getPasswordService checks them), the refresh service
+ * runs without them.
  */
 const CredentialsConfigSchema = z.object({
 
   usernameFieldName: z.string().min(1),
 
   // password for the private decryption key - to be delivered as environment variable
-  privateDecryptionKeyPassword: z.string().min(1),
-
-  // The api token, delivered as environment variable - same as the main app config api token
-  apiToken: z.string().min(1),
+  privateDecryptionKeyPassword: z.string().min(1).optional(),
 
   // Path to the private decryption key file
   pathToPrivateDecryptionKey: z.string().refine(
@@ -52,7 +51,7 @@ const CredentialsConfigSchema = z.object({
   ),
 
   // passphrase of the machine client key - to be delivered as environment variable
-  machineClientKeyPassword: z.string().min(1)
+  machineClientKeyPassword: z.string().min(1).optional()
 });
 
 
