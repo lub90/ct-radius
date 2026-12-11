@@ -24,6 +24,17 @@ vi.mock("../src/core/CtAuthProvider.js", async (importOriginal) => {
   };
 });
 
+// In the container (/ct-radius/cache exists) a cache file elsewhere is an error; the host has no such directory.
+const container = vi.hoisted(() => ({ inside: false }));
+vi.mock("../src/cachePaths.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/cachePaths.js")>();
+  return {
+    ...real,
+    checkCachePaths: (paths: { module: string; path: string }[], logger: pino.Logger) =>
+      real.checkCachePaths(paths, logger, container.inside),
+  };
+});
+
 /** Captures stdout and stderr writes of one runHealth call. */
 function capture() {
   const out: string[] = [];
@@ -37,9 +48,12 @@ function capture() {
 describe("runHealth (provider mocked)", () => {
   const snapshotStatuses = vi.fn();
   const refreshAll = vi.fn();
+  const cachePaths = vi.fn();
 
   beforeEach(() => {
-    fake.impl = () => ({ snapshotStatuses, refreshAll });
+    fake.impl = () => ({ snapshotStatuses, refreshAll, cachePaths });
+    cachePaths.mockReset().mockReturnValue([{ module: "ct-groups", path: "/ct-radius/cache/ct-groups.sqlite" }]);
+    container.inside = false;
     vi.mocked(CtAuthProvider).mockClear();
     snapshotStatuses.mockReset();
     refreshAll.mockReset();
@@ -47,6 +61,22 @@ describe("runHealth (provider mocked)", () => {
   afterEach(() => {
     fake.impl = undefined;
     vi.restoreAllMocks();
+  });
+
+  it("in the container, a cache file outside /ct-radius/cache/ makes it unhealthy without reading snapshots", async () => {
+    container.inside = true;
+    cachePaths.mockReturnValue([{ module: "ct-groups", path: "/ct-radius/ct-groups.sqlite" }]);
+    const io = capture();
+    expect(await runHealth(["--config", "c.json"])).toBe(1);
+    expect(io.err()).toMatch(/health check failed: Cache file of ct-groups \(\/ct-radius\/ct-groups.sqlite\) is not under \/ct-radius\/cache\//);
+    expect(snapshotStatuses).not.toHaveBeenCalled();
+  });
+
+  it("outside the container the same path only warns", async () => {
+    cachePaths.mockReturnValue([{ module: "ct-groups", path: "/ct-radius/ct-groups.sqlite" }]);
+    snapshotStatuses.mockResolvedValue([{ module: "ct-groups", status: { state: "present", ageMs: MIN } }]);
+    capture();
+    expect(await runHealth(["--config", "c.json"])).toBe(0);
   });
 
   it("the default limit is 45 minutes", () => {

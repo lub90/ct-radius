@@ -643,3 +643,11 @@ describe("Config validation using fixtures", () => {
 
 
 });
+describe("Config with a missing --env file", () => {
+    // An old setup/refresh-now.sh passes --env /ct-radius/.env, which the refresh container no longer has.
+    it("names the missing file", () => {
+        expect(() => new Config("/nonexistent/config.json", "/ct-radius/.env-does-not-exist")).toThrow(
+            "Env file not found at path: /ct-radius/.env-does-not-exist"
+        );
+    });
+});

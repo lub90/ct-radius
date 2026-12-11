@@ -1,5 +1,6 @@
 import { Command } from "commander";
 import pino from "pino";
+import { checkCachePaths } from "./cachePaths.js";
 import { CtAuthProvider } from "./core/CtAuthProvider.js";
 import type { SnapshotStatus } from "./core/cache/SnapshotCache.js";
 
@@ -61,6 +62,7 @@ export async function runHealth(argv: string[]): Promise<number> {
   const logger = pino({ level: "warn" }, pino.destination({ dest: 2, sync: true }));
   try {
     const provider = new CtAuthProvider(opts.config, opts.env, logger);
+    checkCachePaths(provider.cachePaths(), logger);
     const statuses = await provider.snapshotStatuses();
     if (statuses.length === 0) {
       console.error("No module with a snapshot to check in this config");

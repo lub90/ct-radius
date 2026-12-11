@@ -7,6 +7,15 @@ import { CtAuthProvider } from "../src/core/CtAuthProvider.js";
 
 vi.mock("../src/core/CtAuthProvider.js");
 
+const container = vi.hoisted(() => ({ inside: false }));
+vi.mock("../src/cachePaths.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/cachePaths.js")>();
+  return {
+    ...real,
+    checkCachePaths: (paths: { module: string; path: string }[], logger: any) => real.checkCachePaths(paths, logger, container.inside),
+  };
+});
+
 describe("runRefresh", () => {
   const refreshAll = vi.fn();
   const cachePaths = vi.fn();
@@ -82,6 +91,18 @@ describe("runRefresh", () => {
     refreshAll.mockResolvedValue([{ module: "ct-groups", ok: true }]);
     expect(await runRefresh(["--config", "c.json", "--log", logFile()])).toBe(0);
     expect(logged()).toMatch(/"level":"WARN".*ct-groups.*\/ct-radius\/cache\//);
+  });
+
+  it("in the container, a cache path outside /ct-radius/cache/ fails before any refresh", async () => {
+    container.inside = true;
+    try {
+      cachePaths.mockReturnValue([{ module: "ct-groups", path: "/ct-radius/ct-groups.sqlite" }]);
+      expect(await runRefresh(["--config", "c.json", "--log", logFile()])).toBe(1);
+      expect(refreshAll).not.toHaveBeenCalled();
+      expect(logged()).toMatch(/"level":"ERROR".*Cache file of ct-groups .*is not under \/ct-radius\/cache\//);
+    } finally {
+      container.inside = false;
+    }
   });
 
   it("no warning for cache paths under /ct-radius/cache/", async () => {
