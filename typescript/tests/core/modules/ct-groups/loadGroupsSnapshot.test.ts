@@ -52,7 +52,6 @@ describe("loadGroupsSnapshot", () => {
     expect(res.entries).toEqual({
       anna: { id: 1, groups: [71, 194] },
       bob: { id: 2, groups: [194] },
-      carla: { id: 3, groups: [] },
     });
     expect(res.meta).toEqual({ [CONFIGURED_GROUPS_META]: [71, 194], [USERNAME_FIELD_META]: "cmsUserId" });
   });
@@ -63,7 +62,7 @@ describe("loadGroupsSnapshot", () => {
       members: { 71: [member(1, "waiting")] },
     });
     const res = await loadGroupsSnapshot(client, "cmsUserId", [71], makeLogger());
-    expect(res.entries.anna).toEqual({ id: 1, groups: [] });
+    expect(res.entries.anna).toBeUndefined();
   });
 
   it("sorts groups ascending", async () => {
@@ -91,7 +90,7 @@ describe("loadGroupsSnapshot", () => {
       return plain(url);
     });
     const res = await loadGroupsSnapshot(client, "cmsUserId", [71, 194], logger);
-    expect(res.entries).toEqual({ anna: { id: 1, groups: [] }, bob: { id: 2, groups: [194] } });
+    expect(res.entries).toEqual({ bob: { id: 2, groups: [194] } });
     expect(logger.error).toHaveBeenCalledWith({ groupId: 71 }, expect.stringContaining("71"));
   });
 
@@ -129,7 +128,7 @@ describe("loadGroupsSnapshot", () => {
     const logger = makeLogger();
     const client = forbiddenMembers(httpError(404));
     const res = await loadGroupsSnapshot(client, "cmsUserId", [71, 194], logger);
-    expect(res.entries).toEqual({ anna: { id: 1, groups: [] }, bob: { id: 2, groups: [194] } });
+    expect(res.entries).toEqual({ bob: { id: 2, groups: [194] } });
     expect(client.get).toHaveBeenCalledWith("/groups/71");
     expect(logger.error).toHaveBeenCalledWith({ groupId: 71 }, expect.stringContaining("71"));
   });
@@ -166,12 +165,32 @@ describe("loadGroupsSnapshot", () => {
 
   it("duplicate usernames are dropped", async () => {
     const logger = makeLogger();
-    const client = makeClient({ persons: [person(1, "Eva"), person(2, "eva "), person(3, "ok")] });
-    const res = await loadGroupsSnapshot(client, "cmsUserId", [], logger);
+    // Eva (1) is a member, "eva " (2) is not: the name is still ambiguous and dropped
+    const client = makeClient({ persons: [person(1, "Eva"), person(2, "eva "), person(3, "ok")], members: { 71: [member(1), member(3)] } });
+    const res = await loadGroupsSnapshot(client, "cmsUserId", [71], logger);
     expect(res.entries.eva).toBeUndefined();
-    expect(res.entries.ok).toEqual({ id: 3, groups: [] });
+    expect(res.entries.ok).toEqual({ id: 3, groups: [71] });
     expect(logger.warn.mock.calls).toContainEqual([{ username: "eva" }, "Username is held by several persons and is ignored"]);
     expect(JSON.stringify(logger.warn.mock.calls)).toContain("eva");
+  });
+
+  it("keeps only members of configured groups: other persons are not in the snapshot (they fall through to ct-guests)", async () => {
+    const logger = makeLogger();
+    const client = makeClient({
+      persons: [person(1, "anna"), person(2, "wlan-gast1"), person(3, "carl")],
+      members: { 71: [member(1), member(3, "waiting")] },
+    });
+    const res = await loadGroupsSnapshot(client, "cmsUserId", [71], logger);
+    expect(res.entries).toEqual({ anna: { id: 1, groups: [71] } });
+    expect(logger.info).toHaveBeenCalledWith(expect.stringMatching(/1 member/));
+  });
+
+  it("no member in any configured group: empty snapshot and a warning", async () => {
+    const logger = makeLogger();
+    const client = makeClient({ persons: [person(1, "anna")], members: { 71: [member(1, "waiting")] } });
+    const res = await loadGroupsSnapshot(client, "cmsUserId", [71], logger);
+    expect(res.entries).toEqual({});
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/no active member/i));
   });
 
   it("zero persons fails", async () => {
@@ -197,8 +216,8 @@ describe("loadGroupsSnapshot", () => {
 
   it("persons without a valid id are skipped with a warning", async () => {
     const logger = makeLogger();
-    const client = makeClient({ persons: [{ cmsUserId: "noid" }, { id: "x", cmsUserId: "bad" }, person(1, "anna")] });
-    const res = await loadGroupsSnapshot(client, "cmsUserId", [], logger);
+    const client = makeClient({ persons: [{ cmsUserId: "noid" }, { id: "x", cmsUserId: "bad" }, person(1, "anna")], members: { 71: [member(1)] } });
+    const res = await loadGroupsSnapshot(client, "cmsUserId", [71], logger);
     expect(Object.keys(res.entries)).toEqual(["anna"]);
     expect(logger.warn.mock.calls.filter(c => c[1] === "Person without a valid id is ignored")).toHaveLength(2);
   });
@@ -221,12 +240,13 @@ describe("loadGroupsSnapshot against the HTTPS fake", () => {
   beforeEach(async () => {
     fake = await FakeChurchTools.start({ caServer: serverOptions, token: TOKEN });
     fake.addPerson({ id: 1, username: "anna" });
+    fake.addGroup(71, [{ personId: 1, groupMemberStatus: "active" }]);
   });
   afterEach(() => fake.stop());
 
   it("loads without the ctradius module and makes no /custommodules call", async () => {
     const logger = makeLogger();
-    const res = await loadGroupsSnapshot(createChurchToolsClient(fake.url, TOKEN, 5_000), "cmsUserId", [], logger);
+    const res = await loadGroupsSnapshot(createChurchToolsClient(fake.url, TOKEN, 5_000), "cmsUserId", [71], logger);
     expect(Object.keys(res.entries)).toEqual(["anna"]);
     expect(fake.calls("/custommodules/ctradius")).toBe(0);
     expect(logger.warn).not.toHaveBeenCalled();

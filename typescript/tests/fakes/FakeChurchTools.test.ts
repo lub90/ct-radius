@@ -75,6 +75,6 @@ describe("FakeChurchTools", () => {
     const client = createChurchToolsClient(fake.url, TOKEN, 5_000);
     const snap = await loadGroupsSnapshot(client, "cmsUserId", [40, 41], pino({ level: "silent" }));
     expect(snap.entries.user1?.groups).toEqual([40]);
-    expect(snap.entries.user2?.groups).toEqual([]);
+    expect(snap.entries.user2).toBeUndefined(); // only in the deleted group: no member of a configured group
   });
 });

@@ -150,7 +150,18 @@ export async function loadGroupsSnapshot(
       throw new Error(`Unrecognized member entries in group ${groupId}: none of ${members.length} is usable`);
     }
   }
-  for (const entry of Object.values(entries)) entry.groups.sort((a, b) => a - b);
+  // Only members of a configured group stay: everyone else is "not found" and falls through to the next module
+  // (ct-guests), so a ChurchTools person without WiFi access can't shadow a guest of the same name.
+  for (const [name, entry] of Object.entries(entries)) {
+    if (entry.groups.length === 0) delete entries[name];
+    else entry.groups.sort((a, b) => a - b);
+  }
+  const kept = Object.keys(entries).length;
+  if (kept === 0 && groupIds.length > 0) {
+    logger.warn(`No active member with a username in the configured groups ${sortedIds(groupIds).join(", ")}`);
+  } else {
+    logger.info(`${kept} member(s) of the configured groups loaded`);
+  }
 
   return {
     entries,
