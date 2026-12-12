@@ -90,6 +90,13 @@ paths = ['''^typescript/tests/core/modules/ct\-groups/CtGroupsModule/CtGroupsMod
 regexes = ['''pathToPrivateDecryptionKey: path\.join\(keys, "privateKey1Encrypted\.pem"\)''']
 
 [[allowlists]]
+description = "Path to the invented test key, typescript/tests/core/modules/ct-groups/CtGroupsModule/CtGroupsModule.checkCredentials.test.ts"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^typescript/tests/core/modules/ct\-groups/CtGroupsModule/CtGroupsModule\.checkCredentials\.test\.ts$''']
+regexes = ['''pathToPrivateDecryptionKey: path\.join\(keys, "privateKey1Encrypted\.pem"\)''']
+
+[[allowlists]]
 description = "Reads the test key passphrase file (no secret in the line), typescript/tests/guards/configs.test.ts"
 condition = "AND"
 regexTarget = "line"
