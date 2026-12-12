@@ -210,6 +210,50 @@ The backend numbers are those of ct-pass-store's **local sandbox** (PHP's built-
 instance per request), not of the deployed backend: its network path is missing and its latency varies a lot between
 runs. The login time without the backend is the guest's or the unknown name's after their first run.
 
+## Manual run against the deployed backend (2026-12-12)
+
+The contract run never calls a deployed backend. To close that gap before the release (#19), one manual run on
+2026-12-12 used the ct-pass-store backend **deployed for the test instance** jeremia (not the production instance),
+with a machine client registered there for this purpose (`keygen`, `entries:read`). It is a one-off, not a script in
+this repository; repeat it by hand when the backend changes a lot.
+
+**Real logins** (the Docker image of this branch, `setup/docker-compose.yml` with a test-only override for the host
+network, PEAP/MSCHAPv2 with `eapol_test`):
+
+| Case | Result |
+| --- | --- |
+| two members by `cmsUserId` (the template's `usernameFieldName`), right password | Accept, default VLAN |
+| username in other case | Accept |
+| wrong password, another member's password, a username from a field that isn't configured | Reject |
+| two guests from the ctradius extension, assigned VLAN 40 and 20 | Accept with their VLAN |
+| guest requesting a VLAN it isn't assigned | Reject |
+| guest whose assigned VLAN isn't in `allowedVlans` of `config.json` | Reject (`... which is not in allowedVlans`) |
+
+The start check said `ct-radius check: OK`, both refreshes succeeded, and no password, passphrase or token appeared in
+`radius.log`, `authorize.log` or the container logs.
+
+**The backend's answers**, through ct-radius' own `PassStoreBackendClient` and `CtPasswordService`:
+
+| Case | Answer |
+| --- | --- |
+| member with an entry | 200, decrypts to the member's password |
+| person without an entry | 404 `entry-not-found` (no entry, login rejected) |
+| unknown person id | 404 (no entry, login rejected) |
+| token signed with a foreign key, wrong `aud`, unknown (or removed) client id, not a JWT | 401 `invalid-token` |
+| token older than its lifetime | 401 `token-expired` |
+| the same token twice | 200, then 401 `invalid-token` (replay) |
+
+A removed client wasn't revoked on the instance for this; the backend treats a disabled or removed client exactly like
+an unknown id, which was checked.
+
+**Latency** from a home connection, token signing included: one `GET /v1/entries/{id}` took 312 to 687 ms (median 384,
+95th percentile 552 ms over 30 calls); fetch plus RSA decrypt 381 ms median. That is well inside the backend timeout of
+3 s, but it is the largest part of a member's first login.
+
+**Found:** right after a machine client is registered (or its key changed), the backend answers `401 invalid-token`
+for up to 300 s: it caches the access settings that long (`MAX_CACHE_SECONDS` in ct-pass-store). Member logins are
+rejected until then. Wait five minutes after registering the client before the first test login.
+
 ## The extension's contract run
 
     cd extension && npm run test:contract

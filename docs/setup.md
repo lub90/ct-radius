@@ -226,6 +226,8 @@ The command prints the client id and the public key. Then a member of ct-pass-st
 
 See the [ct-pass-store documentation](https://github.com/lub90/ct-pass-store) for details on the access page and the backend setup. Afterwards run `set-permissions.sh` (see below), so that the container can read `machine-client.pem`.
 
+**Wait five minutes before the first member login.** The backend caches its access settings for up to 300 seconds, so right after the client is registered (or its key is changed) it still rejects ct-radius: `authorize.log` shows `Backend ... answered 401: invalid-token` and member logins are rejected. This goes away by itself; guest logins aren't affected.
+
 
 
 ## Configure ct-radius
