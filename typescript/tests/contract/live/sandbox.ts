@@ -30,6 +30,11 @@ export interface SandboxOptions {
   /** The exported ct-pass-store tree (contains `backend/`). */
   sandboxDir: string;
   apiUrl: string;
+  /**
+   * The ChurchTools login token the backend reads the instance with. The run passes the admin's token: the backend's
+   * own service user (ct-pass-store's `access.serviceUser`, created by its setup) has no token in contract.local.json,
+   * and ct-radius' service user has no rights on ct-pass-store's categories any more.
+   */
   apiToken: string;
   machineClients: SandboxMachineClient[];
   /** Overrides `requirePasswordForPasswordChange` in what the backend reads of the instance's settings value. */

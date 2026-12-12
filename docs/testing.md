@@ -91,7 +91,7 @@ and test persons from one file at the repository root: `contract.local.json`, gi
 | `apiUrl` | `https://<instance>/api`; only the test instance jeremia (`jeremia` or `jeremia-…` on `*.church.tools`) is accepted |
 | `serviceToken` | ChurchTools login token of the service user (server run; stands in for ct-radius' own service user) |
 | `operator` | `id` and login `token` of an admin with "administer persons" (extension run); `username` optional |
-| `admin` | optional, same shape; prepares the instance in the server run. Without it the operator does that; both may be the same person |
+| `admin` | optional, same shape; prepares the instance in the server run and is the token the run reads ct-pass-store's values with (the backend sandbox too). Without it the operator does that; both may be the same person |
 | `normals` | `id` and `username` of at least one normal test person (two to fill both group roles); no passwords |
 | `firstName`, `lastName`, `email` | optional in every person entry; read by nothing but the privacy check |
 | `persons` | `active`, `archived`, `deleted`: person IDs for the backend probe |
@@ -116,7 +116,7 @@ built-in pattern).
 | ct-pass-store's backend code | the commit pinned in `typescript/tests/contract/ct-pass-store.lock`, exported from that checkout with `git archive` into `typescript/tests/contract/.cache/ct-pass-store-<sha>/` (gitignored) and installed there with `composer install` (dev packages, `--no-plugins --no-scripts`, no credential in the environment). Reused while complete. |
 | instance, tokens, test persons | `contract.local.json` (above) |
 | tools | `php` (8.3 CLI), `composer`, `git`, `tar` on `PATH` |
-| on the instance | ct-pass-store's `settings` value with an https `backendUrl` and its `encryptionSettings` key (read, never written); the ct-radius extension installed, or the right to create a custom module; the service user may view the ctradius extension and its `guests` and `settings` categories (ct-radius' own service user needs that too); the first of the `normals` has no ct-pass-store entry, `persons.active` exists without one, `persons.deleted` is unknown |
+| on the instance | ct-pass-store's `settings` value with an https `backendUrl` and its `encryptionSettings` key (read with the admin's token, never written; ct-radius' service user has no rights on ct-pass-store); the ct-radius extension installed, or the right to create a custom module; the service user may view the ctradius extension and its `guests` and `settings` categories (ct-radius' own service user needs that too); the first of the `normals` has no ct-pass-store entry, `persons.active` exists without one, `persons.deleted` is unknown |
 
 TODO(owner 2026-11-16): replace this lock + git-archive copy with a better sharing mechanism (e.g. a versioned release
 artifact or package from ct-pass-store). To move to a newer ct-pass-store, put its commit into the lock file; the run
@@ -142,6 +142,8 @@ sandbox start), and aborts with **one** list of everything missing; the run is n
   (`backend/docs/testing.md`, "Contract sandbox (interface for ct-radius)"): a fresh cache folder under `$TMPDIR` and a
   fresh JWT secret per start, two machine clients whose key pairs are made for the run and stay in memory (one with
   `entries:read`, one with none), and `requirePasswordForPasswordChange: false` in what the sandbox's backend reads.
+  The sandbox reads the instance with the admin's token: the backend's own service user (`access.serviceUser`, created
+  by ct-pass-store's setup) has no token in `contract.local.json`.
   Requests to the instance's `backendUrl` are routed to the sandbox; anything else on that origin is refused, so the
   deployed backend is never called. The first normal's entry is written through the sandbox (a user
   token signed with the sandbox's secret, a generated password that is never read) and deleted afterwards.

@@ -49,7 +49,7 @@ beforeAll(() =>
     sandbox = await startSandbox({
       sandboxDir: env.sandboxDir,
       apiUrl: env.apiUrl,
-      apiToken: env.apiToken,
+      apiToken: env.admin.token,
       machineClients: [
         { id: READER, key: reader, permissions: ["entries:read"] },
         { id: LIMITED, key: limited, permissions: [] }

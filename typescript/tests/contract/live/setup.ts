@@ -228,10 +228,15 @@ async function setupClient(env: ContractEnv) {
   return createChurchToolsClient(env.root, env.apiToken, 30_000);
 }
 
-/** ct-pass-store's settings and encryption key on the instance, read with the service token (never written). */
+/**
+ * ct-pass-store's settings and encryption key on the instance, read with the admin's token (never written). Not with
+ * the service token: since ct-radius reads entries through the backend, its service user has no rights on
+ * ct-pass-store's categories (docs/setup.md, "Create API user in ChurchTools").
+ */
 async function readInstanceFacts(env: ContractEnv): Promise<{ facts: InstanceFacts | null; missing: string[] }> {
   const crypto = await import("node:crypto");
-  const client = await setupClient(env);
+  const { createChurchToolsClient } = await import("../../../src/core/churchtoolsSetup.js");
+  const client = createChurchToolsClient(env.root, env.admin.token, 30_000);
   const missing: string[] = [];
   const mod: any = await client.get("/custommodules/ctpassstore");
   const categories: any[] = await client.get(`/custommodules/${mod.id}/customdatacategories`);
@@ -302,7 +307,7 @@ async function probeEntries(env: ContractEnv, facts: InstanceFacts): Promise<str
   const sandbox = await startSandbox({
     sandboxDir: env.sandboxDir,
     apiUrl: env.apiUrl,
-    apiToken: env.apiToken,
+    apiToken: env.admin.token,
     machineClients: [{ id: "ct-radius-contract-probe", key, permissions: ["entries:read"] }]
   });
   try {

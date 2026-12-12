@@ -250,7 +250,7 @@ describe.skipIf(!ENABLED)("timings of the built CLI against the test instance (C
       sandbox = await startSandbox({
         sandboxDir: env.sandboxDir,
         apiUrl: env.apiUrl,
-        apiToken: env.apiToken,
+        apiToken: env.admin.token,
         machineClients: [{ id: MACHINE_CLIENT_ID, key: machineKey, permissions: ["entries:read"] }],
         settings: { categoryId: settingsCategoryId, requirePasswordForPasswordChange: false }
       });
