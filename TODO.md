@@ -145,10 +145,9 @@ Each item: the finding, the options, a recommendation. Nothing here is implement
 - [x] Dead code removed (2026-12-12): `AcceptResponse` and `AuthType` (ct-radius never answers with
   `Auth-Type := Accept`), `UserData.ts` (its `username` was never read; the snapshot's `GroupsEntry` is used), the unused
   logger of `CtPasswordService`, and the client/logger checks in both module constructors (the types guarantee them).
-- [ ] **Smaller code cleanups:** the config key `backendConfig` means ChurchTools while "backend" means ct-pass-store
-  everywhere else; `Config.ts` uses `in` on parsed JSON without checking it is an object; the decryption passphrase is
-  trimmed, the machine-key passphrase not; `isEncryptedPrivateKey` calls any unparsable file "encrypted"; three logger factories; username
-  normalisation in five places; a removal date for `cacheTimeout`/`unknownNameSeconds`.
+- [ ] **Smaller code cleanups**, each a GitHub issue (2026-12-12): `backendConfig` naming (#13), passphrase handling
+  (#14), `isEncryptedPrivateKey` (#15), one logger factory (#16), username normalisation in one place (#17), removal
+  version for `cacheTimeout`/`unknownNameSeconds` (#18). `Config.ts` checking for a JSON object is done (issue #6).
 - [ ] **Tag the versions at the merge:** server `v1.1.0` and `extension-v1.0.0` (docs name these versions; no tag
   exists yet).
 
