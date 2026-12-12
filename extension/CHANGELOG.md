@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.0.0
+## 1.0.0 (2026-12-12)
 
-A breaking release: it needs the ct-radius server 1.1.0 (this branch's server; tagged at the merge) and a one-time run of the setup wizard (see
+A breaking release: it needs the ct-radius server 1.1.0 (tag `v1.1.0`) and a one-time run of the setup wizard (see
 [docs/ct-guests.md](../docs/ct-guests.md#setup)). Until the wizard has run, guest management is down; WiFi logins keep
 working.
 

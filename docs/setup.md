@@ -38,7 +38,7 @@ This user needs no rights on the categories of the [ct-pass-store extension](htt
 
 ## Rollout order
 
-ct-radius no longer reads passwords directly from ChurchTools and there is no fallback to the old way, so ct-pass-store and ct-radius must be switched together: first deploy the new ct-pass-store backend and run the extension's migration, then update ct-radius ([checklist](#upgrading-from-the-version-on-main-100)). The must-haves for the backend are listed under [Prerequisites](#prerequisites).
+ct-radius no longer reads passwords directly from ChurchTools and there is no fallback to the old way, so ct-pass-store and ct-radius must be switched together: first deploy the new ct-pass-store backend and run the extension's migration, then update ct-radius ([checklist](#upgrading-from-100-to-110)). The must-haves for the backend are listed under [Prerequisites](#prerequisites).
 
 For a fresh installation the normal flow below (generate the files, build the image, add the credentials including `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, run `keygen`, configure, set permissions, start) covers the same steps.
 
@@ -46,9 +46,9 @@ For a fresh installation the normal flow below (generate the files, build the im
 
 ## Upgrading from an earlier version
 
-### Upgrading from the version on main (1.0.0)
+### Upgrading from 1.0.0 to 1.1.0
 
-The version on `main` is 1.0.0; this one is 1.1.0 (this branch's server; tagged at the merge). Do the steps in this order. "Repository" means your clone of ct-radius, "folder" the folder of your Docker container. From step 3 until step 10 the WiFi logins don't work.
+1.1.0 is the version tagged `v1.1.0`; 1.0.0 is the version before it (tags `v0.1.0`, `v0.1.1`). Do the steps in this order. "Repository" means your clone of ct-radius, "folder" the folder of your Docker container. From step 3 until step 10 the WiFi logins don't work.
 
 1. **ct-pass-store first:** deploy the new ct-pass-store backend and run the extension's migration (see [Rollout order](#rollout-order)). Check the must-haves under [Prerequisites](#prerequisites): exact `backendUrl`, clocks in sync, publicly trusted TLS for ChurchTools and the backend.
 2. **Repository:** pull the new version (`git pull`) and rebuild the image (see [Building the docker container](#building-the-docker-container)). The old `ct-radius-base` image is no longer used; remove it, if present, with `docker image rm ct-radius-base` (`docker image prune` removes the dangling layers of the old `ct-radius-server`).

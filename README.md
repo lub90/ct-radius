@@ -51,6 +51,8 @@ The test layers, what CI runs and what is run by hand: [docs/testing.md](./docs/
 
 Setting up ct-radius requires a few steps, but is - in general - easy. Please follow the instructions [here](./docs/setup.md) to setup an individual instance of ct-radius for your church.
 
+Upgrading an existing installation: see the [changelog](./CHANGELOG.md) and the [upgrade checklist](./docs/setup.md#upgrading-from-100-to-110).
+
 ## 🤝 Contribution
 
 We welcome contributions of all kinds!  
