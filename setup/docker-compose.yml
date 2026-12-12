@@ -35,10 +35,11 @@ services:
     image: ct-radius-server:latest
     user: "65998:65998"
     # Only what loading the lists from ChurchTools needs: no key, no passphrase, no .env. Compose fills in both values
-    # from the .env next to this file. (Only member logins in ct-radius-server need the keys and passphrases.)
+    # from the .env next to this file and stops with the message after ":?" if one is missing or empty. (Only member
+    # logins in ct-radius-server need the keys and passphrases.)
     environment:
-      CT_SERVER_URL: ${CT_SERVER_URL}
-      CT_API_TOKEN: ${CT_API_TOKEN}
+      CT_SERVER_URL: ${CT_SERVER_URL:?set CT_SERVER_URL in .env}
+      CT_API_TOKEN: ${CT_API_TOKEN:?set CT_API_TOKEN in .env}
     volumes:
       - './config.json:/ct-radius/config.json'
       - 'ct-radius-cache:/ct-radius/cache'

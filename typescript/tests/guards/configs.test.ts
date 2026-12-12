@@ -178,13 +178,14 @@ describe("committed config files", () => {
         const entry = code.trim().replace(/^-\s*/, "").replace(/^["']|["']$/g, "");
         const name = entry.split(/[=:]/)[0].trim();
         const value = entry.slice(name.length).replace(/^\s*[=:]\s*/, "").trim();
-        // allowed: no value, or the same variable interpolated from the folder's .env (`NAME: ${NAME}`)
-        const inline = value !== "" && value !== `\${${name}}`;
+        // allowed: no value, or the same variable interpolated from the folder's .env (`NAME: ${NAME}`, or
+        // `NAME: ${NAME:?message}`, which stops compose when it is missing; the message is plain text, no `$`)
+        const inline = value !== "" && !new RegExp(`^\\$\\{${name}(?::\\?[^$}]*)?\\}$`).test(value);
         expect((SECRET_WORD.test(name) || envNames.has(name)) && inline, `${where}: environment entry "${name}" has a value`).toBe(false);
       }
       for (const n of envNames) {
-        // `NAME: ${NAME}` passes the folder's .env value through (ct-radius-refresh), it is not a value
-        const inline = new RegExp(`${n}\\s*[=:]\\s*(?!\\$\\{${n}\\}\\s*$)\\S`);
+        // `NAME: ${NAME}` (or `${NAME:?message}`) passes the folder's .env value through (ct-radius-refresh), it is not a value
+        const inline = new RegExp(`(?<![\\w{])${n}\\s*[=:]\\s*(?!\\$\\{${n}(?::\\?[^$}]*)?\\}\\s*$)\\S`);
         expect(inline.test(code), `${where}: ${n} is set inline`).toBe(false);
       }
     });

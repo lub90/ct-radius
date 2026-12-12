@@ -111,6 +111,8 @@ Two passphrases are read from environment variables (`.env`) and must **not** be
 
 ### Errors
 
+**Missing or wrong passphrase.** Without `CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD` or `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, or with a key that does not load, ct-radius still starts and guests can still log in, but every member login is rejected with an error line in `authorize.log` that names the cause (never the value). The start check of `ct-radius-server` reports it once at start in the container log (`sudo docker compose logs ct-radius-server`, line `ct-radius check failed: ...`; see `docs/setup.md`, "Start your Docker container").
+
 ct-radius asks the ct-pass-store backend for the encrypted password of the user (`GET /v1/entries/<id>`, signed with the machine client key).
 
 - **`entry-not-found`**: the user has not set a secondary password. The login is rejected.

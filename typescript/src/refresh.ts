@@ -1,3 +1,4 @@
+import { existsSync } from "fs";
 import { Command } from "commander";
 import pino from "pino";
 import { CtAuthProvider } from "./core/CtAuthProvider.js";
@@ -44,6 +45,14 @@ export async function runRefresh(argv: string[]): Promise<number> {
 
   const logger = createRefreshLogger(opts.log);
   try {
+    if (opts.env !== undefined && !existsSync(opts.env)) {
+      // An old setup/refresh-now.sh passes --env /ct-radius/.env, which ct-radius-refresh no longer has.
+      throw new Error(
+        `Env file not found at path: ${opts.env}. ct-radius-refresh gets CT_SERVER_URL and CT_API_TOKEN from its ` +
+        "environment and has no .env: copy the new setup/refresh-now.sh and setup/docker-compose.yml into the " +
+        "container's folder (docs/setup.md, upgrade checklist)",
+      );
+    }
     const provider = new CtAuthProvider(opts.config, opts.env, logger, { requestTimeoutMs: JOB_REQUEST_TIMEOUT_MS });
     checkCachePaths(provider.cachePaths(), logger);
     const results = await provider.refreshAll();

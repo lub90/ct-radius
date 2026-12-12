@@ -4,6 +4,7 @@ import { authenticateUser } from "./authenticateUser.js";
 import { runKeygen } from "./keygen.js";
 import { runRefresh } from "./refresh.js";
 import { runHealth } from "./health.js";
+import { runCheck } from "./check.js";
 import { installLockReleaseOnSignals } from "./core/cache/RefreshLock.js";
 
 export async function main() {
@@ -13,6 +14,11 @@ export async function main() {
     // Reads the snapshots only and takes no refresh lock (the healthcheck of ct-radius-refresh)
     if (process.argv[2] === "health") {
         process.exit(await runHealth(process.argv.slice(3)));
+    }
+
+    // Loads keys and passphrases once at the start of ct-radius-server (docker/Dockerfile); no network call
+    if (process.argv[2] === "check") {
+        process.exit(await runCheck(process.argv.slice(3)));
     }
 
     // FreeRADIUS kills a slow login with SIGTERM, which skips `finally`: release a held refresh lock first.

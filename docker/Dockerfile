@@ -117,8 +117,12 @@ RUN chown -R freerad:freerad /ct-radius
 
 # Start freeradius
 WORKDIR /
+# First a start check: ct-radius loads the config and the keys with their passphrases (no network call) and writes one
+# line to the container log (`docker compose logs ct-radius-server`): "ct-radius check: OK ..." or
+# "ct-radius check failed: ...". FreeRADIUS starts either way, so guest logins keep working while member logins wait for
+# the fix.
 # -f: foreground. FreeRADIUS logs to /var/log/freeradius/radius.log (the package's radiusd.conf); the compose file
 # bind-mounts that file to radius.log in the container's folder.
-CMD ["freeradius", "-f"]
+CMD ["/bin/sh", "-c", "node /ct-radius/dist/index.js check --config /ct-radius/config.json --env /ct-radius/.env; exec freeradius -f"]
 
 

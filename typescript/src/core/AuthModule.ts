@@ -15,4 +15,7 @@ export interface AuthModule {
 
   /** The state of the module's stored snapshot, for the health command (no ChurchTools call, no refresh). */
   snapshotStatus?(): Promise<SnapshotStatus>;
+
+  /** Loads the module's keys and passphrases without any network call (the start check of ct-radius-server). */
+  checkCredentials?(): Promise<void>;
 }

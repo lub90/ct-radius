@@ -83,3 +83,28 @@ describe("CtAuthProvider.refreshAll", () => {
     expect(p.cachePaths()).toEqual([{ module: "a", path: "/ct-radius/cache/a.sqlite" }]);
   });
 });
+
+describe("CtAuthProvider.checkCredentials", () => {
+  beforeEach(() => {
+    Object.keys(moduleRegistry).forEach((k) => delete moduleRegistry[k]);
+  });
+
+  it("checks every module that can, and reports all failures in one error", async () => {
+    const ok = vi.fn().mockResolvedValue(undefined);
+    const p = provider(
+      {
+        a: () => ({ name: "a", authorize: vi.fn(), checkCredentials: vi.fn().mockRejectedValue(new Error("a: key missing")) }),
+        b: () => ({ name: "b", authorize: vi.fn() }),
+        c: () => ({ name: "c", authorize: vi.fn(), checkCredentials: ok }),
+      },
+      new MockLogger(),
+    );
+    await expect(p.checkCredentials()).rejects.toThrow("a: key missing");
+    expect(ok).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves when no module has credentials to check", async () => {
+    const p = provider({ b: () => ({ name: "b", authorize: vi.fn() }) }, new MockLogger());
+    await expect(p.checkCredentials()).resolves.toBeUndefined();
+  });
+});

@@ -68,10 +68,13 @@ describe("ct-radius-refresh gets only the ChurchTools URL and token", () => {
     }
   });
 
-  it("gets exactly CT_SERVER_URL and CT_API_TOKEN, interpolated from the folder's .env", () => {
+  it("gets exactly CT_SERVER_URL and CT_API_TOKEN, interpolated from the folder's .env; compose stops if one is missing", () => {
     const env = /^ {4}environment:\n((?: {6}.*\n)+)/m.exec(refresh);
     expect(env, "environment block").not.toBeNull();
     const entries = env![1]!.split("\n").filter(Boolean).map((l) => l.trim());
-    expect(entries).toEqual(["CT_SERVER_URL: ${CT_SERVER_URL}", "CT_API_TOKEN: ${CT_API_TOKEN}"]);
+    expect(entries).toEqual([
+      "CT_SERVER_URL: ${CT_SERVER_URL:?set CT_SERVER_URL in .env}",
+      "CT_API_TOKEN: ${CT_API_TOKEN:?set CT_API_TOKEN in .env}",
+    ]);
   });
 });

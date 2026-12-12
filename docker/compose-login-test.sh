@@ -15,6 +15,7 @@
 #  10 with ChurchTools back, the manual refresh succeeds and the service turns healthy again
 #  11 no secret value of the run and no NT hash of a password is in radius.log, authorize.log, the container logs,
 #     the healthcheck output or the manual refreshes' output
+#  12 the start check of ct-radius-server wrote its OK line to the container log
 # The override shortens the healthcheck to a 1 minute limit, checked every 3 s; its command is the shipped one plus
 # --max-age-minutes (the script checks that).
 #
@@ -372,4 +373,10 @@ for source in radius.log authorize.log "$SERVER_CONTAINER" "$REFRESH_CONTAINER" 
 done
 [ "$hits" -eq 0 ] || exit 1
 echo "OK   11 no secret in radius.log, authorize.log, the container logs, the healthcheck or refresh output"
-echo "All 11 container checks passed."
+
+# Check 12: the start check (docker/Dockerfile) found the keys and passphrases and said so in the container log
+docker logs "$SERVER_CONTAINER" 2>&1 | grep -qF 'ct-radius check: OK' \
+  || fail 12 "no 'ct-radius check: OK' line in the ct-radius-server log"
+docker logs "$SERVER_CONTAINER" 2>&1 | grep -qF 'ct-radius check failed' && fail 12 "the start check of ct-radius-server failed"
+echo "OK   12 the start check of ct-radius-server loaded the keys and passphrases"
+echo "All 12 container checks passed."

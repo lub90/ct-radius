@@ -64,7 +64,7 @@ The version on `main` is 1.0.0; this one is 1.1.0 (this branch's server; tagged 
 
    Make sure the ct-radius ChurchTools account can read the configured groups and their members (see [Create API user in ChurchTools](#create-api-user-in-churchtools)).
 8. **Repository:** run `set-permissions.sh` (from the `./setup` directory, see [Update file access rights](#update-file-access-rights)). It gives group 65998 access, including to `machine-client.pem`.
-9. **Folder:** copy `setup/refresh-now.sh` from the repository into the folder, also if you have an older copy (see [Load ChurchTools changes at once](#load-churchtools-changes-at-once-refresh-nowsh)). An older copy passes `--env /ct-radius/.env`, which `ct-radius-refresh` no longer has, and fails with `Env file not found at path: /ct-radius/.env`.
+9. **Folder:** copy `setup/refresh-now.sh` from the repository into the folder, also if you have an older copy (see [Load ChurchTools changes at once](#load-churchtools-changes-at-once-refresh-nowsh)). An older copy passes `--env /ct-radius/.env`, which `ct-radius-refresh` no longer has, and fails with `Env file not found at path: /ct-radius/.env. ct-radius-refresh gets CT_SERVER_URL and CT_API_TOKEN from its environment and has no .env: copy the new setup/refresh-now.sh and setup/docker-compose.yml ...`.
 10. **Folder:** start everything: `sudo docker compose up -d`.
 11. **Folder:** check the result. `sudo docker compose logs ct-radius-refresh` shows `Refresh of module ct-groups succeeded.` (and the same for `ct-guests`); `sudo docker compose ps` shows `ct-radius-refresh` as `(health: starting)` and then `(healthy)` (see [Is the refresh working?](#is-the-refresh-working-healthcheck)). Then try a login. If the log shows `SQLITE_CANTOPEN: unable to open database file`, step 3 was skipped: run `sudo docker compose down -v` and `sudo docker compose up -d`. If it shows `Cache file of ct-groups (...) is not under /ct-radius/cache/`, the cache paths of step 7 are missing in `config.json`.
 12. **ChurchTools:** install the extension 1.0.0 and run its setup wizard (see [ct-guests Setup](./ct-guests.md#setup)). Until the wizard has run, guest management in ChurchTools is down; WiFi logins keep working.
@@ -109,8 +109,8 @@ Earlier versions loaded group data on demand. Now a second service, `ct-radius-r
        image: ct-radius-server:latest
        user: "65998:65998"
        environment:
-         CT_SERVER_URL: ${CT_SERVER_URL}
-         CT_API_TOKEN: ${CT_API_TOKEN}
+         CT_SERVER_URL: ${CT_SERVER_URL:?set CT_SERVER_URL in .env}
+         CT_API_TOKEN: ${CT_API_TOKEN:?set CT_API_TOKEN in .env}
        volumes:
          - './config.json:/ct-radius/config.json'
          - 'ct-radius-cache:/ct-radius/cache'
@@ -137,7 +137,7 @@ ct-radius gets the encrypted passwords from the ct-pass-store backend as a regis
 
 #### Upgrading to the refresh service with ChurchTools credentials only
 
-`ct-radius-refresh` loads the lists from ChurchTools and needs nothing else: no key, no passphrase, no `.env`. Its service in `docker-compose.yml` therefore has no `env_file`, no `.env` mount and no `machine-client.pem` mount, but an `environment` block with `CT_SERVER_URL: ${CT_SERVER_URL}` and `CT_API_TOKEN: ${CT_API_TOKEN}` (Compose fills in both values from the `.env` next to the file), and its refresh loop and healthcheck run without `--env` (see the snippet above). Copy the new `setup/refresh-now.sh` too: an older copy passes `--env /ct-radius/.env` and fails. `ct-radius-server` keeps `.env` and the keys: member logins need both passphrases. If one is missing there, member logins are rejected and the log names the variable (`ct-groups: CT_GROUPS_MACHINE_CLIENT_KEY_PWD must be set for member logins`); guest logins keep working. A cache path outside `/ct-radius/cache/` is now an error in the refresh service and its healthcheck (before: a warning), so the service turns unhealthy instead of looking fine while logins can't see its lists.
+`ct-radius-refresh` loads the lists from ChurchTools and needs nothing else: no key, no passphrase, no `.env`. Its service in `docker-compose.yml` therefore has no `env_file`, no `.env` mount and no `machine-client.pem` mount, but an `environment` block with `CT_SERVER_URL: ${CT_SERVER_URL:?...}` and `CT_API_TOKEN: ${CT_API_TOKEN:?...}` (Compose fills in both values from the `.env` next to the file and stops if one is missing), and its refresh loop and healthcheck run without `--env` (see the snippet above). Copy the new `setup/refresh-now.sh` too: an older copy passes `--env /ct-radius/.env` and fails. `ct-radius-server` keeps `.env` and the keys: member logins need both passphrases. If one is missing there, member logins are rejected and the log names the variable (`ct-groups: CT_GROUPS_MACHINE_CLIENT_KEY_PWD must be set for member logins`); guest logins keep working. The start check of `ct-radius-server` reports this once in its container log (see [Start your Docker container](#start-your-docker-container)). A cache path outside `/ct-radius/cache/` is now an error in the refresh service and its healthcheck (before: a warning), so the service turns unhealthy instead of looking fine while logins can't see its lists.
 
 #### Upgrading to the healthcheck
 
@@ -316,7 +316,9 @@ Explanation of each variable:
 - **CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD** → Password for the `decryption.pem` file from ct-pass-store, used to decrypt secondary passwords.  
 - **CT_GROUPS_MACHINE_CLIENT_KEY_PWD** → Passphrase of the `machine-client.pem` file created by `keygen`, used to sign requests to the ct-pass-store backend.
 
-`ct-radius-server` gets the whole file. `ct-radius-refresh` gets only `CT_SERVER_URL` and `CT_API_TOKEN` (see `docker-compose.yml`): loading the lists needs no key and no passphrase.
+`ct-radius-server` gets the whole file. `ct-radius-refresh` gets only `CT_SERVER_URL` and `CT_API_TOKEN` (see `docker-compose.yml`): loading the lists needs no key and no passphrase. If one of these two is missing or empty, `docker compose up` stops with `set CT_SERVER_URL in .env` (or `CT_API_TOKEN`).
+
+**A value with a `$` belongs in single quotes**, e.g. `CT_GROUPS_MACHINE_CLIENT_KEY_PWD='abc$def'`. Docker Compose reads `$def` in an unquoted or double-quoted value as a variable and silently drops it (only a warning `The "def" variable is not set` shows), while ct-radius itself reads the value with the `$`; the two would then disagree. A value in single quotes must not contain a single quote itself; choose another passphrase then.
 
 
 
@@ -361,6 +363,11 @@ The containers are named `ct-radius-server` and `ct-radius-refresh`. To give the
 CT_RADIUS_SERVER_CONTAINER=ct-radius-server-test
 CT_RADIUS_REFRESH_CONTAINER=ct-radius-refresh-test
 ```
+
+At start, `ct-radius-server` checks once that the keys load with their passphrases (no network call) and writes one line to its container log. See it with `sudo docker compose logs ct-radius-server`:
+
+- `ct-radius check: OK, the keys and passphrases for member logins load`
+- `ct-radius check failed: ...`, naming the missing variable or the key that does not load. FreeRADIUS starts anyway, so guest logins keep working, but member logins are rejected (each with an error line in `authorize.log`) until you fix `.env` or the key files and run `sudo docker compose up -d --force-recreate ct-radius-server`.
 
 Commands in this documentation use `sudo docker compose exec <service> ...` with the service names `ct-radius-server` and `ct-radius-refresh`, so they work with any container names when run in this folder.
 

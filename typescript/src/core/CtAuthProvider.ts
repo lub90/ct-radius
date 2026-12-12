@@ -99,6 +99,20 @@ export class CtAuthProvider {
         return statuses;
     }
 
+    /** Runs checkCredentials() of every module that has one; all failures together in one error. No network call. */
+    async checkCredentials(): Promise<void> {
+        const failures: string[] = [];
+        for (const module of this.modules) {
+            if (!module.checkCredentials) continue;
+            try {
+                await module.checkCredentials();
+            } catch (e) {
+                failures.push(e instanceof Error ? e.message : String(e));
+            }
+        }
+        if (failures.length > 0) throw new Error(failures.join("; "));
+    }
+
     /** Runs refresh() of every module that has one, one after another; a failing module does not stop the others. */
     async refreshAll(): Promise<{ module: string; ok: boolean; error?: string }[]> {
         const results: { module: string; ok: boolean; error?: string }[] = [];

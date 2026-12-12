@@ -256,6 +256,12 @@ export class CtGroupsModule implements AuthModule {
     return this.directory;
   }
 
+  /** Loads the machine key and the decryption key with their passphrases, as the first member login would. */
+  async checkCredentials(): Promise<void> {
+    const service = await this.getPasswordService();
+    await service.checkKey();
+  }
+
   private async getPasswordService(): Promise<CtPasswordService> {
     if (this.passwordService !== null) {
       return this.passwordService;

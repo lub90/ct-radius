@@ -71,6 +71,11 @@ export class CtPasswordService {
 
 
 
+    /** Loads the decryption key with its passphrase (throws as a login would); no backend call. */
+    async checkKey(): Promise<void> {
+        await this._getPrivateKey();
+    }
+
     private async _getPrivateKey(): Promise<KeyObject> {
         if (this.privateKeyCache) return this.privateKeyCache;
 

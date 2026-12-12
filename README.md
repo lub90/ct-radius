@@ -79,7 +79,7 @@ Ideas under consideration:
 
 - **Rich policy rules beyond groups:** VLAN assignment and access decisions based also on other ChurchTools attributes like user status or location.
 
-The detailed list of open tasks (tests, a run on a real Raspberry Pi, decisions before production) is in [TODO.md](./TODO.md).
+All open work, including tests on real hardware and the release, is tracked as [GitHub issues](https://github.com/lub90/ct-radius/issues).
 
 
 ## 📜 License
