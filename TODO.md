@@ -118,7 +118,7 @@ works. Last updated 2026-12-11.
 
 Each item: the finding, the options, a recommendation. Nothing here is implemented yet.
 
-- [ ] **Memory per login on a Raspberry Pi.** Every login is its own Node process (~90 MB RSS); FreeRADIUS' stock
+- [ ] **Memory per login on a Raspberry Pi** (GitHub issue #9). Every login is its own Node process (~90 MB RSS); FreeRADIUS' stock
   thread pool allows up to 32 at once (~2.8 GB), and FreeRADIUS' answer cache is empty after a restart, so an access
   point reboot can start dozens at once. Options: (a) a `thread pool` override with `max_servers` 6-8 in the image,
   measured on a Pi; (b) later a resident Node service in the server container (FreeRADIUS `rest` module to
@@ -129,7 +129,7 @@ Each item: the finding, the options, a recommendation. Nothing here is implement
   interpolation) and no key, no `.env`; the container test checks it.
 - [x] **A cache path outside `/ct-radius/cache/` only warns** (done 2026-12-11, issue #5): an error in `refresh` and
   `health` when `/ct-radius/cache` exists (in the container), a warning elsewhere.
-- [ ] **Drop the login-path refresh.** Since logins never refresh for unknown names, the refresh service owns
+- [ ] **Drop the login-path refresh** (GitHub issue #8). Since logins never refresh for unknown names, the refresh service owns
   freshness. Logins would only read: a stale snapshot is used and logged, a missing one rejects. Removes
   `LoginRefreshLimits`, half of `SnapshotCache`, the lock handling in logins and the ChurchTools token from the
   network-facing container. Cost: after a config change, logins wait for the next refresh (or `refresh-now.sh`).
@@ -137,15 +137,17 @@ Each item: the finding, the options, a recommendation. Nothing here is implement
 - [ ] **Login time budget vs the backend call.** Worst case ~0.3 s start + 6 s refresh + 3 s backend is close to
   FreeRADIUS' 10 s kill and past typical access point timeouts. Solved by dropping the login-path refresh; otherwise
   give the refresh budget 6 s minus the backend timeout.
-- [ ] **Config typos are ignored.** Unknown keys are dropped silently (`vlanMaping` would drop every VLAN assignment).
+- [ ] **Config typos are ignored** (GitHub issue #10). Unknown keys are dropped silently (`vlanMaping` would drop every VLAN assignment).
   Option: strict schemas with the deprecated keys listed, and a warning for a module block not listed in `modules`.
   Recommendation: do it; it can reject configs that work today, so with a release note.
-- [ ] **One structured line per login** (`user`, `module`, `decision`, `vlan`) instead of "Forwarded response to user
+- [ ] **One structured line per login** (GitHub issue #11) (`user`, `module`, `decision`, `vlan`) instead of "Forwarded response to user
   X"; guest errors are logged twice today.
+- [x] Dead code removed (2026-12-12): `AcceptResponse` and `AuthType` (ct-radius never answers with
+  `Auth-Type := Accept`), `UserData.ts` (its `username` was never read; the snapshot's `GroupsEntry` is used), the unused
+  logger of `CtPasswordService`, and the client/logger checks in both module constructors (the types guarantee them).
 - [ ] **Smaller code cleanups:** the config key `backendConfig` means ChurchTools while "backend" means ct-pass-store
   everywhere else; `Config.ts` uses `in` on parsed JSON without checking it is an object; the decryption passphrase is
-  trimmed, the machine-key passphrase not; `isEncryptedPrivateKey` calls any unparsable file "encrypted"; dead code
-  (`AcceptResponse`/`AuthType`, `UserData.ts`, duplicate client/logger checks); three logger factories; username
+  trimmed, the machine-key passphrase not; `isEncryptedPrivateKey` calls any unparsable file "encrypted"; three logger factories; username
   normalisation in five places; a removal date for `cacheTimeout`/`unknownNameSeconds`.
 - [ ] **Tag the versions at the merge:** server `v1.1.0` and `extension-v1.0.0` (docs name these versions; no tag
   exists yet).

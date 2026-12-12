@@ -2,7 +2,6 @@ import fs from "fs";
 import crypto from "crypto";
 import { isEncryptedPrivateKey } from "./isEncryptedPrivateKey.js";
 import type { PassStoreBackendClient } from "./PassStoreBackendClient.js";
-import type pino from "pino";
 
 type KeyObject = crypto.KeyObject;
 
@@ -14,12 +13,11 @@ export class CtPasswordService {
     private readonly pathToPrivateKey: string;
     private readonly privateKeyPwd: string;
     private readonly backend: Pick<PassStoreBackendClient, "getEncryptedPwd">;
-    private readonly logger: pino.Logger
 
     // Cache for the private key once loaded
     private privateKeyCache: KeyObject | null = null;
 
-    constructor(backend: Pick<PassStoreBackendClient, "getEncryptedPwd">, pathToPrivateKey: string, privateKeyPwd: string, logger: pino.Logger) {
+    constructor(backend: Pick<PassStoreBackendClient, "getEncryptedPwd">, pathToPrivateKey: string, privateKeyPwd: string) {
         // We want to prevent accidental use of unencrypted private keys
         if (!privateKeyPwd || privateKeyPwd.trim() === "") {
             throw new Error("Encrypted private key required. Passphrase must not be empty.");
@@ -32,11 +30,6 @@ export class CtPasswordService {
             throw new Error("Missing constructor argument");
         }
 
-        if (!logger || typeof logger !== "object") {
-            throw new Error("Invalid logger");
-        }
-
-        this.logger = logger;
         this.pathToPrivateKey = pathToPrivateKey.trim();
         this.privateKeyPwd = privateKeyPwd.trim();
         this.backend = backend;

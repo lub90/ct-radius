@@ -210,7 +210,7 @@ describe("startup refusals", () => {
   it("an unencrypted decryption key is refused", async () => {
     const pwd = read(path.join(keysDir, "privateKey1Passphrase")).trim();
     const backend = { getEncryptedPwd: vi.fn() } as any;
-    const service = new CtPasswordService(backend, path.join(keysDir, "privateKey1.pem"), pwd, fakeLogger);
+    const service = new CtPasswordService(backend, path.join(keysDir, "privateKey1.pem"), pwd);
     await expect(service.decryptPwd("AAAA")).rejects.toThrow(/not encrypted/);
   });
 

@@ -19,15 +19,6 @@ export class CtGuestsModule implements AuthModule {
   private directory: SnapshotCache<GuestUser> | null = null;
 
   constructor(churchtoolsClient: ChurchToolsClientType, config: unknown, logger: pino.Logger) {
-    // Validation
-    if (!churchtoolsClient || typeof churchtoolsClient !== "object") {
-      throw new Error("Invalid ChurchTools client");
-    }
-
-    if (!logger || typeof logger !== "object") {
-      throw new Error("Invalid logger");
-    }
-
     this.churchtoolsClient = churchtoolsClient;
     this.logger = logger;
     this.config = this.loadConfig(config);

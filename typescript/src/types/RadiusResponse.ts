@@ -1,10 +1,5 @@
 import { containsUnsafeChars } from "./isAllowedString.js";
 
-export enum AuthType {
-  Reject = "Reject",
-  Accept = "Accept",
-}
-
 export interface VlanAttributes {
   tunnelType: number;
   tunnelMediumType: number;
@@ -40,30 +35,8 @@ export abstract class RadiusResponse {
  * Reject response
  */
 export class RejectResponse extends RadiusResponse {
-  readonly authType = AuthType.Reject;
-
   toString(): string {
     return "Auth-Type := Reject";
-  }
-}
-
-/**
- * Accept response
- */
-export class AcceptResponse extends RadiusResponse {
-  readonly authType = AuthType.Accept;
-
-  constructor(public vlan?: VlanAttributes) {
-    super();
-  }
-
-  toString(): string {
-    const lines = [`Auth-Type := Accept`];
-
-    const vlanStr = this.formatVlan(this.vlan);
-    if (vlanStr) lines.push(vlanStr);
-
-    return lines.join("\n");
   }
 }
 

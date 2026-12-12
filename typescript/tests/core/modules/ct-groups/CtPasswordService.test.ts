@@ -18,7 +18,6 @@ describe("CtPasswordService", () => {
   const fakeBackend = {
     getEncryptedPwd: vi.fn()
   } as any;
-  const fakeLogger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any;
 
   beforeEach(async () => {
     vi.restoreAllMocks();
@@ -32,42 +31,36 @@ describe("CtPasswordService", () => {
    */
 
   it("constructor throws when any argument is undefined", () => {
-    expect(() => new CtPasswordService(undefined as any, privateKeyEncrypted, privateKeyPwd, fakeLogger)).toThrow();
-    expect(() => new CtPasswordService(fakeBackend, undefined as any, privateKeyPwd, fakeLogger)).toThrow();
-    expect(() => new CtPasswordService(fakeBackend, privateKeyEncrypted, undefined as any, fakeLogger)).toThrow();
-    expect(() => new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, undefined as any)).toThrow();
+    expect(() => new CtPasswordService(undefined as any, privateKeyEncrypted, privateKeyPwd)).toThrow();
+    expect(() => new CtPasswordService(fakeBackend, undefined as any, privateKeyPwd)).toThrow();
+    expect(() => new CtPasswordService(fakeBackend, privateKeyEncrypted, undefined as any)).toThrow();
   });
 
   it("constructor throws when any argument is null", () => {
-    expect(() => new CtPasswordService(null as any, privateKeyEncrypted, privateKeyPwd, fakeLogger)).toThrow();
-    expect(() => new CtPasswordService(fakeBackend, null as any, privateKeyPwd, fakeLogger)).toThrow();
-    expect(() => new CtPasswordService(fakeBackend, privateKeyEncrypted, null as any, fakeLogger)).toThrow();
-    expect(() => new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, null as any)).toThrow();
+    expect(() => new CtPasswordService(null as any, privateKeyEncrypted, privateKeyPwd)).toThrow();
+    expect(() => new CtPasswordService(fakeBackend, null as any, privateKeyPwd)).toThrow();
+    expect(() => new CtPasswordService(fakeBackend, privateKeyEncrypted, null as any)).toThrow();
   });
 
   it("constructor throws when any argument is an empty string", () => {
-    expect(() => new CtPasswordService(fakeBackend, "", privateKeyPwd, fakeLogger)).toThrow();
-    expect(() => new CtPasswordService(fakeBackend, privateKeyEncrypted, "", fakeLogger)).toThrow();
+    expect(() => new CtPasswordService(fakeBackend, "", privateKeyPwd)).toThrow();
+    expect(() => new CtPasswordService(fakeBackend, privateKeyEncrypted, "")).toThrow();
   });
 
 
   it("constructor throws when any argument is a whitespace-only string", () => {
-    expect(() => new CtPasswordService(fakeBackend, " ", privateKeyPwd, fakeLogger)).toThrow();
-    expect(() => new CtPasswordService(fakeBackend, privateKeyEncrypted, " ", fakeLogger)).toThrow();
+    expect(() => new CtPasswordService(fakeBackend, " ", privateKeyPwd)).toThrow();
+    expect(() => new CtPasswordService(fakeBackend, privateKeyEncrypted, " ")).toThrow();
   });
 
 
   it("constructor checks that no unencrypted private keys are allowed", () => {
-    expect(() => new CtPasswordService(fakeBackend, privateKeyPlain, "", fakeLogger)).toThrow();
-    expect(() => new CtPasswordService(fakeBackend, privateKeyPlain, " ", fakeLogger)).toThrow();
+    expect(() => new CtPasswordService(fakeBackend, privateKeyPlain, "")).toThrow();
+    expect(() => new CtPasswordService(fakeBackend, privateKeyPlain, " ")).toThrow();
   });
 
   it("constructor throws when backend is not an object", () => {
-    expect(() => new CtPasswordService("not-object" as any, privateKeyEncrypted, privateKeyPwd, fakeLogger)).toThrow();
-  });
-
-  it("constructor throws when logger is not an object", () => {
-    expect(() => new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, "not-object" as any)).toThrow();
+    expect(() => new CtPasswordService("not-object" as any, privateKeyEncrypted, privateKeyPwd)).toThrow();
   });
 
 
@@ -96,7 +89,7 @@ describe("CtPasswordService", () => {
   }
 
   it("getEncryptedPwd rejects for invalid userId values", async () => {
-    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd);
     await expect(instance.getEncryptedPwd(0 as any)).rejects.toThrow();
     await expect(instance.getEncryptedPwd(-5 as any)).rejects.toThrow();
     await expect(instance.getEncryptedPwd(NaN as any)).rejects.toThrow();
@@ -107,7 +100,7 @@ describe("CtPasswordService", () => {
 
   it("invalid userId is rejected before calling the backend", async () => {
     fakeBackend.getEncryptedPwd.mockClear();
-    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd);
     await expect(instance.getEncryptedPwd(0)).rejects.toThrow("Invalid userId");
     expect(fakeBackend.getEncryptedPwd).not.toHaveBeenCalled();
   });
@@ -115,7 +108,7 @@ describe("CtPasswordService", () => {
   it("getCleartextPwd decrypts the backend's ciphertext", async () => {
     fakeBackend.getEncryptedPwd.mockReset();
     fakeBackend.getEncryptedPwd.mockResolvedValueOnce(encryptWithPublic("Test1234!pass"));
-    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd);
     await expect(instance.getCleartextPwd(123)).resolves.toBe("Test1234!pass");
     expect(fakeBackend.getEncryptedPwd).toHaveBeenCalledWith(123);
   });
@@ -123,14 +116,14 @@ describe("CtPasswordService", () => {
   it("getCleartextPwd returns undefined when the backend has no entry", async () => {
     fakeBackend.getEncryptedPwd.mockReset();
     fakeBackend.getEncryptedPwd.mockResolvedValueOnce(undefined);
-    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd);
     await expect(instance.getCleartextPwd(123)).resolves.toBeUndefined();
   });
 
   it("backend errors propagate", async () => {
     fakeBackend.getEncryptedPwd.mockReset();
     fakeBackend.getEncryptedPwd.mockRejectedValueOnce(new BackendError("boom", 500));
-    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd);
     await expect(instance.getCleartextPwd(123)).rejects.toBeInstanceOf(BackendError);
   });
 
@@ -142,7 +135,7 @@ describe("CtPasswordService", () => {
    */
 
   it("decryptPwd does not decrypt the payloads using a plain private key if a passphrase is provided", async () => {
-    const instance = new CtPasswordService(fakeBackend, privateKeyPlain, "abc", fakeLogger);
+    const instance = new CtPasswordService(fakeBackend, privateKeyPlain, "abc");
 
     const payloads = [
       "lowercaseletters",
@@ -161,7 +154,7 @@ describe("CtPasswordService", () => {
   });
 
   it("decryptPwd decrypts payloads using encrypted private key and passphrase", async () => {
-    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd);
 
     const payloads = [
       "lowercaseletters",
@@ -180,17 +173,17 @@ describe("CtPasswordService", () => {
   });
 
   it("decryptPwd throws when private key file is missing or passphrase wrong", async () => {
-    const instanceMissing = new CtPasswordService(fakeBackend, path.join(fixturesDir, "no-such.pem"), privateKeyPwd, fakeLogger);
+    const instanceMissing = new CtPasswordService(fakeBackend, path.join(fixturesDir, "no-such.pem"), privateKeyPwd);
     await expect(instanceMissing.decryptPwd("xxx")).rejects.toThrow();
 
     // wrong passphrase for encrypted key
-    const instanceWrong = new CtPasswordService(fakeBackend, privateKeyEncrypted, "wrong-pass", fakeLogger);
+    const instanceWrong = new CtPasswordService(fakeBackend, privateKeyEncrypted, "wrong-pass");
     const enc = encryptWithPublic("willfail");
     await expect(instanceWrong.decryptPwd(enc)).rejects.toThrow();
   });
 
   it("decryptPwd throws for invalid encryptedPwd inputs", async () => {
-    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd);
 
     await expect(instance.decryptPwd("")).rejects.toThrow();
     await expect(instance.decryptPwd("not-base64")).rejects.toThrow();
@@ -205,12 +198,12 @@ describe("CtPasswordService", () => {
     ["base64url characters", "ab-_cdef"],
     ["whitespace inside", "abcd efgh"],
   ])("decryptPwd rejects %s with the base64 message (before any decryption)", async (_what, input) => {
-    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd);
     await expect(instance.decryptPwd(input)).rejects.toThrow("Encrypted password is not valid base64");
   });
 
   it("decryptPwd accepts the backend's padded base64 with surrounding whitespace", async () => {
-    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd);
     const enc = encryptWithPublic("padded!");
     expect(enc).toMatch(/=$/);
     await expect(instance.decryptPwd(`  ${enc}\n`)).resolves.toBe("padded!");
@@ -227,7 +220,7 @@ describe("CtPasswordService", () => {
    */
 
   it("getCleartextPwd integrates getEncryptedPwd and decryptPwd properly", async () => {
-    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd, fakeLogger);
+    const instance = new CtPasswordService(fakeBackend, privateKeyEncrypted, privateKeyPwd);
     const getEncryptedSpy = vi.spyOn(instance as any, "getEncryptedPwd");
     const decryptSpy = vi.spyOn(instance as any, "decryptPwd");
 

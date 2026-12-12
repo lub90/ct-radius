@@ -106,23 +106,18 @@ describe("CtGroupsModule constructor & config loading", () => {
     });
 
 
-    it("constructor throws on invalid arguments and accepts valid ones", async () => {
+    it("constructor throws on an invalid config and accepts a valid one", async () => {
         process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD = "pwd";
         process.env.CT_API_TOKEN = "token";
         process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD = "mpwd";
 
         const raw = loadJson(validConfigs[0]);
 
-        expect(() => new CtGroupsModule(null as any, raw, fakeLogger())).toThrow();
-        expect(() => new CtGroupsModule(undefined as any, raw, fakeLogger())).toThrow();
-        expect(() => new CtGroupsModule("<CLIENT>" as any, raw, fakeLogger())).toThrow();
         expect(() => new CtGroupsModule(fakeClient(), "" as any, fakeLogger())).toThrow();
         expect(() => new CtGroupsModule(fakeClient(), " " as any, fakeLogger())).toThrow();
         expect(() => new CtGroupsModule(fakeClient(), null as any, fakeLogger())).toThrow();
         expect(() => new CtGroupsModule(fakeClient(), undefined as any, fakeLogger())).toThrow();
-        expect(() => new CtGroupsModule(fakeClient(), raw, null as any)).toThrow();
-        expect(() => new CtGroupsModule(fakeClient(), raw, undefined as any)).toThrow();
-        expect(() => new CtGroupsModule(fakeClient(), raw, "<LOGGER>" as any)).toThrow();
+        expect(() => new CtGroupsModule(fakeClient(), raw, fakeLogger())).not.toThrow();
     });
 
     function setEnv() {

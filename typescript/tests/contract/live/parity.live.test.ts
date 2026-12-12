@@ -40,8 +40,7 @@ describe("parity with ct-pass-store at the pinned commit", () => {
       expect(ciphertext).not.toBe(sample.ciphertext);
       const keyFile = path.join(REPO_DIR, sample.keyFile);
       const passphrase = fs.readFileSync(path.join(path.dirname(keyFile), "privateKey1Passphrase"), "utf8").trim();
-      const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any;
-      const service = new CtPasswordService({ getEncryptedPwd: vi.fn() } as any, keyFile, passphrase, logger);
+      const service = new CtPasswordService({ getEncryptedPwd: vi.fn() } as any, keyFile, passphrase);
       expect(await service.decryptPwd(ciphertext)).toBe(sample.plaintext);
     }));
 });

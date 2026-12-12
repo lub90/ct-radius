@@ -78,7 +78,6 @@ Planned features and known open work are tracked as [GitHub issues](https://gith
 Ideas under consideration:
 
 - **Rich policy rules beyond groups:** VLAN assignment and access decisions based also on other ChurchTools attributes like user status or location.
-- **Full RADIUS server management via the ChurchTools extension:** configure the whole ct-radius setup from within ChurchTools. This might also lead to inconsistencies within your network setup, so whether it will be implemented is still open. Feel free to share your opinion.
 
 The detailed list of open tasks (tests, a run on a real Raspberry Pi, decisions before production) is in [TODO.md](./TODO.md).
 

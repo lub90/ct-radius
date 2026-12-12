@@ -8,7 +8,6 @@ import { CtPasswordService } from "./CtPasswordService.js";
 import { SnapshotCache, type SnapshotStatus } from "../../cache/SnapshotCache.js";
 import { configuredGroupIds, loadGroupsSnapshot, snapshotMatchesConfig } from "./loadGroupsSnapshot.js";
 import type { GroupsEntry } from "./loadGroupsSnapshot.js";
-import type { UserData } from "./UserData.js";
 import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
 import { PassStoreBackendClient } from "./PassStoreBackendClient.js";
 import { loadMachineKey } from "./MachineToken.js";
@@ -28,14 +27,6 @@ export class CtGroupsModule implements AuthModule {
 
     if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") {
       throw new Error("NODE_TLS_REJECT_UNAUTHORIZED=0 disables certificate checks for the ct-pass-store backend; remove it.");
-    }
-
-    if (!churchtoolsClient || typeof churchtoolsClient !== "object") {
-      throw new Error("Invalid ChurchTools client");
-    }
-
-    if (!logger || typeof logger !== "object") {
-      throw new Error("Invalid logger");
     }
 
     this.churchtoolsClient = churchtoolsClient;
@@ -110,16 +101,12 @@ export class CtGroupsModule implements AuthModule {
     }
     const directory = await this.getDirectory();
     const entry = await directory.lookup(req.username);
-    const userData: UserData | undefined = entry === undefined
-      ? undefined
-      : { username: req.username.trim().toLowerCase(), id: entry.id, groups: entry.groups };
-
-    if (userData === undefined) {
+    if (entry === undefined) {
       this.logger.info(`User '${req.username}' not found in ChurchTools - forwarding to next module`);
       return null;
     }
 
-    if (!this.hasGeneralWifiAccess(userData)) {
+    if (!this.hasGeneralWifiAccess(entry)) {
       this.logger.info(`User '${req.username}' does not have WiFi access - rejecting request!`);
       return new RejectResponse();
     }
@@ -127,7 +114,7 @@ export class CtGroupsModule implements AuthModule {
 
     // Get user's cleartext password
     const passwordService = await this.getPasswordService();
-    const pwd = await passwordService.getCleartextPwd(userData.id);
+    const pwd = await passwordService.getCleartextPwd(entry.id);
 
     if (!pwd) {
       this.logger.info(`User '${req.username}' has no password set - denying access!`);
@@ -135,7 +122,7 @@ export class CtGroupsModule implements AuthModule {
     }
 
     // Determine VLAN assignment
-    const vlanId = this.getVlan(userData, req.requestedVlanId);
+    const vlanId = this.getVlan(entry, req.requestedVlanId);
     if (vlanId !== undefined) {
       // VLAN id assigned - return Challenge response with VLAN attributes
       return new ChallengeResponse(pwd, {
@@ -156,7 +143,7 @@ export class CtGroupsModule implements AuthModule {
 
 
 
-  private hasGeneralWifiAccess(user: UserData): boolean {
+  private hasGeneralWifiAccess(user: GroupsEntry): boolean {
     let wifiAccessGroups = [...this.config.wifiAccessGroups];
 
     if (this.config.includeAssignmentGroupsInAccessGroups) {
@@ -176,7 +163,7 @@ export class CtGroupsModule implements AuthModule {
 
 
 
-  private getVlan(user: UserData, requestedVlanId?: number): number | undefined {
+  private getVlan(user: GroupsEntry, requestedVlanId?: number): number | undefined {
     const vlanMapping = this.config.vlanMapping;
 
     const assignments = vlanMapping?.assignments ?? [];
@@ -295,8 +282,7 @@ export class CtGroupsModule implements AuthModule {
     this.passwordService = new CtPasswordService(
       backend,
       credentials.pathToPrivateDecryptionKey,
-      decryptionKeyPassword,
-      this.logger
+      decryptionKeyPassword
     );
 
     return this.passwordService;

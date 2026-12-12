@@ -38,34 +38,6 @@ describe("CtGuestsModule constructor", () => {
     expect(new CtGuestsModule(mockClient, baseConfig, mockLogger).cachePath).toBe("/tmp/test_cache.sqlite");
   });
 
-  it("throws for invalid ChurchTools client", () => {
-    expect(
-      () => new CtGuestsModule(null as any, baseConfig, mockLogger),
-    ).toThrow("Invalid ChurchTools client");
-
-    expect(
-      () => new CtGuestsModule(undefined as any, baseConfig, mockLogger),
-    ).toThrow("Invalid ChurchTools client");
-
-    expect(
-      () => new CtGuestsModule("not-a-client" as any, baseConfig, mockLogger),
-    ).toThrow("Invalid ChurchTools client");
-  });
-
-  it("throws for invalid logger", () => {
-    expect(
-      () => new CtGuestsModule(mockClient, baseConfig, null as any),
-    ).toThrow("Invalid logger");
-
-    expect(
-      () => new CtGuestsModule(mockClient, baseConfig, undefined as any),
-    ).toThrow("Invalid logger");
-
-    expect(
-      () => new CtGuestsModule(mockClient, baseConfig, "not-a-logger" as any),
-    ).toThrow("Invalid logger");
-  });
-
   // ---------------------------------------------------------------------------
   // CONFIG VALIDATION (Zod)
   // ---------------------------------------------------------------------------
