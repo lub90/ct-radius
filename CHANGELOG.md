@@ -10,6 +10,9 @@ The ct-radius server. The ChurchTools extension has its own changelog: [extensio
   `usernameFeldName`) is an error that names the key and its path, instead of being ignored. A config that loaded
   before can therefore be refused after the update: check it against `setup/config-reference.jsonc`.
 - A module block that isn't listed in `modules` is ignored with a warning.
+- **`cacheTimeout` and `unknownNameSeconds` are removed** (#18): 1.1.0 accepted them with a warning; now a config
+  that still has them is refused (`removed after v1.1.0 (no longer used); delete it from config.json`). Delete both
+  from `ct-groups` and `ct-guests` before the update.
 
 ## 1.1.0 (2026-12-12)
 

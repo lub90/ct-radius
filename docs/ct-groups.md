@@ -60,7 +60,7 @@ Below is a complete example configuration for the `ct-groups` module:
 
 -  **maxSnapshotAgeSeconds**: A snapshot older than this triggers a reload on the next login. Optional, default `3600` (60 minutes).
 
--  **cacheTimeout**, **unknownNameSeconds** (deprecated): No longer used. They are still accepted so that old configs keep loading, but ct-radius logs a warning. Remove them.
+-  **cacheTimeout**, **unknownNameSeconds** (removed after v1.1.0): No longer used. Up to v1.1.0 they were accepted with a warning; since then ct-radius refuses a config that still has them (`- cacheTimeout: removed after v1.1.0 (no longer used); delete it from config.json`). Delete them.
 
 ## How long changes take
 

@@ -91,10 +91,10 @@ describe("strict config: ct-groups", () => {
     expect(() => new CtGroupsModule(client, cfg, logger())).toThrow(/vlanMapping\.assignments\.0\.groupId: unknown key/);
   });
 
-  it("still accepts the deprecated keys, with their warning", () => {
-    const log = logger();
-    expect(() => new CtGroupsModule(client, { ...groups(), cacheTimeout: 60, unknownNameSeconds: 60 }, log)).not.toThrow();
-    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("'cacheTimeout' is no longer used"));
+  it("refuses the removed keys cacheTimeout and unknownNameSeconds with a removal hint (#18)", () => {
+    const err = (() => { try { new CtGroupsModule(client, { ...groups(), cacheTimeout: 60, unknownNameSeconds: 60 }, logger()); } catch (e) { return String(e); } return ""; })();
+    expect(err).toMatch(/- cacheTimeout: removed after v1\.1\.0 \(no longer used\); delete it from config\.json/);
+    expect(err).toMatch(/- unknownNameSeconds: removed after v1\.1\.0 \(no longer used\); delete it from config\.json/);
   });
 });
 
@@ -106,10 +106,10 @@ describe("strict config: ct-guests", () => {
     expect(() => new CtGuestsModule(client, { ...rest, allowedVlan: allowedVlans }, logger())).toThrow(/allowedVlan: unknown key/);
   });
 
-  it("still accepts the deprecated keys, with their warning", () => {
-    const log = logger();
-    expect(() => new CtGuestsModule(client, { ...guests(), cacheTimeout: 60, unknownNameSeconds: 60 }, log)).not.toThrow();
-    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("'cacheTimeout' is no longer used"));
+  it("refuses the removed keys cacheTimeout and unknownNameSeconds with a removal hint (#18)", () => {
+    const err = (() => { try { new CtGuestsModule(client, { ...guests(), cacheTimeout: 60, unknownNameSeconds: 60 }, logger()); } catch (e) { return String(e); } return ""; })();
+    expect(err).toMatch(/- cacheTimeout: removed after v1\.1\.0 \(no longer used\); delete it from config\.json/);
+    expect(err).toMatch(/- unknownNameSeconds: removed after v1\.1\.0 \(no longer used\); delete it from config\.json/);
   });
 });
 
