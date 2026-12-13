@@ -250,6 +250,8 @@ A default `config.json` looks like this:
 }
 ```
 
+**ct-radius checks every key.** A key it doesn't know, at any level, stops it with an error that names the key and its path, e.g. `- vlanMapping.defaultVLAN: unknown key (check its spelling against setup/config-reference.jsonc)`. Before, such a typo was ignored without a message (a misspelled `vlanMapping` put every member into the default VLAN). The error shows up where the config is read: in `authorize.log` for every login (which is then rejected), and in the logs and healthcheck of `ct-radius-refresh`. [`setup/config-reference.jsonc`](../setup/config-reference.jsonc) lists every key. A module block whose module isn't in `modules` (e.g. a `ct-guests` block without `"ct-guests"` in `modules`) is no error but ignored; ct-radius logs a warning for it.
+
 ### Basic ct-radius section
 
 As shown above, the core ct-radius configuration only requires a few essential settings:

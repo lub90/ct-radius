@@ -102,6 +102,23 @@ describe("CtAuthProvider constructor", () => {
     });
 
 
+    it("warns about a module block that is not listed in modules (issue #10)", () => {
+        mockConfigInstance.get.mockReturnValue({
+            modules: ["A"],
+            A: {},
+            B: { some: "block" },
+            backendConfig: { serverUrl: "https://example.com", apiToken: "test-token" }
+        });
+        const warn = vi.fn();
+        const logger = { info: vi.fn(), warn, error: vi.fn() } as any;
+
+        new CtAuthProvider("config.json", undefined, logger);
+
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledWith(expect.stringMatching(/'B' block .* not listed in modules/));
+    });
+
+
     it("passes the correct parameters to Config", () => {
         mockConfigInstance.get.mockReturnValue({
             modules: [],

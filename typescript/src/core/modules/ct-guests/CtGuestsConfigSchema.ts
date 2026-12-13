@@ -30,7 +30,7 @@ export const CtGuestsConfigSchema = z.object({
     z.number().int().nonnegative()
   ).default([]),
 
-}).superRefine((config, ctx) => {
+}).strict().superRefine((config, ctx) => {
   if (config.vlansRequired && config.allowedVlans.length === 0) {
     ctx.addIssue({
       code: "custom",

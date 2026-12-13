@@ -2,6 +2,15 @@
 
 The ct-radius server. The ChurchTools extension has its own changelog: [extension/CHANGELOG.md](extension/CHANGELOG.md).
 
+## Unreleased
+
+### Changed
+
+- **`config.json` is checked strictly** (#10): an unknown key at any level (a typo such as `vlanMaping` or
+  `usernameFeldName`) is an error that names the key and its path, instead of being ignored. A config that loaded
+  before can therefore be refused after the update: check it against `setup/config-reference.jsonc`.
+- A module block that isn't listed in `modules` is ignored with a warning.
+
 ## 1.1.0 (2026-12-12)
 
 A breaking release. It needs the new ct-pass-store backend and, for guests, the extension 1.0.0. Upgrade in the order
