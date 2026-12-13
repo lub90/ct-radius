@@ -35,7 +35,17 @@ export class CtAuthProvider {
     constructor(configPath: string, envPath: string | undefined, logger: pino.Logger, options: CtAuthProviderOptions = {}) {
         this.logger = logger;
         this.config = new Config(configPath, envPath).get();
+        this.warnUnlistedModuleBlocks(this.config);
         this.modules = this.loadModules(this.config, options.requestTimeoutMs ?? LOGIN_REQUEST_TIMEOUT_MS);
+    }
+
+    /** A module block in config.json whose module isn't in `modules` is ignored; say so once (issue #10). */
+    private warnUnlistedModuleBlocks(config: AppConfig): void {
+        const reserved = new Set(["backendConfig", "allowRequestedVlan", "vlanSeparator", "modules"]);
+        for (const key of Object.keys(config)) {
+            if (reserved.has(key) || config.modules.includes(key)) continue;
+            this.logger.warn(`The '${key}' block in config.json is ignored: '${key}' is not listed in modules`);
+        }
     }
 
     private loadModules(config: AppConfig, requestTimeoutMs: number): AuthModule[] {

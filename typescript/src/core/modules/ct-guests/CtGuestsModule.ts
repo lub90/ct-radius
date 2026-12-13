@@ -2,6 +2,7 @@ import type { AuthModule } from "../../AuthModule.js";
 import type { UserRequest } from "../../../types/UserRequest.js";
 import { ChallengeResponse, RadiusResponse, RejectResponse } from "../../../types/RadiusResponse.js";
 import type { CtGuestsConfig } from "./CtGuestsConfigSchema.js";
+import { formatConfigIssues } from "../../configIssues.js";
 import { CtGuestsConfigSchema } from "./CtGuestsConfigSchema.js";
 import type pino from "pino";
 import { SnapshotCache, type SnapshotStatus } from "../../cache/SnapshotCache.js";
@@ -42,10 +43,7 @@ export class CtGuestsModule implements AuthModule {
     // Validate and return the configuration
     const parsed = CtGuestsConfigSchema.safeParse(rawConfig);
     if (!parsed.success) {
-      const errors = parsed.error.issues
-        .map((e) => `- ${e.path.join(".")}: ${e.message}`)
-        .join("\n");
-      throw new Error(`Invalid ct-guests configuration:\n${errors}`);
+      throw new Error(`Invalid ct-guests configuration:\n${formatConfigIssues(parsed.error.issues)}`);
     }
     return parsed.data;
   }

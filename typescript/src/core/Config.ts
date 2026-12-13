@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
 import { AppConfigSchema, type AppConfig } from "./AppConfigSchema.js";
+import { formatConfigIssues } from "./configIssues.js";
 
 export class Config {
     private config: AppConfig;
@@ -87,13 +88,12 @@ export class Config {
         // Validate global config
         const parsed = AppConfigSchema.safeParse(merged);
         if (!parsed.success) {
-            const errors = parsed.error.issues
-                .map(e => `- ${e.path.join(".")}: ${e.message}`)
-                .join("\n");
-            throw new Error(`Invalid configuration:\n${errors}`);
+            throw new Error(`Invalid configuration:\n${formatConfigIssues(parsed.error.issues)}`);
         }
 
-        return parsed.data;
+        // The schema's module blocks are built from the registry at runtime, so zod can't type them; AppConfig keeps
+        // the checked fields typed and the module blocks `unknown`.
+        return parsed.data as AppConfig;
     }
 
     get(): AppConfig {

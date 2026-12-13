@@ -194,13 +194,16 @@ describe("CtGuestsConfigSchema", () => {
   // Extra fields
   // ---------------------------------------------------------------------------
   describe("Extra fields", () => {
-    it("ignores extra fields", () => {
+    it("rejects extra fields and names each one (issue #10)", () => {
       const config = {
         ...validConfig,
         extraField: "ignored",
         another: 123,
       };
-      expect(CtGuestsConfigSchema.safeParse(config).success).toBe(true);
+      const result = CtGuestsConfigSchema.safeParse(config);
+      expect(result.success).toBe(false);
+      const keys = result.success ? [] : result.error.issues.flatMap((i) => (i.code === "unrecognized_keys" ? i.keys : []));
+      expect(keys.sort()).toEqual(["another", "extraField"]);
     });
   });
 

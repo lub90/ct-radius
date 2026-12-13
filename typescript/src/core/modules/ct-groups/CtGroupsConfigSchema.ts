@@ -52,7 +52,7 @@ const CredentialsConfigSchema = z.object({
 
   // passphrase of the machine client key - to be delivered as environment variable
   machineClientKeyPassword: z.string().min(1).optional()
-});
+}).strict();
 
 
 /**
@@ -66,7 +66,7 @@ const VlanMappingSchema = z.object({
       z.object({
         group: z.number().int().nonnegative(),
         vlan: z.number().int().nonnegative()
-      })
+      }).strict()
     )
     .optional(),
 
@@ -75,10 +75,10 @@ const VlanMappingSchema = z.object({
       z.object({
         group: z.number().int().nonnegative(),
         vlan: z.number().int().nonnegative()
-      })
+      }).strict()
     )
     .optional()
-}).optional();
+}).strict().optional();
 
 
 
@@ -109,6 +109,6 @@ export const CtGroupsConfigSchema = z.object({
 
   // optional VLAN mapping block
   vlanMapping: VlanMappingSchema
-});
+}).strict();
 
 export type CtGroupsConfig = z.infer<typeof CtGroupsConfigSchema>;
