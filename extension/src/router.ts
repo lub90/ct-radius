@@ -1,28 +1,41 @@
-import { createRouter, createWebHistory } from 'vue-router';
-import type { RouteRecordRaw } from 'vue-router';
-import GuestsView from './views/GuestsView.vue'
-import GuestCreateView from './views/GuestCreateView.vue'
-import GuestEditView from './views/GuestEditView.vue'
-import GuestDeleteView from './views/GuestDeleteView.vue'
-import { EXTENSION } from './constants';
+import { createRouter, createWebHistory, type RouteRecordRaw, type RouterHistory } from 'vue-router';
+import type { RouteRequirement } from './app/app-state';
+import { BASE_PATH } from './config';
+import AboutView from './views/AboutView.vue';
+import AccessView from './settings/AccessView.vue';
+import GuestFormView from './guests/GuestFormView.vue';
+import GuestListView from './guests/GuestListView.vue';
+import GuestResultView from './guests/GuestResultView.vue';
+import NotFoundView from './views/NotFoundView.vue';
+import GuestSettingsView from './settings/GuestSettingsView.vue';
+import SettingsView from './settings/SettingsView.vue';
+import SlipSettingsView from './settings/SlipSettingsView.vue';
+import VlanSettingsView from './settings/VlanSettingsView.vue';
+import SetupView from './setup/SetupView.vue';
 
-const prefix: String = EXTENSION.URL_PREFIX;
+declare module 'vue-router' {
+    interface RouteMeta {
+        requires?: RouteRequirement;
+    }
+}
 
-const routes: RouteRecordRaw[] = [
-  { path: prefix + '/', redirect: prefix + '/guests' },
-  // List
-  { path: prefix + '/guests', component: GuestsView },
-  // Create
-  { path: prefix + '/guests/new', component: GuestCreateView },
-  // Edit
-  { path: prefix + '/guests/:id/edit', component: GuestEditView, props: true },
-  // Delete
-  { path: prefix + '/guests/:id/delete', component: GuestDeleteView, props: true },
-]
+const admin = { requires: 'admin' } as const;
+export const routes: RouteRecordRaw[] = [
+    { path: '/', redirect: '/guests' },
+    { path: '/guests', component: GuestListView },
+    { path: '/guests/new', component: GuestFormView },
+    { path: '/guests/:id/edit', component: GuestFormView },
+    { path: '/guests/:id/done', component: GuestResultView },
+    { path: '/settings', component: SettingsView, meta: admin },
+    { path: '/settings/guests', component: GuestSettingsView, meta: admin },
+    { path: '/settings/vlans', component: VlanSettingsView, meta: admin },
+    { path: '/settings/slip', component: SlipSettingsView, meta: admin },
+    { path: '/settings/access', component: AccessView, meta: admin },
+    { path: '/settings/setup', component: SetupView, meta: { requires: 'operator' } },
+    { path: '/about', component: AboutView },
+    { path: '/:pathMatch(.*)*', component: NotFoundView },
+];
 
-const router = createRouter({
-  history: createWebHistory(),
-  routes,
-});
-
-export default router;
+export function createAppRouter(history: RouterHistory = createWebHistory(BASE_PATH)) {
+    return createRouter({ history, routes });
+}

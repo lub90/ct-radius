@@ -1,7 +1,7 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { authenticateUser } from '../src/authenticateUser.js';
 import { CtAuthProvider } from '../src/core/CtAuthProvider.js';
-import { AcceptResponse, RejectResponse, ChallengeResponse } from '../src/types/RadiusResponse.js';
+import { RejectResponse, ChallengeResponse } from '../src/types/RadiusResponse.js';
 import { AuthenticationError } from '../src/errors/AuthenticationError.js';
 import { MockLogger } from './helpers/MockLogger.js';
 import { ConsoleChecker } from './helpers/ConsoleChecker.js';
@@ -33,10 +33,35 @@ describe('authenticateUser', () => {
     vi.restoreAllMocks();
   });
 
+  describe('a logger that throws (disk full)', () => {
+    const throwingLogger = () => {
+      const fail = () => { throw new Error('ENOSPC: no space left on device, write'); };
+      return { info: fail, warn: fail, error: fail, debug: fail } as any;
+    };
+
+    it('an answer already printed stays the only answer, exit 0', async () => {
+      vi.mocked(CtAuthProvider).mockImplementation(function () {
+        return { authorize: vi.fn().mockResolvedValue(new ChallengeResponse('pw')) } as unknown as CtAuthProvider;
+      });
+      expect(await authenticateUser('c.json', 'e', 'user', throwingLogger())).toBe(0);
+      expect(console.log).toHaveBeenCalledTimes(1);
+      expect(console.log).toHaveBeenCalledWith('Cleartext-Password := "pw"');
+    });
+
+    it('an error is answered with one Reject, and the failing log does not escape', async () => {
+      vi.mocked(CtAuthProvider).mockImplementation(function () {
+        return { authorize: vi.fn().mockRejectedValue(new Error('boom')) } as unknown as CtAuthProvider;
+      });
+      expect(await authenticateUser('c.json', 'e', 'user', throwingLogger())).toBe(1);
+      expect(console.log).toHaveBeenCalledTimes(1);
+      expect(console.log).toHaveBeenCalledWith('Auth-Type := Reject');
+    });
+  });
+
   describe('successful authorization', () => {
-    it('should handle AcceptResponse', async () => {
+    it('should print the response of the provider', async () => {
       const CtAuthProviderMock = vi.mocked(CtAuthProvider);
-      const mockCt = { authorize: vi.fn().mockResolvedValue(new AcceptResponse()) };
+      const mockCt = { authorize: vi.fn().mockResolvedValue(new ChallengeResponse('pw')) };
       CtAuthProviderMock.mockImplementation(function () {
         return mockCt as unknown as CtAuthProvider;
       });
@@ -46,7 +71,7 @@ describe('authenticateUser', () => {
       expect(CtAuthProviderMock).toHaveBeenCalledWith(mockArgs.config, mockArgs.env, mockLogger);
       expect(mockCt.authorize).toHaveBeenCalledWith(mockArgs.username);
       expect(exitCode).toBe(0);
-      expect(console.log).toHaveBeenCalledWith('Auth-Type := Accept');
+      expect(console.log).toHaveBeenCalledWith('Cleartext-Password := "pw"');
       expect(console.log).toHaveBeenCalledTimes(1);
       expect(mockLogger.logs).toEqual([{ level: 'info', msg: 'Forwarded response to user user.' }]);
     });
@@ -217,7 +242,7 @@ describe('authenticateUser', () => {
 
     it("should return 1 and log an internal error when logger is undefined", async () => {
       const CtAuthProviderMock = vi.mocked(CtAuthProvider);
-      const mockCt = { authorize: vi.fn().mockResolvedValue(new AcceptResponse()) };
+      const mockCt = { authorize: vi.fn().mockResolvedValue(new ChallengeResponse('pw')) };
       CtAuthProviderMock.mockImplementation(() => mockCt as any);
 
       const exitCode = await authenticateUser(
@@ -237,7 +262,7 @@ describe('authenticateUser', () => {
 
     it("should return 1 and log an internal error when logger is null", async () => {
       const CtAuthProviderMock = vi.mocked(CtAuthProvider);
-      const mockCt = { authorize: vi.fn().mockResolvedValue(new AcceptResponse()) };
+      const mockCt = { authorize: vi.fn().mockResolvedValue(new ChallengeResponse('pw')) };
       CtAuthProviderMock.mockImplementation(() => mockCt as any);
 
       const exitCode = await authenticateUser(

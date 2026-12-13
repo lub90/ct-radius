@@ -4,7 +4,10 @@
   "pathToCacheFile": "test-cache.sqlite",
   "credentials": {
     "usernameFieldName": "cmsUserId",
-    "pathToPrivateDecryptionKey": "private.pem"
+    "pathToPrivateDecryptionKey": "private.pem",
+    "backendUrl": "https://pass.example.org",
+    "machineClientId": "ct-radius",
+    "pathToMachineClientKey": "machine-client.pem"
   },
   "vlanMapping": {
     "assignmentsIfRequested": [ { "group": 3, "vlan": 30 } ]

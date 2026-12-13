@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import { FileMocker } from "./FileMocker";
 
 export class FixtureLoader {
   private baseDir: string;

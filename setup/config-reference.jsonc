@@ -2,18 +2,8 @@
  * This is just a reference file, explaining the configuration file's content to you. You can also delete it, if you don't need it.
  */
 {
-  // Backend configuration for connecting to the ChurchTools API
-  // REQUIRED (AppConfigSchema.backendConfig)
-  "backendConfig": {
-    // URL of the ChurchTools server (must start with https://)
-    // REQUIRED (AppConfigSchema.backendConfig.serverUrl)
-    // NOTE: This value MUST come from environment variables (see var.env)
-    // "serverUrl": "ENV ONLY",
-    // API token for ChurchTools
-    // REQUIRED (AppConfigSchema.backendConfig.apiToken)
-    // NOTE: This value MUST come from environment variables (see var.env)
-    // "apiToken": "ENV ONLY"
-  },
+  // The connection to ChurchTools is NOT configured here: do NOT add "backendConfig" to config.json (ct-radius
+  // refuses a config.json that contains it). It is built from CT_SERVER_URL (https://...) and CT_API_TOKEN in .env.
   // Whether users can request to be logged into a certain VLAN via appending a separator to their username (e.g. username#20)
   // Login is only allowed, if they have access to this VLAN
   // REQUIRED (AppConfigSchema.allowRequestedVlan)
@@ -43,10 +33,12 @@
     // Path to an SQLite file, used for caching users and groups to lower backend load and speed up login process
     // No need to be changed for docker containers
     // REQUIRED (CtGroupsConfigSchema.pathToCacheFile)
-    "pathToCacheFile": "/ct-radius/groups-cache.sqlite",
-    // Cache timeout in seconds
-    // OPTIONAL (default: 60)
-    "cacheTimeout": 60,
+    "pathToCacheFile": "/ct-radius/cache/groups-cache.sqlite",
+    // Maximum age (seconds) of the snapshot; an older one is refreshed during a login,
+    // and if that fails the old snapshot is still used and an error is logged.
+    // A login never refreshes for an unknown name: new names come with the refresh service (or refresh-now.sh)
+    // OPTIONAL (default: 3600)
+    "maxSnapshotAgeSeconds": 3600,
     // Backend credentials and key paths for decryption
     // REQUIRED (CtGroupsConfigSchema.credentials)
     "credentials": {
@@ -55,11 +47,22 @@
       "usernameFieldName": "cmsUserId",
       // Path to the private decryption key from the ct-pass-store plugin
       // REQUIRED (CredentialsConfigSchema.pathToPrivateDecryptionKey)
-      "pathToPrivateDecryptionKey": "/ct-radius/decryption.pem"
-      // NOTE: privateDecryptionKeyPassword is REQUIRED
-      // but intentionally omitted here because it must come from environment variables (see var.env)
-      // REQUIRED (but not stored in JSON)
+      "pathToPrivateDecryptionKey": "/ct-radius/decryption.pem",
+      // URL of the ct-pass-store backend (https only, no query, fragment or credentials; a trailing slash is removed automatically)
+      // Must be exactly the backendUrl set in ct-pass-store's settings, otherwise the backend rejects ct-radius' tokens
+      // REQUIRED (CredentialsConfigSchema.backendUrl)
+      "backendUrl": "https://pass.example.org",
+      // Client id under which ct-radius is registered in ct-pass-store (3-40 characters: a-z, 0-9, "-")
+      // OPTIONAL (default: "ct-radius")
+      "machineClientId": "ct-radius",
+      // Path to the machine client's encrypted private key (created with the keygen command, see docs/setup.md)
+      // REQUIRED (CredentialsConfigSchema.pathToMachineClientKey)
+      "pathToMachineClientKey": "/ct-radius/machine-client.pem"
+      // NOTE: privateDecryptionKeyPassword (CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD) and machineClientKeyPassword
+      // (CT_GROUPS_MACHINE_CLIENT_KEY_PWD) come from the environment (.env) only; ct-radius refuses them in this file.
+      // REQUIRED for member logins (ct-radius-server); the refresh service runs without them.
       // "privateDecryptionKeyPassword": "ENV ONLY"
+      // "machineClientKeyPassword": "ENV ONLY"
     },
     // VLAN mapping block - it defines which VLANs users are assigned to
     // OPTIONAL (CtGroupsConfigSchema.vlanMapping)
@@ -96,23 +99,23 @@
   },
 
   // Configuration for the ct-guests module
-  // REQUIRED if ct-groups is enabled
+  // REQUIRED if ct-guests is enabled
   "ct-guests": {
     // Path to the SQLite cache file used to store guest user data.
     // Must end with ".sqlite".
     // REQUIRED
-    "cachePath": "/ct-radius/guest-cache.sqlite",
-    // Cache timeout in seconds.
-    // Determines how long guest data stays valid before being refreshed
-    // from the ChurchTools extension backend.
-    // REQUIRED
-    "cacheTimeout": 60,
+    "cachePath": "/ct-radius/cache/guest-cache.sqlite",
+    // Maximum age (seconds) of the snapshot; an older one is refreshed during a login,
+    // and if that fails the old snapshot is still used and an error is logged.
+    // A login never refreshes for an unknown name: new names come with the refresh service (or refresh-now.sh)
+    // OPTIONAL (default: 3600)
+    "maxSnapshotAgeSeconds": 3600,
     // Whether VLAN assignment is mandatory for guest users.
     // If true, every guest must have an assigned VLAN or authentication fails.
     // REQUIRED
     "vlansRequired": false,
     // List of VLAN IDs that guest users are allowed to use.
-    // Values must be non-negative or integers.
+    // Values must be non-negative integers.
     // Can be empty.
     // OPTIONAL (default: [])
     "allowedVlans": [

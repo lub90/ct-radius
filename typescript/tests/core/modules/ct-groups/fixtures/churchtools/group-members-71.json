@@ -1,0 +1,4 @@
+[
+  { "personId": 1, "groupMemberStatus": "active", "groupTypeRoleId": 16, "person": { "domainType": "person", "domainIdentifier": "1", "title": "Anna Example" } },
+  { "personId": 3, "groupMemberStatus": "waiting", "groupTypeRoleId": 16, "person": { "domainType": "person", "domainIdentifier": "3", "title": "Carla Example" } }
+]

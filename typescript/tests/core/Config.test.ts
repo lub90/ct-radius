@@ -5,6 +5,11 @@ import { FileMocker } from "../helpers/FileMocker";
 import { ConsoleChecker } from "../helpers/ConsoleChecker";
 import dotenv from "dotenv";
 import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+
+// Test names use paths relative to the tests folder, so they (and snapshot keys) don't depend on the checkout location.
+const rel = (p: string) => path.relative("./tests", p);
 
 describe("Config validation using fixtures", () => {
   const fixtures = new FixtureLoader("./tests/fixtures");
@@ -33,11 +38,11 @@ describe("Config validation using fixtures", () => {
       expect(validEnvs.length).toBeGreaterThan(0);
     });
 
-    for (const [index, filePath] of validConfigs.entries()) {
-      it(`valid config ${filePath} should load successfully`, () => {
+    for (const filePath of validConfigs) {
+      it(`valid config ${rel(filePath)} should load successfully`, () => {
         const mocker = new FileMocker();
         const configPath = mocker.createFileFromPath("config.json", filePath);
-        const envPath = mocker.createFileFromPath("var.env", validEnvs[0]);
+        const envPath = mocker.createFileFromPath(".env", validEnvs[0]);
 
         // Backup original env
         const originalEnv: Record<string, string | undefined> = {};
@@ -91,8 +96,8 @@ describe("Config validation using fixtures", () => {
       expect(invalidConfigs.length).toBeGreaterThan(0);
     });
 
-    for (const [index, filePath] of invalidConfigs.entries()) {
-      it(`invalid config ${filePath} should throw`, () => {
+    for (const filePath of invalidConfigs) {
+      it(`invalid config ${rel(filePath)} should throw`, () => {
         const mocker = new FileMocker();
         const configPath = mocker.createFileFromPath("config.json", filePath);
 
@@ -124,14 +129,14 @@ describe("Config validation using fixtures", () => {
       expect(validEnvPaths.length).toBeGreaterThan(0);
     });
 
-    for (const [index, envFixturePath] of validEnvPaths.entries()) {
-      it(`valid env ${envFixturePath} should load env variables correctly`, () => {
+    for (const envFixturePath of validEnvPaths) {
+      it(`valid env ${rel(envFixturePath)} should load env variables correctly`, () => {
         const envContent = fs.readFileSync(envFixturePath, "utf-8");
         const parsedEnv = dotenv.parse(envContent);
 
         const mocker = new FileMocker();
         const configPath = mocker.createFileFromPath("config.json", fixtures.getValidConfigs()[0]);
-        const envPath = mocker.createFileFromPath("var.env", envFixturePath);
+        const envPath = mocker.createFileFromPath(".env", envFixturePath);
 
         // Backup original env
         const originalEnv: Record<string, string | undefined> = {};
@@ -140,7 +145,7 @@ describe("Config validation using fixtures", () => {
         });
 
         try {
-          const config = new Config(configPath, envPath);
+          new Config(configPath, envPath);
 
           // Check that env vars are set
           for (const [key, value] of Object.entries(parsedEnv)) {
@@ -186,14 +191,14 @@ describe("Config validation using fixtures", () => {
       expect(validConfigs.length).toBeGreaterThan(0);
     });
 
-    for (const [index, envFixturePath] of invalidEnvPaths.entries()) {
-      it(`invalid env ${envFixturePath} should throw when loading config`, () => {
+    for (const envFixturePath of invalidEnvPaths) {
+      it(`invalid env ${rel(envFixturePath)} should throw when loading config`, () => {
         const mocker = new FileMocker();
         const configPath = mocker.createFileFromPath(
           "config.json",
           validConfigs[0]
         );
-        const envPath = mocker.createFileFromPath("var.env", envFixturePath);
+        const envPath = mocker.createFileFromPath(".env", envFixturePath);
 
         // Backup original env
         const envContent = fs.readFileSync(envFixturePath, "utf-8");
@@ -248,7 +253,7 @@ describe("Config validation using fixtures", () => {
       );
 
       const envPath = mocker.createFileFromPath(
-        "var.env",
+        ".env",
         fixtures.getValidEnvs()[0]
       );
 
@@ -307,7 +312,7 @@ describe("Config validation using fixtures", () => {
         fixtures.getValidConfigs()[0]
       );
       const envPath = mocker.createFileFromPath(
-        "var.env",
+        ".env",
         fixtures.getValidEnvs()[0]
       );
 
@@ -638,4 +643,25 @@ describe("Config validation using fixtures", () => {
   });
 
 
+});
+describe("Config with a missing --env file", () => {
+    // An old setup/refresh-now.sh passes --env /ct-radius/.env, which the refresh container no longer has.
+    it("names the missing file", () => {
+        expect(() => new Config("/nonexistent/config.json", "/ct-radius/.env-does-not-exist")).toThrow(
+            "Env file not found at path: /ct-radius/.env-does-not-exist"
+        );
+    });
+});
+
+describe("Config file that is valid JSON but not an object", () => {
+    it.each(["null", "5", "\"text\""])("refuses %s with a clear message", (content) => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ct-config-"));
+        try {
+            const file = path.join(dir, "config.json");
+            fs.writeFileSync(file, content);
+            expect(() => new Config(file)).toThrow(/must contain a JSON object/);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
 });

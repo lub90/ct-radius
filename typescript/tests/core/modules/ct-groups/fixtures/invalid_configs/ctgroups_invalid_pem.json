@@ -3,6 +3,9 @@
   "pathToCacheFile": "test-cache.sqlite",
   "credentials": {
     "usernameFieldName": "cmsUserId",
-    "pathToPrivateDecryptionKey": "private.key"
+    "pathToPrivateDecryptionKey": "private.key",
+    "backendUrl": "https://pass.example.org",
+    "machineClientId": "ct-radius",
+    "pathToMachineClientKey": "machine-client.pem"
   }
 }

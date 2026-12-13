@@ -1,13 +1,20 @@
 #!/bin/bash
 
 
+# $3 = "private": the file will hold secrets (.env, clients.conf), so it is created readable by its owner only,
+# before anyone fills it in (set-permissions.sh then gives the container's group read access)
 copy_if_missing() {
   local src="$1"
   local dest="$2"
+  local private="${3:-}"
 
   if [ -f "$src" ]; then
     if [ ! -f "$dest" ]; then
-      cp "$src" "$dest"
+      if [ "$private" = private ]; then
+        (umask 077 && cp "$src" "$dest") && chmod 600 "$dest"
+      else
+        cp "$src" "$dest"
+      fi
       echo "✅ Copied $(basename "$src") to $dest"
     else
       echo "ℹ️  Already exists: $dest"
@@ -59,15 +66,17 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 copy_if_missing "$SCRIPT_DIR/config.json" "$TARGET_DIR/config.json"
 copy_if_missing "$SCRIPT_DIR/config-reference.jsonc" "$TARGET_DIR/config-reference.jsonc"
-copy_if_missing "$SCRIPT_DIR/var.env" "$TARGET_DIR/var.env"
-copy_if_missing "$SCRIPT_DIR/clients.conf" "$TARGET_DIR/clients.conf"
+copy_if_missing "$SCRIPT_DIR/env.example" "$TARGET_DIR/.env" private
+copy_if_missing "$SCRIPT_DIR/clients.conf" "$TARGET_DIR/clients.conf" private
 copy_if_missing "$SCRIPT_DIR/docker-compose.yml" "$TARGET_DIR/docker-compose.yml"
+copy_if_missing "$SCRIPT_DIR/refresh-now.sh" "$TARGET_DIR/refresh-now.sh"
 
 
 
 echo ""
 echo "🚀 Done - Next steps are:"
-echo "- Edit the config.json, var.env and clients.conf to suit your setup."
+echo "- Edit the config.json, .env (a hidden file: ls -a) and clients.conf to suit your setup."
 echo "- Add the server.key, server.pem, ca.pem for the server's certificate to $TARGET_DIR."
 echo "- Add the decryption.pem for the encryption of the secondary password to $TARGET_DIR."
+echo "- Create machine-client.pem in $TARGET_DIR with the keygen command and register it in ct-pass-store (see docs/setup.md)."
 echo "- Run set-permissions.sh afterwards to finish the file setup."

@@ -3,6 +3,15 @@ import { RejectResponse } from "./types/RadiusResponse.js";
 import { AuthenticationError } from "./errors/AuthenticationError.js";
 import pino from "pino";
 
+/** Logs without ever throwing: the answer to FreeRADIUS must not depend on the log (disk full). */
+function bestEffort(log: () => void): void {
+    try {
+        log();
+    } catch {
+        // nothing to do: the log is gone, the answer is what counts
+    }
+}
+
 export async function authenticateUser(config: string, env: string, username: string, logger: pino.Logger): Promise<number> {
 
     // Firstly, check that the logger is valid
@@ -22,7 +31,7 @@ export async function authenticateUser(config: string, env: string, username: st
 
         // Print RADIUS-compatible output
         console.log(response.toString());
-        logger.info(`Forwarded response to user ${username}.`);
+        bestEffort(() => logger.info(`Forwarded response to user ${username}.`));
 
         // Everything is fine - exit with 0
         return 0;
@@ -35,11 +44,12 @@ export async function authenticateUser(config: string, env: string, username: st
 
         if (err instanceof AuthenticationError) {
             // Authentication error
-            logger.warn(`Authentication Error: ${err.message}`);
+            const message = err.message;
+            bestEffort(() => logger.warn(`Authentication Error: ${message}`));
         } else {
             // Some internal error
             const message = err instanceof Error ? err.message : String(err);
-            logger.error(`Internal Error: ${message}`);
+            bestEffort(() => logger.error(`Internal Error: ${message}`));
         }
 
         // Something went wrong - return with exit code 1

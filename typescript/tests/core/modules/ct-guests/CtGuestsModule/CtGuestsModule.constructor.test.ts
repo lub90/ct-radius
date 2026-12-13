@@ -34,32 +34,8 @@ describe("CtGuestsModule constructor", () => {
     expect(module.name).toBe("ct-guests");
   });
 
-  it("throws for invalid ChurchTools client", () => {
-    expect(
-      () => new CtGuestsModule(null as any, baseConfig, mockLogger),
-    ).toThrow("Invalid ChurchTools client");
-
-    expect(
-      () => new CtGuestsModule(undefined as any, baseConfig, mockLogger),
-    ).toThrow("Invalid ChurchTools client");
-
-    expect(
-      () => new CtGuestsModule("not-a-client" as any, baseConfig, mockLogger),
-    ).toThrow("Invalid ChurchTools client");
-  });
-
-  it("throws for invalid logger", () => {
-    expect(
-      () => new CtGuestsModule(mockClient, baseConfig, null as any),
-    ).toThrow("Invalid logger");
-
-    expect(
-      () => new CtGuestsModule(mockClient, baseConfig, undefined as any),
-    ).toThrow("Invalid logger");
-
-    expect(
-      () => new CtGuestsModule(mockClient, baseConfig, "not-a-logger" as any),
-    ).toThrow("Invalid logger");
+  it("exposes its cache path (item 10)", () => {
+    expect(new CtGuestsModule(mockClient, baseConfig, mockLogger).cachePath).toBe("/tmp/test_cache.sqlite");
   });
 
   // ---------------------------------------------------------------------------
@@ -160,10 +136,34 @@ describe("CtGuestsModule constructor", () => {
     const configWithVlansRequired = {
       ...baseConfig,
       vlansRequired: true,
+      allowedVlans: [10],
     };
 
     const module = new CtGuestsModule(mockClient, configWithVlansRequired, mockLogger);
     expect(module).toBeInstanceOf(CtGuestsModule);
+  });
+
+  it("works without cacheTimeout and warns when it is present", () => {
+    const { cacheTimeout, ...without } = baseConfig;
+    const quiet = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as any;
+    new CtGuestsModule(mockClient, without, quiet);
+    expect(quiet.warn).not.toHaveBeenCalled();
+
+    const noisy = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as any;
+    new CtGuestsModule(mockClient, baseConfig, noisy);
+    expect(noisy.warn).toHaveBeenCalledTimes(1);
+    expect(noisy.warn.mock.calls[0][0]).toContain("cacheTimeout");
+  });
+
+  it("defaults maxSnapshotAgeSeconds to 3600", () => {
+    const internal = new CtGuestsModule(mockClient, baseConfig, mockLogger) as any;
+    expect(internal.config.maxSnapshotAgeSeconds).toBe(3600);
+  });
+
+  it("unknownNameSeconds present gives a warning, not an error (no longer used)", () => {
+    const noisy = { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } as any;
+    expect(() => new CtGuestsModule(mockClient, { ...baseConfig, unknownNameSeconds: 900 }, noisy)).not.toThrow();
+    expect(noisy.warn).toHaveBeenCalledWith("ct-guests: 'unknownNameSeconds' is no longer used and can be removed from the config");
   });
 
   it("accepts cacheTimeout=0", () => {
@@ -212,7 +212,7 @@ describe("CtGuestsModule constructor", () => {
 
     const module = new CtGuestsModule(mockClient, configWithAllowedVlans, mockLogger);
 
-    // @ts-expect-error
+    // @ts-expect-error config is private; the test reads the parsed value
     expect(module.config.allowedVlans).toEqual([0, 10, 4094]);
   });
 
@@ -283,8 +283,8 @@ describe("CtGuestsModule constructor", () => {
     expect(internal.config.vlansRequired).toBe(true);
     expect(internal.config.allowedVlans).toEqual([10, 20]);
 
-    // GuestDataService must not be created yet
-    expect(internal.guestDataService).toBeNull();
+    // the cache must not be created yet
+    expect(internal.directory).toBeNull();
   });
 
 

@@ -1,0 +1,6 @@
+{
+  "password-policy-cases.json": {
+    "source": "shared/password-policy-cases.json",
+    "sha256": "c005a6d373cc4c8113a741ebc3410f48962eaa3f9c8c45f6089773e7fa0dc3ea"
+  }
+}

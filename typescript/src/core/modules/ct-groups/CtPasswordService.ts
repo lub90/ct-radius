@@ -1,19 +1,23 @@
 import fs from "fs";
 import crypto from "crypto";
 import { isEncryptedPrivateKey } from "./isEncryptedPrivateKey.js";
+import type { PassStoreBackendClient } from "./PassStoreBackendClient.js";
 
 type KeyObject = crypto.KeyObject;
 
+
+/** Standard base64 (RFC 4648 section 4) with padding; nothing else, no whitespace inside. */
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
 export class CtPasswordService {
-    private pathToPrivateKey: string;
-    private privateKeyPwd: string;
-    private apiToken: string;
-    private serverUrl: string;
+    private readonly pathToPrivateKey: string;
+    private readonly privateKeyPwd: string;
+    private readonly backend: Pick<PassStoreBackendClient, "getEncryptedPwd">;
 
     // Cache for the private key once loaded
     private privateKeyCache: KeyObject | null = null;
 
-    constructor(pathToPrivateKey: string, privateKeyPwd: string, apiToken: string, serverUrl: string) {
+    constructor(backend: Pick<PassStoreBackendClient, "getEncryptedPwd">, pathToPrivateKey: string, privateKeyPwd: string) {
         // We want to prevent accidental use of unencrypted private keys
         if (!privateKeyPwd || privateKeyPwd.trim() === "") {
             throw new Error("Encrypted private key required. Passphrase must not be empty.");
@@ -21,19 +25,14 @@ export class CtPasswordService {
 
         // Parameter validation described in Module Description
         if (!pathToPrivateKey || pathToPrivateKey.trim() === ""
-            || !apiToken || apiToken.trim() === ""
-            || !serverUrl || serverUrl.trim() === ""
+            || !backend || typeof backend !== "object"
         ) {
             throw new Error("Missing constructor argument");
         }
 
-        // Server URL must start with https://
-        if (!serverUrl.startsWith("https://")) throw new Error("serverUrl must start with https://");
-
         this.pathToPrivateKey = pathToPrivateKey.trim();
         this.privateKeyPwd = privateKeyPwd.trim();
-        this.apiToken = apiToken.trim();
-        this.serverUrl = serverUrl.trim();
+        this.backend = backend;
     }
 
     // Returns the cleartext password or undefined if not present
@@ -43,42 +42,13 @@ export class CtPasswordService {
         return await this.decryptPwd(enc);
     }
 
-    // Returns the encrypted password string from backend or undefined if 404
+    // Returns the encrypted password string from backend or undefined if the backend has no entry
     async getEncryptedPwd(userId: number): Promise<string | undefined> {
         if (typeof userId !== "number" || !isFinite(userId) || userId <= 0) {
             throw new Error("Invalid userId");
         }
 
-        const url = `${this.serverUrl.replace(/\/$/, "")}/entries/${userId}`;
-        const res = await globalThis.fetch(url, {
-            method: "GET",
-            headers: {
-                Authorization: `Login ${this.apiToken}`,
-            },
-        });
-
-        if (res.status === 200) {
-
-            let body: any;
-            try {
-                body = await res.json();
-            } catch (e) {
-                throw new Error("Failed to parse JSON response from backend");
-            }
-
-            const pwd = body.secondaryPwd;
-            if (!pwd || typeof pwd !== "string" || pwd.trim().length === 0) {
-                throw new Error("secondaryPwd is missing in response");
-            }
-
-            return pwd.trim();
-
-        } else if (res.status === 404) {
-            return undefined;
-        } else {
-            const t = await (res.text ? res.text() : "");
-            throw new Error(`Unexpected response from backend: ${res.status} ${t}`);
-        }
+        return await this.backend.getEncryptedPwd(userId);
     }
 
     // Decrypts an encrypted password string and returns cleartext
@@ -87,14 +57,12 @@ export class CtPasswordService {
             throw new Error("encryptedPwd must be a non-empty string");
         }
 
-        // Expect base64 string
+        // Standard base64 with padding, as the backend sends it (Buffer.from would skip invalid characters)
         const trimmed = encryptedPwd.trim();
-        const encrypted = Buffer.from(trimmed, "base64");
-
-        // Check if decoding was valid base64
-        if (encrypted.length === 0 && trimmed.length > 0) {
+        if (!BASE64.test(trimmed)) {
             throw new Error("Encrypted password is not valid base64");
         }
+        const encrypted = Buffer.from(trimmed, "base64");
 
 
         const plain = await this._decrypt(encrypted);
@@ -102,6 +70,11 @@ export class CtPasswordService {
     }
 
 
+
+    /** Loads the decryption key with its passphrase (throws as a login would); no backend call. */
+    async checkKey(): Promise<void> {
+        await this._getPrivateKey();
+    }
 
     private async _getPrivateKey(): Promise<KeyObject> {
         if (this.privateKeyCache) return this.privateKeyCache;
@@ -115,8 +88,8 @@ export class CtPasswordService {
         let pemData: Buffer;
         try {
             pemData = await fs.promises.readFile(this.pathToPrivateKey);
-        } catch (e: any) {
-            throw new Error(`Could not read private key file '${this.pathToPrivateKey}': ${e?.message ?? e}`);
+        } catch (e) {
+            throw new Error(`Could not read private key file '${this.pathToPrivateKey}': ${e instanceof Error ? e.message : String(e)}`);
         }
 
         // Load the private key with passphrase
@@ -124,8 +97,8 @@ export class CtPasswordService {
             // createPrivateKey accepts PEM with passphrase
             this.privateKeyCache = crypto.createPrivateKey({ key: pemData, passphrase: this.privateKeyPwd });
             return this.privateKeyCache;
-        } catch (e: any) {
-            throw new Error(`Failed to load private key: ${e?.message ?? e}`);
+        } catch (e) {
+            throw new Error(`Failed to load private key: ${e instanceof Error ? e.message : String(e)}`);
         }
     }
 
@@ -138,12 +111,12 @@ export class CtPasswordService {
                     key: keyObj,
                     padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
                     oaepHash: "sha256",
-                } as any,
+                },
                 encrypted
             );
             return decrypted;
-        } catch (e: any) {
-            throw new Error(`Decryption failed: ${e?.message ?? e}`);
+        } catch (e) {
+            throw new Error(`Decryption failed: ${e instanceof Error ? e.message : String(e)}`);
         }
     }
 }

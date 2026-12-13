@@ -6,10 +6,25 @@ import { AuthenticationError } from "../errors/AuthenticationError.js";
 import type { UserRequest } from "../types/UserRequest.js";
 import { moduleRegistry } from "./ModuleRegistry.js";
 import pino from "pino";
-import { ChurchToolsClient, axiosCookieJarSupport, tough } from "./churchtoolsSetup.js";
+import { createChurchToolsClient } from "./churchtoolsSetup.js";
+import { startLoginBudget } from "./cache/LoginRefreshLimits.js";
+import type { SnapshotStatus } from "./cache/SnapshotCache.js";
 
 
 
+
+/**
+ * ChurchTools request timeout of a login process. FreeRADIUS kills a login after 10 s, and a
+ * login's refresh has a 6 s deadline (SnapshotCache), so one hanging request must give up first.
+ */
+export const LOGIN_REQUEST_TIMEOUT_MS = 5000;
+/** All snapshot refreshes of one login together (ct-groups and ct-guests) must end within this. */
+export const LOGIN_REFRESH_BUDGET_MS = 6000;
+
+export interface CtAuthProviderOptions {
+    /** ChurchTools request timeout; default LOGIN_REQUEST_TIMEOUT_MS (the refresh job passes a longer one). */
+    requestTimeoutMs?: number;
+}
 
 export class CtAuthProvider {
 
@@ -17,13 +32,20 @@ export class CtAuthProvider {
     private readonly config: AppConfig;
     private readonly logger: pino.Logger;
 
-    constructor(configPath: string, envPath: string | undefined, logger: pino.Logger) {
+    constructor(configPath: string, envPath: string | undefined, logger: pino.Logger, options: CtAuthProviderOptions = {}) {
         this.logger = logger;
         this.config = new Config(configPath, envPath).get();
-        this.modules = this.loadModules(this.config);
+        this.modules = this.loadModules(this.config, options.requestTimeoutMs ?? LOGIN_REQUEST_TIMEOUT_MS);
     }
 
-    private loadModules(config: AppConfig): AuthModule[] {
+    private loadModules(config: AppConfig, requestTimeoutMs: number): AuthModule[] {
+
+        // One ChurchTools client shared by all modules
+        const churchtoolsClient = createChurchToolsClient(
+            config.backendConfig.serverUrl,
+            config.backendConfig.apiToken,
+            requestTimeoutMs
+        );
 
         return config.modules.map((name) => {
             // Get the module-specific config
@@ -35,14 +57,6 @@ export class CtAuthProvider {
                 throw new Error(`Unknown authorization module '${name}' in config!`);
             }
 
-            // Generate a churchtools client for this module
-            const churchtoolsClient = new ChurchToolsClient(
-                    this.config.backendConfig.serverUrl,
-                    this.config.backendConfig.apiToken
-                );
-            // Set the cookie jar for the client
-            churchtoolsClient.setCookieJar(axiosCookieJarSupport.wrapper, new tough.CookieJar());
-
             // Create the module and return it
             return factory(churchtoolsClient, moduleConfig, this.logger);
         });
@@ -52,6 +66,7 @@ export class CtAuthProvider {
     async authorize(username: string): Promise<RadiusResponse> {
         // Get the cleaned up username, if an error occurs it will be caught in the index.ts
         const cleaned: UserRequest = this.cleanUsername(username, this.config);
+        startLoginBudget(LOGIN_REFRESH_BUDGET_MS);
 
         for (const module of this.modules) {
             const result = await module.authorize(cleaned);
@@ -67,6 +82,53 @@ export class CtAuthProvider {
 
         this.logger.info(`User ${username} not known by any module - reject request.`);
         return new RejectResponse();
+    }
+
+    /** The cache file of every module that has one. */
+    cachePaths(): { module: string; path: string }[] {
+        return this.modules.flatMap((m) => (m.cachePath === undefined ? [] : [{ module: m.name, path: m.cachePath }]));
+    }
+
+    /** The stored snapshot of every module that has one, in config order (the health command; no ChurchTools call). */
+    async snapshotStatuses(): Promise<{ module: string; status: SnapshotStatus }[]> {
+        const statuses: { module: string; status: SnapshotStatus }[] = [];
+        for (const module of this.modules) {
+            if (!module.snapshotStatus) continue;
+            statuses.push({ module: module.name, status: await module.snapshotStatus() });
+        }
+        return statuses;
+    }
+
+    /** Runs checkCredentials() of every module that has one; all failures together in one error. No network call. */
+    async checkCredentials(): Promise<void> {
+        const failures: string[] = [];
+        for (const module of this.modules) {
+            if (!module.checkCredentials) continue;
+            try {
+                await module.checkCredentials();
+            } catch (e) {
+                failures.push(e instanceof Error ? e.message : String(e));
+            }
+        }
+        if (failures.length > 0) throw new Error(failures.join("; "));
+    }
+
+    /** Runs refresh() of every module that has one, one after another; a failing module does not stop the others. */
+    async refreshAll(): Promise<{ module: string; ok: boolean; error?: string }[]> {
+        const results: { module: string; ok: boolean; error?: string }[] = [];
+        for (const module of this.modules) {
+            if (!module.refresh) continue;
+            try {
+                await module.refresh();
+                this.logger.info(`Refresh of module ${module.name} succeeded.`);
+                results.push({ module: module.name, ok: true });
+            } catch (e) {
+                const error = e instanceof Error ? e.message : String(e);
+                this.logger.error(`Refresh of module ${module.name} failed: ${error}`);
+                results.push({ module: module.name, ok: false, error });
+            }
+        }
+        return results;
     }
 
     private cleanUsername(raw: string, config: AppConfig): UserRequest {

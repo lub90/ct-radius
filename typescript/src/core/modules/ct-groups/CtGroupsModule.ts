@@ -4,12 +4,14 @@ import { ChallengeResponse, RadiusResponse, RejectResponse } from "../../../type
 import type { CtGroupsConfig } from "./CtGroupsConfigSchema.js";
 import { CtGroupsConfigSchema } from "./CtGroupsConfigSchema.js";
 import type pino from "pino";
-import { CT_GROUPS } from "./constants.js";
-import { ExtensionData } from "../../../ct-utils/lib/ExtensionData.js";
 import { CtPasswordService } from "./CtPasswordService.js";
-import { CtUserdataService } from "./CtUserdataService.js";
-import type { UserData } from "./UserData.js";
+import { SnapshotCache, type SnapshotStatus } from "../../cache/SnapshotCache.js";
+import { configuredGroupIds, loadGroupsSnapshot, snapshotMatchesConfig } from "./loadGroupsSnapshot.js";
+import type { GroupsEntry } from "./loadGroupsSnapshot.js";
 import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
+import { PassStoreBackendClient } from "./PassStoreBackendClient.js";
+import { loadMachineKey } from "./MachineToken.js";
+import { field } from "../../field.js";
 
 export class CtGroupsModule implements AuthModule {
   name = "ct-groups";
@@ -18,47 +20,60 @@ export class CtGroupsModule implements AuthModule {
   private readonly logger: pino.Logger
   private readonly churchtoolsClient: ChurchToolsClientType;
   private passwordService: CtPasswordService | null;
-  private userdataService: CtUserdataService | null;
+  private directory: SnapshotCache<GroupsEntry> | null;
 
 
-  constructor(churchtoolsClient: ChurchToolsClientType, config: any, logger: pino.Logger) {
+  constructor(churchtoolsClient: ChurchToolsClientType, config: unknown, logger: pino.Logger) {
 
-    if (!churchtoolsClient || typeof churchtoolsClient !== "object") {
-      throw new Error("Invalid ChurchTools client");
-    }
-
-    if (!logger || typeof logger !== "object") {
-      throw new Error("Invalid logger");
+    if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") {
+      throw new Error("NODE_TLS_REJECT_UNAUTHORIZED=0 disables certificate checks for the ct-pass-store backend; remove it.");
     }
 
     this.churchtoolsClient = churchtoolsClient;
     this.logger = logger;
     this.config = this.loadConfig(config);
     this.passwordService = null;
-    this.userdataService = null;
+    this.directory = null;
+
+    if (this.config.cacheTimeout !== undefined) {
+      this.logger.warn("ct-groups: 'cacheTimeout' is no longer used and can be removed from the config");
+    }
+    if (this.config.unknownNameSeconds !== undefined) {
+      this.logger.warn("ct-groups: 'unknownNameSeconds' is no longer used and can be removed from the config");
+    }
   }
 
-  private loadConfig(rawConfig: any): CtGroupsConfig {
-    if (rawConfig.credentials?.privateDecryptionKeyPassword !== undefined) {
+  get cachePath(): string {
+    return this.config.pathToCacheFile;
+  }
+
+  private loadConfig(rawConfig: unknown): CtGroupsConfig {
+    const rawCredentials = field(rawConfig, "credentials");
+    if (field(rawCredentials, "privateDecryptionKeyPassword") !== undefined) {
       throw new Error("privateDecryptionKeyPassword must not be defined in the JSON config file. Use environment variables instead.");
     }
 
-    if (rawConfig.credentials?.apiToken !== undefined) {
+    if (field(rawCredentials, "apiToken") !== undefined) {
       throw new Error("apiToken must not be defined in the JSON config file. Use environment variables instead.");
+    }
+
+    if (field(rawCredentials, "machineClientKeyPassword") !== undefined) {
+      throw new Error("machineClientKeyPassword must not be defined in the JSON config file. Use environment variables instead.");
     }
 
     // Merge environment variables into the raw config
     const merged = {
-      ...rawConfig,
+      ...(typeof rawConfig === "object" ? rawConfig : {}),
 
       credentials: {
-        ...rawConfig.credentials,
+        ...(typeof rawCredentials === "object" ? rawCredentials : {}),
 
+        // An empty value counts as unset (checked at the first member login)
         privateDecryptionKeyPassword:
-          process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD,
+          process.env.CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD || undefined,
 
-        apiToken:
-          process.env.CT_API_TOKEN
+        machineClientKeyPassword:
+          process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD || undefined
       }
     };
 
@@ -68,7 +83,11 @@ export class CtGroupsModule implements AuthModule {
       const errors = parsed.error.issues
         .map(e => `- ${e.path.join(".")}: ${e.message}`)
         .join("\n");
-      throw new Error(`Invalid configuration:\n${errors}`);
+      const backendFields = ["backendUrl", "machineClientId", "pathToMachineClientKey"];
+      const hint = parsed.error.issues.some(e => backendFields.includes(String(e.path[1])))
+        ? "\nSee docs/setup.md (ct-pass-store machine client)."
+        : "";
+      throw new Error(`Invalid configuration:\n${errors}${hint}`);
     }
     return parsed.data;
   }
@@ -77,23 +96,25 @@ export class CtGroupsModule implements AuthModule {
   async authorize(req: UserRequest): Promise<RadiusResponse | null> {
 
     // Resolve user and check if he has wifi access
-    const userdataService = await this.getUserdataService();
-    const userData = await userdataService.get(req.username);
-
-    if (userData === undefined) {
+    if (typeof req.username !== "string" || req.username.trim() === "") {
+      throw new Error("Invalid username");
+    }
+    const directory = await this.getDirectory();
+    const entry = await directory.lookup(req.username);
+    if (entry === undefined) {
       this.logger.info(`User '${req.username}' not found in ChurchTools - forwarding to next module`);
       return null;
     }
 
-    if (!this.hasGeneralWifiAccess(userData)) {
+    if (!this.hasGeneralWifiAccess(entry)) {
       this.logger.info(`User '${req.username}' does not have WiFi access - rejecting request!`);
       return new RejectResponse();
     }
 
 
     // Get user's cleartext password
-    const passwordService = await this.getPasswordService(this.churchtoolsClient);
-    const pwd = await passwordService.getCleartextPwd(userData.id);
+    const passwordService = await this.getPasswordService();
+    const pwd = await passwordService.getCleartextPwd(entry.id);
 
     if (!pwd) {
       this.logger.info(`User '${req.username}' has no password set - denying access!`);
@@ -101,7 +122,7 @@ export class CtGroupsModule implements AuthModule {
     }
 
     // Determine VLAN assignment
-    const vlanId = this.getVlan(userData, req.requestedVlanId);
+    const vlanId = this.getVlan(entry, req.requestedVlanId);
     if (vlanId !== undefined) {
       // VLAN id assigned - return Challenge response with VLAN attributes
       return new ChallengeResponse(pwd, {
@@ -122,7 +143,7 @@ export class CtGroupsModule implements AuthModule {
 
 
 
-  private hasGeneralWifiAccess(user: UserData): boolean {
+  private hasGeneralWifiAccess(user: GroupsEntry): boolean {
     let wifiAccessGroups = [...this.config.wifiAccessGroups];
 
     if (this.config.includeAssignmentGroupsInAccessGroups) {
@@ -142,7 +163,7 @@ export class CtGroupsModule implements AuthModule {
 
 
 
-  private getVlan(user: UserData, requestedVlanId?: number): number | undefined {
+  private getVlan(user: GroupsEntry, requestedVlanId?: number): number | undefined {
     const vlanMapping = this.config.vlanMapping;
 
     const assignments = vlanMapping?.assignments ?? [];
@@ -205,53 +226,72 @@ export class CtGroupsModule implements AuthModule {
 
 
 
-  private async getUserdataService(): Promise<CtUserdataService> {
-    if (this.userdataService !== null) {
-      return this.userdataService;
-    }
-
-    this.userdataService = new CtUserdataService(
-      this.churchtoolsClient,
-      this.config.credentials.usernameFieldName,
-      this.config.pathToCacheFile,
-      this.config.cacheTimeout
-    );
-
-    return this.userdataService;
+  /** Reloads the snapshot from ChurchTools (used by the refresh job). */
+  async refresh(): Promise<void> {
+    const directory = await this.getDirectory();
+    await directory.refresh();
   }
 
-  private async getPasswordService(churchtoolsClient: ChurchToolsClientType): Promise<CtPasswordService> {
+  /** The state of the stored snapshot (used by the health command). */
+  async snapshotStatus(): Promise<SnapshotStatus> {
+    return (await this.getDirectory()).status();
+  }
+
+  private async getDirectory(): Promise<SnapshotCache<GroupsEntry>> {
+    if (this.directory !== null) {
+      return this.directory;
+    }
+
+    const groupIds = configuredGroupIds(this.config);
+    const usernameFieldName = this.config.credentials.usernameFieldName;
+    this.directory = new SnapshotCache<GroupsEntry>({
+      cachePath: this.config.pathToCacheFile,
+      load: () => loadGroupsSnapshot(this.churchtoolsClient, usernameFieldName, groupIds, this.logger),
+      maxAgeMs: this.config.maxSnapshotAgeSeconds * 1000,
+      logger: this.logger,
+      // A snapshot built for other groups or another username field is reloaded at the next login.
+      isCurrent: snap => snapshotMatchesConfig(snap.meta, groupIds, usernameFieldName)
+    });
+
+    return this.directory;
+  }
+
+  /** Loads the machine key and the decryption key with their passphrases, as the first member login would. */
+  async checkCredentials(): Promise<void> {
+    const service = await this.getPasswordService();
+    await service.checkKey();
+  }
+
+  private async getPasswordService(): Promise<CtPasswordService> {
     if (this.passwordService !== null) {
       return this.passwordService;
     }
 
-    const serverUrl = await this.getPasswordServerUrl(churchtoolsClient);
+    const credentials = this.config.credentials;
+    const decryptionKeyPassword = credentials.privateDecryptionKeyPassword;
+    const machineKeyPassword = credentials.machineClientKeyPassword;
+    if (decryptionKeyPassword === undefined || machineKeyPassword === undefined) {
+      const missing = [
+        ...(decryptionKeyPassword === undefined ? ["CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD"] : []),
+        ...(machineKeyPassword === undefined ? ["CT_GROUPS_MACHINE_CLIENT_KEY_PWD"] : []),
+      ];
+      throw new Error(`ct-groups: ${missing.join(" and ")} must be set for member logins`);
+    }
 
-    this.passwordService = new CtPasswordService(this.config.credentials.pathToPrivateDecryptionKey, this.config.credentials.privateDecryptionKeyPassword, this.config.credentials.apiToken, serverUrl);
+    const backend = new PassStoreBackendClient(
+      credentials.backendUrl,
+      credentials.machineClientId,
+      loadMachineKey(credentials.pathToMachineClientKey, machineKeyPassword),
+      this.logger
+    );
+
+    this.passwordService = new CtPasswordService(
+      backend,
+      credentials.pathToPrivateDecryptionKey,
+      decryptionKeyPassword
+    );
 
     return this.passwordService;
   }
 
-
-  private async getPasswordServerUrl(churchtoolsClient: ChurchToolsClientType): Promise<string> {
-
-    const extensionData = new ExtensionData(churchtoolsClient, CT_GROUPS.CT_PASS_STORE_EXTENSION_KEY);
-    const settingsRaw = await extensionData.getCategoryData(CT_GROUPS.CT_PASS_STORE_SETTINGS_CATEGORY_NAME, true);
-
-    let settings: any;
-    try {
-      settings = JSON.parse(settingsRaw["value"]);
-    } catch (err: any) {
-      throw new Error(`Invalid JSON in settingsRaw.value: ${err.message}`);
-    }
-
-
-    const serverUrl = settings[CT_GROUPS.CT_PASS_STORE_SERVER_URL_FIELD_NAME];
-    const revisedUrl = serverUrl.trim().replace(/\/$/, "").trim();
-
-    if (!revisedUrl || revisedUrl.trim() === "") throw new Error("serverUrl must be a non-empty string");
-    if (!revisedUrl.startsWith("https://")) throw new Error("serverUrl must start with https://");
-
-    return revisedUrl;
-  }
 }

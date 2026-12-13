@@ -2,6 +2,9 @@
   "wifiAccessGroups": [1],
   "pathToCacheFile": "test-cache.sqlite",
   "credentials": {
-    "pathToPrivateDecryptionKey": "private.pem"
+    "pathToPrivateDecryptionKey": "private.pem",
+    "backendUrl": "https://pass.example.org",
+    "machineClientId": "ct-radius",
+    "pathToMachineClientKey": "machine-client.pem"
   }
 }

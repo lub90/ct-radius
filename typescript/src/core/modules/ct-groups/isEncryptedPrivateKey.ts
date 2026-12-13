@@ -11,7 +11,7 @@ export function isEncryptedPrivateKey(pathToKey: string): boolean {
       // No passphrase provided
     });
     return false; // Loaded successfully → not encrypted
-  } catch (err: any) {
+  } catch {
     // Typical error messages:
     // - "error:06065064:digital envelope routines:EVP_DecryptFinal_ex:bad decrypt"
     // - "error:0909006C:PEM routines:get_name:no start line"

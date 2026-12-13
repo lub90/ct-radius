@@ -1,0 +1,150 @@
+import type pino from "pino";
+import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
+import type { SnapshotLoad } from "../../cache/SnapshotCache.js";
+import { createCtApi, type CtValue } from "ct-utils";
+import { CtStepError, ctStep } from "../../ctStep.js";
+import type { GuestUser } from "./GuestUser.js";
+import { GuestUserSchema } from "./GuestUser.js";
+import { isAllowedString } from "../../../types/isAllowedString.js";
+import { CT_GUESTS } from "./constants.js";
+import { field } from "../../field.js";
+
+export interface VlanRules {
+  allowedVlans: number[];
+  vlansRequired: boolean;
+}
+
+const normalize = (name: string): string => name.trim().toLowerCase();
+
+/** The username if the record's JSON is readable, else the KV value id. Never the value text (it holds the password). */
+function readableUsername(entry: unknown): string | undefined {
+  try {
+    const username = field(JSON.parse(String(field(entry, "value"))), "username");
+    if (typeof username === "string") return username;
+  } catch {
+    // not readable
+  }
+  return undefined;
+}
+
+function describeEntry(entry: unknown): string {
+  const username = readableUsername(entry);
+  return username !== undefined ? `username '${username}'` : `id ${field(entry, "id")}`;
+}
+
+function parseEntry(entry: unknown): GuestUser {
+  const value = field(entry, "value");
+  if (!entry || typeof entry !== "object" || !value) {
+    throw new Error("Invalid guest user data retrieved - it is not an object!");
+  }
+
+  let jsonObject: unknown;
+  try {
+    jsonObject = JSON.parse(String(value));
+  } catch {
+    // the parser's message can quote the value, which holds the password
+    throw new Error("Failed to parse guest user data: not valid JSON");
+  }
+
+  const result = GuestUserSchema.safeParse(jsonObject);
+  if (!result.success) {
+    const fields = result.error.issues.map((i) => i.path.join(".") || "(record)").join(", ");
+    throw new Error(`Guest user validation failed at: ${fields}`);
+  }
+  return result.data;
+}
+
+/** Warns when the VLAN rules would make authorize reject this guest (never logs the password). */
+function warnAboutVlanRules(guest: GuestUser, rules: VlanRules, logger: pino.Logger): void {
+  // an expired guest is rejected anyway, a VLAN warning would only be noise
+  if (guest.valid.to !== null && guest.valid.to.getTime() < Date.now()) return;
+  if (guest.assignedVlan === undefined) {
+    if (rules.vlansRequired) {
+      logger.warn(`Guest '${guest.username}' has no VLAN, but vlansRequired is true: this guest will be denied`);
+    }
+  } else if (!rules.allowedVlans.includes(guest.assignedVlan)) {
+    logger.warn(
+      `Guest '${guest.username}' has VLAN ${guest.assignedVlan}, which is not in allowedVlans: this guest will be denied`
+    );
+  }
+}
+
+/** Warns when ct-radius' password charset refuses the password (login would fail). Never logs the password. */
+function warnAboutPasswordChars(guest: GuestUser, logger: pino.Logger): void {
+  if (!isAllowedString(guest.password)) {
+    logger.warn(`Guest '${guest.username}' has a password with characters ct-radius does not accept: this guest cannot log in`);
+  }
+}
+
+/** The step named in this loader's errors. */
+const STEP = "ct-guests";
+
+/**
+ * The guest category's values. A missing module or category, a 403 or any other error throws a `CtStepError` naming
+ * the step, the method and the path.
+ */
+async function loadGuestValues(client: ChurchToolsClientType): Promise<CtValue[]> {
+  const key = CT_GUESTS.EXTENSION_KEY;
+  const api = createCtApi(client, key);
+  const modulePath = `/custommodules/${key}`;
+  const moduleId = await ctStep(STEP, "GET", modulePath, () => api.moduleId(key));
+  if (moduleId === null) throw new CtStepError(STEP, "GET", modulePath, "module not found");
+  const categoriesPath = `/custommodules/${moduleId}/customdatacategories`;
+  const categories = await ctStep(STEP, "GET", categoriesPath, () => api.categories(moduleId));
+  const category = categories.find((c) => c.name === CT_GUESTS.CATEGORY_NAME);
+  if (category === undefined) throw new CtStepError(STEP, "GET", categoriesPath, `category "${CT_GUESTS.CATEGORY_NAME}" not found`);
+  return ctStep(STEP, "GET", `${categoriesPath}/${category.id}/customdatavalues`, () => api.values(moduleId, category.id));
+}
+
+/**
+ * Loads all guests of the ctradius extension in one go. Faulty single records are skipped and logged. Throws when
+ * no record of a non-empty list is valid, or on any load failure (also when the extension or the category is
+ * missing), so a cache keeps its old snapshot. An empty list is valid.
+ */
+export async function loadGuestsSnapshot(
+  client: ChurchToolsClientType,
+  logger: pino.Logger,
+  rules: VlanRules
+): Promise<SnapshotLoad<GuestUser>> {
+  const rawData = await loadGuestValues(client);
+
+  const byName = new Map<string, GuestUser[]>();
+  const skippedNames = new Set<string>();
+  let valid = 0;
+  for (const raw of rawData) {
+    let guest: GuestUser;
+    try {
+      guest = parseEntry(raw);
+    } catch (error) {
+      logger.error(
+        `Guest record ${describeEntry(raw)} is invalid and skipped: ${error instanceof Error ? error.message : String(error)}`
+      );
+      const skippedName = readableUsername(raw);
+      if (skippedName !== undefined) skippedNames.add(normalize(skippedName));
+      continue;
+    }
+    valid++;
+    const name = normalize(guest.username);
+    const list = byName.get(name);
+    if (list) list.push(guest);
+    else byName.set(name, [guest]);
+  }
+
+  // Guards against a format change that would silently reject every guest. Duplicate usernames count as valid.
+  if (rawData.length > 0 && valid === 0) {
+    throw new Error(`no valid guest record among ${rawData.length}`);
+  }
+
+  const entries: Record<string, GuestUser> = {};
+  for (const [name, guests] of byName) {
+    if (guests.length > 1 || skippedNames.has(name)) {
+      logger.warn({ username: name }, "Guest username is used by several guests and is ignored");
+      continue;
+    }
+    const guest = guests[0]!;
+    entries[name] = guest;
+    warnAboutVlanRules(guest, rules, logger);
+    warnAboutPasswordChars(guest, logger);
+  }
+  return { entries };
+}

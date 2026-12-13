@@ -1,8 +1,33 @@
-import { Command, type OptionValues } from "commander";
+import { Command } from "commander";
 import pino from "pino";
 import { authenticateUser } from "./authenticateUser.js";
+import { runKeygen } from "./keygen.js";
+import { runRefresh } from "./refresh.js";
+import { runHealth } from "./health.js";
+import { runCheck } from "./check.js";
+import { installLockReleaseOnSignals } from "./core/cache/RefreshLock.js";
 
 export async function main() {
+    if (process.argv[2] === "keygen") {
+        process.exit(await runKeygen(process.argv.slice(3)));
+    }
+    // Reads the snapshots only and takes no refresh lock (the healthcheck of ct-radius-refresh)
+    if (process.argv[2] === "health") {
+        process.exit(await runHealth(process.argv.slice(3)));
+    }
+
+    // Loads keys and passphrases once at the start of ct-radius-server (docker/Dockerfile); no network call
+    if (process.argv[2] === "check") {
+        process.exit(await runCheck(process.argv.slice(3)));
+    }
+
+    // FreeRADIUS kills a slow login with SIGTERM, which skips `finally`: release a held refresh lock first.
+    installLockReleaseOnSignals();
+
+    if (process.argv[2] === "refresh") {
+        process.exit(await runRefresh(process.argv.slice(3)));
+    }
+
     const program = new Command();
 
     // Custom error handling
@@ -45,8 +70,23 @@ async function safeExit(logger: pino.Logger, code: number) {
     process.exit(code);
 }
 
-function createLogger(logPath?: string) {
-    const destination = logPath ?? "./authorize.log";
+/**
+ * The login's logger. Synchronous destination, as in refresh: a login process lives under a second and writes a few
+ * lines, and FreeRADIUS waits for it to exit. A pino.transport worker thread cost ~210 ms between the answer and
+ * the exit (measured in the contract run's timing case); a synchronous write costs microseconds and loses nothing.
+ */
+export function createLogger(logPath?: string) {
+    const destination = pino.destination({ dest: logPath ?? "./authorize.log", sync: true });
+    // Best effort: a log that can't be written (disk full, file gone) must not turn a login into a Reject or a crash.
+    const write = destination.write.bind(destination);
+    destination.write = (chunk: string) => {
+        try {
+            return write(chunk);
+        } catch {
+            return true;
+        }
+    };
+    destination.on("error", () => {});
 
     return pino(
         {
@@ -58,10 +98,7 @@ function createLogger(logPath?: string) {
                 }
             }
         },
-        pino.transport({
-            target: "pino/file",
-            options: { destination }
-        })
+        destination
     );
 }
 

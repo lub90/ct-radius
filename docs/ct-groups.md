@@ -14,11 +14,14 @@ Below is a complete example configuration for the `ct-groups` module:
       194
     ],
     "includeAssignmentGroupsInAccessGroups": true,
-    "pathToCacheFile": "/ct-radius/groups-cache.sqlite",
-    "cacheTimeout": 60,
+    "pathToCacheFile": "/ct-radius/cache/groups-cache.sqlite",
+    "maxSnapshotAgeSeconds": 3600,
     "credentials": {
       "usernameFieldName": "cmsUserId",
-      "pathToPrivateDecryptionKey": "/ct-radius/decryption.pem"
+      "pathToPrivateDecryptionKey": "/ct-radius/decryption.pem",
+      "backendUrl": "https://pass.example.org",
+      "machineClientId": "ct-radius",
+      "pathToMachineClientKey": "/ct-radius/machine-client.pem"
     },
     "vlanMapping": {
       "defaultVlan": 30,
@@ -53,15 +56,81 @@ Below is a complete example configuration for the `ct-groups` module:
 
 -  **includeAssignmentGroupsInAccessGroups**: If enabled, all groups used in VLAN assignments (`assignments` and `assignmentsIfRequested` variables) are automatically treated as WiFi access groups. This ensures that anyone who is assigned to a VLAN group is also allowed to authenticate, even if they are not explicitly listed in `wifiAccessGroups`.
 
--  **pathToCacheFile**: Path to the SQLite file used for caching ChurchTools user and group data. Caching reduces backend load and speeds up authentication, especially during peak times (e.g., Sunday morning). For the container environment, this variable doesn't need to be changed.
+-  **pathToCacheFile**: Path to the SQLite file that holds the snapshot of ChurchTools usernames and group assignments. The `refresh` job writes it and logins read it (see [How the data is loaded](#how-the-data-is-loaded)). For the container environment it lives on the shared volume under `/ct-radius/cache/` and doesn't need to be changed. **It must point there**, otherwise the refresh service and FreeRADIUS use different files (see the [upgrade steps](./setup.md#upgrading-from-an-earlier-version)).
 
--  **cacheTimeout**: How long cached entries remain valid before ct-groups refreshes them from ChurchTools.
+-  **maxSnapshotAgeSeconds**: A snapshot older than this triggers a reload on the next login. Optional, default `3600` (60 minutes).
+
+-  **cacheTimeout**, **unknownNameSeconds** (deprecated): No longer used. They are still accepted so that old configs keep loading, but ct-radius logs a warning. Remove them.
+
+## How long changes take
+
+Changes in ChurchTools reach the WiFi with these delays:
+
+| Change | Takes effect |
+| --- | --- |
+| Password set for the first time | immediately |
+| Password changed, new one used | immediately (FreeRADIUS' retry path, see [Answer cache in FreeRADIUS](#answer-cache-in-freeradius)) |
+| Old password after a change | up to 15 min, unless the new one is used first |
+| New person in ChurchTools / new guest | up to 15 min (refresh job), or at once with `sudo ./refresh-now.sh` (see [How the data is loaded](#how-the-data-is-loaded)) |
+| Username changed in ChurchTools | up to 15 min for the new name (refresh job, or `refresh-now.sh`) |
+| Removed from a WiFi or VLAN group | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
+| Person deleted or archived | up to ~25 min (backend check 10 + FreeRADIUS 15) |
+| Added to a WiFi or VLAN group | up to 15 min (refresh job, or `refresh-now.sh`) |
+| Group added to or removed from `wifiAccessGroups`/`vlanMapping` in `config.json` | at the next login (the list is reloaded when the configured groups change) |
+| Guest deleted | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
+| A configured group deleted in ChurchTools | at the next refresh its members lose access; an `error` naming the group ID is logged |
+
+## How the data is loaded
+
+- A `refresh` job (the compose service `ct-radius-refresh`) reloads the usernames, the group assignments of the configured groups and the guest list **every 15 minutes**. Logins read this list, so a login of a known name makes **no ChurchTools call**.
+- **A login never loads ChurchTools for a name that is not in the list.** The name counts as not found (the next module, e.g. ct-guests, may still know it), so typos, guests and random names cost no ChurchTools call. Reason: anyone in reach of your WiFi can send any username, and loading the full list for each new one would let them flood ChurchTools with requests. New people, guests and changed usernames therefore arrive with the next refresh job, within 15 minutes. **To load them at once**, run `sudo ./refresh-now.sh` in the container's folder (it runs the refresh job's command in `ct-radius-refresh` and prints the result).
+- **Faulty entries:** a faulty group-member entry (without a usable person ID or member status) is skipped and logged as an `error` naming the group ID and the position of the entry. The refresh fails (the old list is kept) only when a group's list has entries but none of them is usable.
+- **Old list and outages:** if the list is older than `maxSnapshotAgeSeconds` (60 minutes), the next login tries a reload. If that fails (e.g. ChurchTools is unreachable), the old list is kept, so WiFi keeps working, and an `error` naming the age of the list is logged on every such login. People removed during the outage keep access until a refresh succeeds.
+- **Limits of a login's reload:** a reload started by a login must finish within 6 seconds (each ChurchTools request within 5 seconds), because FreeRADIUS stops ct-radius after 10 seconds. A reload that fails or takes longer counts as failed: for the next 5 minutes logins don't start another reload and use the list they have (a list older than 60 minutes still logs the `error` with its age). The refresh job ignores this pause and waits up to 30 seconds per request. Changing `wifiAccessGroups`, `vlanMapping` or `usernameFieldName` makes the next login reload the list.
+- Usernames are compared trimmed and in lower case.
+- Only the configured groups (`wifiAccessGroups` and the groups in `vlanMapping`) are read, and only their active members.
+
+The ct-radius ChurchTools account must be able to read the configured groups and their members (see [Create API user in ChurchTools](./setup.md#create-api-user-in-churchtools)); otherwise the refresh fails.
 
 ### Credentials Section
 
 -  **credentials.usernameFieldName**: The ChurchTools person field that stores the username used for authentication. Most ChurchTools installations use `cmsUserId`. As such, you can leave this unchanged.
 
 -  **credentials.pathToPrivateDecryptionKey**: Path to the private key used to decrypt secondary passwords stored by the [ct-pass-store extension](https://github.com/lub90/ct-pass-store). For the container environment, this variable doesn't need to be changed.
+
+-  **credentials.backendUrl**: `https://` URL of your ct-pass-store backend, e.g. `https://pass.example.org`. It must be exactly the `backendUrl` set in ct-pass-store's settings. A trailing slash is removed automatically; query, fragment and credentials in the URL are not allowed. Required.
+
+-  **credentials.machineClientId**: The client id under which ct-radius is registered in ct-pass-store (3-40 characters: `a-z`, `0-9`, `-`). Optional, default `ct-radius`.
+
+-  **credentials.pathToMachineClientKey**: Path to the machine client's encrypted private key (`.pem`), created with the `keygen` command (see the [setup](./setup.md)). For the container environment, this variable doesn't need to be changed. Required.
+
+Two passphrases are read from environment variables (`.env`) and must **not** be written into `config.json`. Only member logins need them (in `ct-radius-server`); the refresh service runs without them. If one is missing, member logins are rejected with `ct-groups: <variable> must be set for member logins` in the log, while guests can still log in:
+
+- `CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD`: passphrase of the decryption key.
+- `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`: passphrase of the machine client key.
+
+### Errors
+
+**Missing or wrong passphrase.** Without `CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD` or `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`, or with a key that does not load, ct-radius still starts and guests can still log in, but every member login is rejected with an error line in `authorize.log` that names the cause (never the value). The start check of `ct-radius-server` reports it once at start in the container log (`sudo docker compose logs ct-radius-server`, line `ct-radius check failed: ...`; see `docs/setup.md`, "Start your Docker container").
+
+ct-radius asks the ct-pass-store backend for the encrypted password of the user (`GET /v1/entries/<id>`, signed with the machine client key).
+
+- **`entry-not-found`**: the user has not set a secondary password. The login is rejected.
+- **`person-not-found`**: the backend does not know the person. The login is rejected.
+- **Any other error** (other problem types, e.g. an invalid token or missing permission, a wrong URL, a server error, a timeout after 3 seconds, an unreadable answer): the login is rejected as well, and the error is written to the log with the HTTP status, problem type, title and detail. The token and passwords are never logged.
+
+An unclear answer is never treated as "no password" silently; check the log if all logins fail. Typical causes are a `backendUrl` that differs from the one in ct-pass-store, clocks out of sync, or a client that is not registered or lacks `entries:read`.
+
+### Answer cache in FreeRADIUS
+
+ct-radius runs once per login. To make handovers between access points fast, FreeRADIUS keeps the answer (the cleartext password and the VLAN attributes) in memory for **15 minutes** per username. ct-radius itself caches no passwords (no file or database). Consequences:
+
+- A person removed from the WiFi groups or from ChurchTools, or a guest past their end date, can still connect for some time after their last successful login (plus the delay of the refresh job, see [How long changes take](#how-long-changes-take)).
+- After a password change (e.g. after a leak or an admin reset) the old password keeps working for a while (see [How long changes take](#how-long-changes-take)), unless someone logs in with the new one. Restart the container (FreeRADIUS) to drop all cached answers immediately.
+- A wrong password clears that user's cache entry and costs one ct-radius run. Anyone who knows a username can force such runs (each reject still waits for the `reject_delay`).
+- The cache is empty after a restart of FreeRADIUS (the container).
+- The cleartext password stays in FreeRADIUS' memory for up to 15 minutes (FreeRADIUS already holds it during each login).
+- If a user changed their password while cached, the first login with the new password fails the cached check, the entry is cleared and ct-radius is run again, so the new password works right away.
 
 ### VLAN Mapping Section
 

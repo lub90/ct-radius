@@ -17,15 +17,12 @@ vi.mock("../../../src/core/ModuleRegistry.js", () => ({
 vi.mock("../../../src/core/churchtoolsSetup.js", () => {
   const mockChurchtoolsClientInstance = {
     __isMockChurchToolsClient: true,
-    setCookieJar: vi.fn(),
   };
 
   return {
-    ChurchToolsClient: vi.fn().mockImplementation(function () {
+    createChurchToolsClient: vi.fn().mockImplementation(function () {
       return mockChurchtoolsClientInstance;
     }),
-    axiosCookieJarSupport: { wrapper: vi.fn() },
-    tough: { CookieJar: vi.fn() }
   };
 });
 
@@ -33,7 +30,7 @@ vi.mock("../../../src/core/churchtoolsSetup.js", () => {
 
 
 // Import after mocks!
-import { ChurchToolsClient } from "../../../src/core/churchtoolsSetup.js";
+import { createChurchToolsClient } from "../../../src/core/churchtoolsSetup.js";
 import { CtAuthProvider } from "../../../src/core/CtAuthProvider.js";
 import { moduleRegistry } from "../../../src/core/ModuleRegistry.js";
 import { Config } from "../../../src/core/Config.js";
@@ -114,7 +111,7 @@ describe("CtAuthProvider constructor", () => {
             }
         });
 
-        const provider = new CtAuthProvider("config.json", "envfile", fakeLogger);
+        new CtAuthProvider("config.json", "envfile", fakeLogger);
 
         expect(Config).toHaveBeenCalledTimes(1);
         expect(Config).toHaveBeenCalledWith("config.json", "envfile");
@@ -131,7 +128,7 @@ describe("CtAuthProvider constructor", () => {
             }
         });
 
-        const provider = new CtAuthProvider("config.json", undefined, fakeLogger);
+        new CtAuthProvider("config.json", undefined, fakeLogger);
 
         expect(Config).toHaveBeenCalledWith("config.json", undefined);
         expect(mockConfigInstance.get).toHaveBeenCalledTimes(1);
@@ -306,7 +303,7 @@ describe("CtAuthProvider constructor", () => {
             }
         });
 
-        const provider = new CtAuthProvider("config.json", undefined, fakeLogger);
+        new CtAuthProvider("config.json", undefined, fakeLogger);
 
         // Factory is called with (churchtoolsClient, moduleConfig, logger)
         const callArgsA = (moduleRegistry["A"] as any).mock.calls[0];
@@ -318,9 +315,22 @@ describe("CtAuthProvider constructor", () => {
         expect(callArgsB[1]).toEqual({ b: 2 });
         expect(callArgsB[2]).toBe(fakeLogger);
 
-        expect(ChurchToolsClient).toHaveBeenCalledTimes(2);
+        expect(createChurchToolsClient).toHaveBeenCalledTimes(1);
+        expect(callArgsA[0]).toBe(callArgsB[0]);
     });
 
+
+    it("login processes get a 5 s ChurchTools request timeout, others what they ask for (item 1b)", () => {
+        mockConfigInstance.get.mockReturnValue({
+            modules: [],
+            backendConfig: { serverUrl: "https://example.com", apiToken: "test-token" }
+        });
+        vi.mocked(createChurchToolsClient).mockClear();
+        new CtAuthProvider("config.json", undefined, fakeLogger);
+        expect(createChurchToolsClient).toHaveBeenLastCalledWith("https://example.com", "test-token", 5000);
+        new CtAuthProvider("config.json", undefined, fakeLogger, { requestTimeoutMs: 30000 });
+        expect(createChurchToolsClient).toHaveBeenLastCalledWith("https://example.com", "test-token", 30000);
+    });
 
     it("passes an empty object when module config is missing", () => {
         mockConfigInstance.get.mockReturnValue({
@@ -332,11 +342,11 @@ describe("CtAuthProvider constructor", () => {
             }
         });
 
-        const provider = new CtAuthProvider("config.json", undefined, fakeLogger);
+        new CtAuthProvider("config.json", undefined, fakeLogger);
 
         // Factory is called with (churchtoolsClient, moduleConfig, logger)
         const callArgs = (moduleRegistry["A"] as any).mock.calls[0];
-        expect(ChurchToolsClient).toHaveBeenCalledTimes(1);
+        expect(createChurchToolsClient).toHaveBeenCalledTimes(1);
         expect(callArgs[0].__isMockChurchToolsClient).toBe(true);
         expect(callArgs[1]).toEqual({});
         expect(callArgs[2]).toBe(fakeLogger);
@@ -356,7 +366,7 @@ describe("CtAuthProvider constructor", () => {
             }
         });
 
-        const provider = new CtAuthProvider("config.json", undefined, fakeLogger);
+        new CtAuthProvider("config.json", undefined, fakeLogger);
 
         // Verify ChurchToolsClient was instantiated with correct parameters
         // The actual client is passed as first argument to each module factory
@@ -370,7 +380,8 @@ describe("CtAuthProvider constructor", () => {
         const churchtoolsClientB = callArgsB[0];
         expect(churchtoolsClientB).toBeDefined();
 
-        expect(ChurchToolsClient).toHaveBeenCalledTimes(2);
+        expect(createChurchToolsClient).toHaveBeenCalledTimes(1);
+        expect(callArgsA[0]).toBe(callArgsB[0]);
     });
 
 });

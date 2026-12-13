@@ -1,11 +1,15 @@
+# .env next to this file holds the secrets (passed to ct-radius-server and mounted there; ct-radius-refresh gets only
+# CT_SERVER_URL and CT_API_TOKEN from it, see below) and, optionally,
+# CT_RADIUS_SERVER_CONTAINER and CT_RADIUS_REFRESH_CONTAINER for other container names than ct-radius-server and
+# ct-radius-refresh (e.g. a second installation on the same host).
 services:
   ct-radius-server:
-    container_name: ct-radius-server
+    container_name: ${CT_RADIUS_SERVER_CONTAINER:-ct-radius-server}
     image: ct-radius-server:latest
     ports:
       - "1812-1813:1812-1813/udp"
     env_file:
-      - './var.env'
+      - './.env'
     volumes:
       # Mount everything for radius
       - './server.key:/etc/freeradius/3.0/certs/server.key'
@@ -15,9 +19,43 @@ services:
       # Mount the logging part
       - './radius.log:/var/log/freeradius/radius.log'
       - './authorize.log:/ct-radius/authorize.log'
-      # Mount the config file and the enxryption key for the ChurchTools database
+      # Mount the config file and the decryption key and the machine client key for the ct-pass-store backend
       - './config.json:/ct-radius/config.json'
       - './decryption.pem:/ct-radius/decryption.pem'
-      - './var.env:/ct-radius/var.env'
-      
+      - './machine-client.pem:/ct-radius/machine-client.pem'
+      - './.env:/ct-radius/.env'
+      # Shared cache (snapshots written by ct-radius-refresh)
+      - 'ct-radius-cache:/ct-radius/cache'
+
     restart: unless-stopped
+
+  # Loads the ChurchTools snapshots every 15 minutes so that logins find a fresh list
+  ct-radius-refresh:
+    container_name: ${CT_RADIUS_REFRESH_CONTAINER:-ct-radius-refresh}
+    image: ct-radius-server:latest
+    user: "65998:65998"
+    # Only what loading the lists from ChurchTools needs: no key, no passphrase, no .env. Compose fills in both values
+    # from the .env next to this file and stops with the message after ":?" if one is missing or empty. (Only member
+    # logins in ct-radius-server need the keys and passphrases.)
+    environment:
+      CT_SERVER_URL: ${CT_SERVER_URL:?set CT_SERVER_URL in .env}
+      CT_API_TOKEN: ${CT_API_TOKEN:?set CT_API_TOKEN in .env}
+    volumes:
+      - './config.json:/ct-radius/config.json'
+      - 'ct-radius-cache:/ct-radius/cache'
+    restart: unless-stopped
+    # Unhealthy when a module's list is missing, was made for another config (e.g. changed groups) or is older than
+    # 45 minutes (about three refreshes in a row failed). Docker only reports it (`sudo docker compose ps`); see
+    # docs/setup.md, "Is the refresh working?". Failed checks in the first 5 minutes after a start don't count.
+    healthcheck:
+      test: ["CMD", "node", "/ct-radius/dist/index.js", "health", "--config", "/ct-radius/config.json"]
+      interval: 5m
+      timeout: 30s
+      start_period: 5m
+      retries: 1
+    # Every 900 s; on `docker compose stop` (SIGTERM) a running refresh is stopped and the loop ends at once.
+    # ($$ is compose's escape for the shell's $.)
+    entrypoint: ["/bin/sh", "-c", "trap 'kill $$pid 2>/dev/null; exit 0' TERM INT; while true; do node /ct-radius/dist/index.js refresh --config /ct-radius/config.json & pid=$$!; wait $$pid; sleep 900 & pid=$$!; wait $$pid; done"]
+
+volumes:
+  ct-radius-cache: {}

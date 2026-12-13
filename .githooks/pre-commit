@@ -1,0 +1,18 @@
+#!/bin/sh
+# Pre-commit leak protection. Enable once per clone: bash scripts/install-hooks.sh
+# 1. gitleaks on the staged changes (secret patterns)
+# 2. scripts/check-private.mjs --staged (private terms from the ct-pass-store checkout; values are never printed)
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks not found. Install it (https://github.com/gitleaks/gitleaks/releases, version 8.30.1 or newer) and put it on PATH." >&2
+  exit 2
+fi
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-commit: node not found; the private-terms check can't run." >&2
+  exit 2
+fi
+
+gitleaks git --staged --redact --no-banner --config .gitleaks.toml || exit $?
+node scripts/check-private.mjs --staged

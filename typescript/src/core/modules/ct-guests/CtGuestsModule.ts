@@ -4,7 +4,10 @@ import { ChallengeResponse, RadiusResponse, RejectResponse } from "../../../type
 import type { CtGuestsConfig } from "./CtGuestsConfigSchema.js";
 import { CtGuestsConfigSchema } from "./CtGuestsConfigSchema.js";
 import type pino from "pino";
-import { CtGuestDataService } from "./CtGuestDataService.js";
+import { SnapshotCache, type SnapshotStatus } from "../../cache/SnapshotCache.js";
+import { loadGuestsSnapshot } from "./loadGuestsSnapshot.js";
+import type { GuestUser } from "./GuestUser.js";
+import { GuestUserSchema } from "./GuestUser.js";
 import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
 
 export class CtGuestsModule implements AuthModule {
@@ -13,27 +16,29 @@ export class CtGuestsModule implements AuthModule {
   private readonly config: CtGuestsConfig;
   private readonly logger: pino.Logger;
   private readonly churchtoolsClient: ChurchToolsClientType;
-  private guestDataService: CtGuestDataService | null = null;
+  private directory: SnapshotCache<GuestUser> | null = null;
 
-  constructor(churchtoolsClient: ChurchToolsClientType, config: any, logger: pino.Logger) {
-    // Validation
-    if (!churchtoolsClient || typeof churchtoolsClient !== "object") {
-      throw new Error("Invalid ChurchTools client");
-    }
-
-    if (!logger || typeof logger !== "object") {
-      throw new Error("Invalid logger");
-    }
-
+  constructor(churchtoolsClient: ChurchToolsClientType, config: unknown, logger: pino.Logger) {
     this.churchtoolsClient = churchtoolsClient;
     this.logger = logger;
     this.config = this.loadConfig(config);
+
+    if (this.config.cacheTimeout !== undefined) {
+      this.logger.warn("ct-guests: 'cacheTimeout' is no longer used and can be removed from the config");
+    }
+    if (this.config.unknownNameSeconds !== undefined) {
+      this.logger.warn("ct-guests: 'unknownNameSeconds' is no longer used and can be removed from the config");
+    }
+  }
+
+  get cachePath(): string {
+    return this.config.cachePath;
   }
 
   /**
    * Load and validate configuration
    */
-  private loadConfig(rawConfig: any): CtGuestsConfig {
+  private loadConfig(rawConfig: unknown): CtGuestsConfig {
     // Validate and return the configuration
     const parsed = CtGuestsConfigSchema.safeParse(rawConfig);
     if (!parsed.success) {
@@ -45,18 +50,30 @@ export class CtGuestsModule implements AuthModule {
     return parsed.data;
   }
 
-  /**
-   * Get or create the guest data service
-   */
-  private async getGuestDataService(): Promise<CtGuestDataService> {
-    if (this.guestDataService === null) {
-      this.guestDataService = new CtGuestDataService(
-        this.churchtoolsClient,
-        this.config.cachePath,
-        this.config.cacheTimeout
-      );
+  /** Reloads the snapshot from ChurchTools (used by the refresh job). */
+  async refresh(): Promise<void> {
+    const directory = await this.getDirectory();
+    await directory.refresh();
+  }
+
+  /** The state of the stored snapshot (used by the health command). */
+  async snapshotStatus(): Promise<SnapshotStatus> {
+    return (await this.getDirectory()).status();
+  }
+
+  private async getDirectory(): Promise<SnapshotCache<GuestUser>> {
+    if (this.directory === null) {
+      this.directory = new SnapshotCache<GuestUser>({
+        cachePath: this.config.cachePath,
+        load: () => loadGuestsSnapshot(this.churchtoolsClient, this.logger, {
+          allowedVlans: this.config.allowedVlans,
+          vlansRequired: this.config.vlansRequired
+        }),
+        maxAgeMs: this.config.maxSnapshotAgeSeconds * 1000,
+        logger: this.logger
+      });
     }
-    return this.guestDataService;
+    return this.directory;
   }
 
   /**
@@ -65,8 +82,21 @@ export class CtGuestsModule implements AuthModule {
   async authorize(req: UserRequest): Promise<RadiusResponse | null> {
 
     try {
-      const guestDataService = await this.getGuestDataService();
-      const guestUser = await guestDataService.get(req.username);
+      if (typeof req.username !== "string" || req.username.trim() === "") {
+        throw new Error("Invalid username");
+      }
+      const directory = await this.getDirectory();
+      const entry = await directory.lookup(req.username);
+
+      // The snapshot is stored as JSON, so the dates come back as strings: parse again to get Dates.
+      let guestUser: GuestUser | undefined;
+      if (entry !== undefined) {
+        const parsed = GuestUserSchema.safeParse(entry);
+        if (!parsed.success) {
+          throw new Error(`Guest user validation failed: ${parsed.error.toString()}`);
+        }
+        guestUser = parsed.data;
+      }
 
       // User not found - forward to next module
       if (guestUser === undefined) {
@@ -78,19 +108,21 @@ export class CtGuestsModule implements AuthModule {
 
       // Check if VLAN is required and assigned
       if (this.config.vlansRequired && guestUser.assignedVlan === undefined) {
-        throw new Error(
-          `Guest user '${guestUser.username}' has no VLAN assigned, but VLANs are required`
+        this.logger.info(
+          `Guest user '${guestUser.username}' has no VLAN assigned, but VLANs are required - denying access`
         );
+        return new RejectResponse();
       }
 
-      // Check that assignedVlan is allowed
+      // Check that assignedVlan is allowed (an empty allowedVlans list allows no VLAN)
       if (
         guestUser.assignedVlan !== undefined &&
         !this.config.allowedVlans.includes(guestUser.assignedVlan)
       ) {
-        throw new Error(
-          `Guest user '${guestUser.username}' is assigned to VLAN ${guestUser.assignedVlan}, which is not allowed`
+        this.logger.info(
+          `Guest user '${guestUser.username}' is assigned to VLAN ${guestUser.assignedVlan}, which is not in allowedVlans - denying access`
         );
+        return new RejectResponse();
       }
 
       // Check if vlan is requested and the same as returned vlan
@@ -132,12 +164,12 @@ export class CtGuestsModule implements AuthModule {
   }
 
   /**
-   * Check if a date range covers today
+   * Check if a date range covers today (to === null means no end)
    */
-  private isWithinValidityPeriod(from: Date, to: Date): boolean {
+  private isWithinValidityPeriod(from: Date, to: Date | null): boolean {
     try {
       const now = Date.now();
-      return now >= from.getTime() && now <= to.getTime();
+      return now >= from.getTime() && (to === null || now <= to.getTime());
     } catch (error) {
       throw new Error(
         `Invalid date format in guest user data: ${error instanceof Error ? error.message : String(error)

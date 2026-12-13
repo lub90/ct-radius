@@ -20,7 +20,99 @@ The `ct-guests` module integrates this guest‑user workflow into ct-radius, ens
 
 ## Setup
 
-*To be added, once the extension is implemented in a first version...*
+The guests are managed in the ChurchTools extension (version 1.0.0, folder `extension/`). The extension 1.0.0 is a **breaking release**: it needs the ct-radius server 1.1.0 (tag `v1.1.0`) and a one-time run of its setup wizard. Until the wizard has run, guest management in ChurchTools is down (WiFi logins keep working).
+
+### Rollout order
+
+1. **Update the ct-radius server to 1.1.0 first** (see the [upgrade checklist](./setup.md#upgrading-from-100-to-110)). Older servers don't know permanent guests (see [Permanent access](#permanent-access)).
+2. **Install the extension 1.0.0** in ChurchTools: `cd extension && npm ci && npm run deploy` builds `extension/releases/ctradius-v<version>-<hash>.zip`; install it in ChurchTools like any extension package. The key stays `ctradius`, so an existing installation keeps its data and guests.
+3. **Give the administrator who runs the wizard two rights** on the ctradius extension (see below), then open the extension. The administrator sees the setup wizard, everybody else the text "Die Erweiterung wird gerade eingerichtet."
+4. **Run the wizard** (below).
+
+### Who can do what
+
+| Role | How you get it | May |
+| --- | --- | --- |
+| **Admins** | member of the admin group chosen in the wizard | everything: guests (also permanent access), settings, access page |
+| **WLAN-Verwalter** (managers) | member of the managers group chosen in the wizard | create, edit, delete, print and share guests (also permanent access); read the settings; no settings pages, no access page |
+| ct-radius API user | the ChurchTools person whose token the ct-radius server uses | read-only on the `settings` and `guests` data (and `view` on the module) |
+| Operator | a ChurchTools **super admin** who has given themselves the module rights `view` and `create custom category` for ctradius | runs the wizard, "Gruppe ändern", "Reparieren" and "Recht entziehen" |
+
+The role in the extension follows the person's ChurchTools rights, not the group membership as such: `edit custom data` on `settings` makes an admin, otherwise `create custom data` on `guests` makes a manager, otherwise the person sees "Du hast keinen Zugriff auf diese Erweiterung". Members of the groups are managed in ChurchTools; whoever controls the admin group's members decides who manages WiFi access.
+
+### The setup wizard
+
+The operator opens the extension and the wizard starts by itself (later: Einstellungen, then "Einrichtung"). Steps 2 to 5 save to ChurchTools at once and can be repeated; the settings of step 6 are saved at the end. Existing guests are never changed.
+
+1. **Voraussetzungen**: you must be a ChurchTools super admin with the module rights `view` and `create custom category` for ctradius (grant them to yourself under Personen & Gruppen, your person, Berechtigungen, ct-radius).
+2. **Kategorien**: creates the categories `settings`, `access` and `guests` if missing and gives you the operator rights on them (see below). Existing categories and values stay.
+3. **Admin-Gruppe**: a new group (you become the first member) or an existing one. Groups that already hold `edit custom data` on `settings` (hand-granted rights of an earlier version) are offered.
+4. **WLAN-Verwalter-Gruppe**: a new group or an existing one (offered: groups with `create custom data` on `guests`).
+5. **ct-radius-API-Nutzer**: pick the person whose token the ct-radius server uses.
+6. **Gäste & VLANs & Zettel**: the settings; with settings from an earlier version they are prefilled.
+7. **Fertig**: grants the rights below (only grants, nothing is ever revoked), runs the rights check and writes the settings with the new schema last.
+
+![Wizard, step 2](../extension/docs/images/setup-categories-desktop.png)
+
+**Rights the wizard grants** (module `ctradius`; `settings`, `access`, `guests` are the three categories):
+
+| Holder | Rights |
+| --- | --- |
+| Admins | `view`; view category and view data on all three categories; create, edit and delete data on `guests`; edit data on `settings` and `access`; `view group` on the managers group (for its member count) |
+| WLAN-Verwalter | `view`; view category and view data on `settings` and `guests`; create, edit and delete data on `guests` |
+| API user | `view`; view category and view data on `settings` and `guests` (it keeps the group rights from [Create API user](./setup.md#create-api-user-in-churchtools), which the wizard doesn't touch) |
+| Operator (you) | view category, view data, create, edit and delete data on all three categories, granted to your own person. A super admin holds no module rights by default; the wizard needs them to read and write `settings` and `access`. |
+
+### Migration from an earlier version
+
+An installation with the old extension (settings without a `schema`, guests, no `access`) is adopted by the wizard: the guests stay untouched, the settings are prefilled in step 6 and rewritten with the new schema. Rights somebody granted by hand to a group are offered in steps 3 and 4. A value that can't be read (a legacy or invalid `settings`) is overwritten in place when the wizard saves.
+
+### The access page
+
+Einstellungen, then "Zugriff": both groups (name, member count, link to ChurchTools, "Gruppe ändern" for the operator), the API user and the **rights check**. For the operator the check compares the real rights with the table above and lists what is missing, unknown or additional. "Reparieren" only grants what is missing. Rights outside the table get their own button "Recht entziehen"; nothing is ever revoked automatically. A revoke removes one ID per call and is verified by reading back; anything else that vanished meanwhile is restored. "Gruppe ändern" moves the rights to another group and revokes those of the old group the same way.
+
+![Access page](../extension/docs/images/access-desktop.png)
+
+### Settings
+
+Admins edit them under Einstellungen: Gäste (username prefix and length, password length, special characters), VLANs (allowed VLANs with names, default, "VLAN ist Pflicht"), Zettel & Teilen (network name and slip texts). A save refuses to overwrite a value somebody changed meanwhile. A VLAN list that is empty together with "VLAN ist Pflicht" is a configuration error that the settings refuse (see [VLAN rules and checks](#vlan-rules-and-checks)).
+
+![Settings](../extension/docs/images/settings-desktop.png)
+
+### Daily use
+
+Guests are created in the list under "WLAN-Gäste"; the guest form offers permanent access, and a finished guest can be printed as a slip or shared as text.
+
+![Guest list](../extension/docs/images/guests-list-desktop.png) ![Guest form](../extension/docs/images/guest-form-desktop.png)
+
+### Known limitations
+
+See the [extension's changelog](../extension/CHANGELOG.md#known-limitations).
+
+Note: FreeRADIUS caches a successful answer per username for 15 minutes (see the answer cache in [ct-groups](ct-groups.md)). A guest past their end date can therefore still connect for up to 15 minutes after their last successful login (see [How long changes take](ct-groups.md#how-long-changes-take)); restart the container to drop all cached answers immediately.
+
+## Usernames
+
+ct-radius asks its modules in the order of `modules` in `config.json`, and `ct-groups` comes first. ct-groups knows the members of the configured groups (`wifiAccessGroups` and the groups in `vlanMapping`); a ChurchTools person in none of these groups is unknown to it, so the name reaches ct-guests. **A guest whose username equals the username of a member of a configured group can't log in**: that member's entry answers first, with the member's password. Keep the username prefix in the extension's settings (Einstellungen, Gäste) so that guest names never look like ChurchTools usernames, and don't create a guest under a member's username by hand. Usernames are compared trimmed and in lower case.
+
+## How long changes take
+
+The guest list is reloaded every 15 minutes by the refresh job; a login never loads it for a name it doesn't know, and a known guest is answered from the list (run `sudo ./refresh-now.sh` in the container's folder to load it at once, see [How the data is loaded](ct-groups.md#how-the-data-is-loaded)). Guest validity (`valid.from`/`valid.to`) is checked at every login. For guests this means:
+
+| Change | Takes effect |
+| --- | --- |
+| New guest | up to 15 min (refresh job), or at once with `refresh-now.sh` |
+| Password or username changed | up to 15 min (refresh job), or at once with `refresh-now.sh`; the old password works until then |
+| Validity (`valid.from`/`valid.to`) changed | up to 15 min (refresh job), or at once with `refresh-now.sh` |
+| Guest deleted | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
+
+Guests past their end date can still connect for up to 15 minutes after their last successful login (FreeRADIUS' answer cache). See the [full table](ct-groups.md#how-long-changes-take).
+
+## Permanent access
+
+A guest without an end date (`valid.to` is `null`) has permanent access: it stays valid from its start date until the guest is deleted. This is meant only for devices without a ChurchTools person (e.g. a TV or a printer).
+
+Rollout: Update the ct-radius server to 1.1.0 before creating permanent guests. An older server reads them as expired since 1970 and rejects them without a log entry.
 
 ## Configuration
 
@@ -32,8 +124,8 @@ Below is a complete example configuration for the `ct-guests` module:
   ...
   // ct-guests definition starts here
   "ct-guests": {
-    "cachePath": "/ct-radius/guest-cache.sqlite",
-    "cacheTimeout": 60,
+    "cachePath": "/ct-radius/cache/guest-cache.sqlite",
+    "maxSnapshotAgeSeconds": 3600,
     "vlansRequired": false,
     "allowedVlans": [
       30,
@@ -46,11 +138,29 @@ Below is a complete example configuration for the `ct-guests` module:
 
 ### Configuration Reference
 
--  **cachePath**: Path to the SQLite file used for caching guest user data retrieved from the ChurchTools extension. Caching ensures that authentication remains fast and reliable even if the ChurchTools backend is temporarily slow or unavailable. Do not change this variable if you are using the Docker container.
+-  **cachePath**: Path to the SQLite file that holds the snapshot of the guest list retrieved from the ChurchTools extension. The `refresh` job writes it and logins read it, so authentication stays fast and keeps working if ChurchTools is temporarily slow or unavailable. For the Docker container it lives on the shared volume under `/ct-radius/cache/`; do not change it, and make sure an existing config uses this path (see the [upgrade steps](./setup.md#upgrading-from-an-earlier-version)).
 
--  **cacheTimeout**: How long (in seconds) cached guest entries remain valid before ct-guests refreshes them from the ChurchTools extension. A typical value is **60 seconds**, balancing freshness with backend load.
+-  **maxSnapshotAgeSeconds**: A guest list older than this triggers a reload on the next login; if the reload fails, the old list is kept and an `error` is logged. Optional, default `3600` (60 minutes).
 
--  **vlansRequired**: Determines whether every guest must have a VLAN assigned. If set to `true`: The ChurchTools extension will require you to assign every guest a VLAN ID out of the list of `allowedVlans`. Any guest without an assigned VLAN will **fail authentication**. This is useful in environments where VLAN separation is mandatory for security. If set to `false`: VLAN assignment is optional. Guest users may be assigned to a VLAN from the list of `allowedVlans` or not at all.
+-  **cacheTimeout**, **unknownNameSeconds** (deprecated): No longer used. They are still accepted so that old configs keep loading, but ct-radius logs a warning. Remove them.
 
--  **allowedVlans**: A list of VLAN IDs that guest users are permitted to use. If non‑empty, **any VLAN assigned to a guest must be included in this list**, otherwise authentication fails. This allows you to restrict guest users to a safe subset of your network (e.g., only VLAN 30 and 40).
+-  **vlansRequired**: Determines whether every guest must have a VLAN assigned. If set to `true`: every guest needs a VLAN ID out of the list of `allowedVlans`; a guest without a VLAN is **rejected**. This is useful in environments where VLAN separation is mandatory for security. If set to `false`: VLAN assignment is optional. A guest may have a VLAN from the list of `allowedVlans` or none at all. Setting `true` together with an empty `allowedVlans` is a configuration error (see below).
 
+-  **allowedVlans**: A list of VLAN IDs that guest users are permitted to use. **Any VLAN assigned to a guest must be included in this list**, otherwise the guest is rejected. This restricts guests to a safe subset of your network (e.g., only VLAN 30 and 40). **An empty list means that no VLAN is allowed**: guests must then have no VLAN. It does not mean "no restriction". VLAN `0` is a valid VLAN and works like any other ID.
+
+## VLAN rules and checks
+
+- **Startup check:** if `vlansRequired` is `true` and `allowedVlans` is empty, ct-radius refuses the configuration with the message "vlansRequired is true but allowedVlans is empty: no guest could ever log in. Add VLANs to allowedVlans or set vlansRequired to false." The error stops all of ct-radius, not only the guest module, so member logins fail too until it is fixed.
+- **Rejects:** a guest whose VLAN breaks a rule (no VLAN while `vlansRequired`, or a VLAN that is not in `allowedVlans`) gets a normal reject, like an expired guest. An `info` line in the log names the guest and the rule.
+- **`null` means no VLAN:** a guest saved with `assignedVlan: null` is treated like a guest without a VLAN.
+- **Warnings at refresh:** whenever the guest list is loaded, ct-radius logs a `warning` for each guest it would reject because of the VLAN rules (e.g. `Guest 'guest-anna' has VLAN 50, which is not in allowedVlans: this guest will be denied`). Expired guests are not warned about. A guest whose password contains characters ct-radius does not accept also gets a warning (naming the guest, never the password), since that guest could not log in.
+- **Faulty records:** a guest record that is invalid is skipped and logged as an `error` (naming the username, or the value ID if there is none); the other guests still load. The refresh fails (the old list is kept) only if the answer is not a list, or if the list has entries but none of them is usable. An empty list is valid.
+
+## The extension form
+
+The guest form in the ChurchTools extension follows the extension's own VLAN settings (`allowedVlans` and `vlanRequired`):
+
+- The VLAN field is shown only when its `allowedVlans` list is not empty, and is required only when `vlanRequired` is on. A guest without a VLAN is saved without `assignedVlan`.
+- The password may only contain the characters ct-radius accepts: letters, digits and the symbols `!@$%&*-_+=?.`. The form names the allowed characters, and generated passwords use only them.
+
+**Keep both places in sync:** the VLAN settings exist in ct-radius' `config.json` (`allowedVlans`, `vlansRequired`) and in the extension's settings (`allowedVlans`, `vlanRequired`). They must match. If they don't, the form can create a guest that ct-radius rejects; the refresh warnings above tell you when this happens.

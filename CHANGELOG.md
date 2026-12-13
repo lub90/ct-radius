@@ -1,0 +1,43 @@
+# Changelog
+
+The ct-radius server. The ChurchTools extension has its own changelog: [extension/CHANGELOG.md](extension/CHANGELOG.md).
+
+## 1.1.0 (2026-12-12)
+
+A breaking release. It needs the new ct-pass-store backend and, for guests, the extension 1.0.0. Upgrade in the order
+of [Upgrading from 1.0.0 to 1.1.0](docs/setup.md#upgrading-from-100-to-110); from step 3
+until the containers are up again, WiFi logins don't work.
+
+### Changed
+
+- **Member passwords come from the ct-pass-store backend.** ct-radius is a registered machine client with its own
+  Ed25519 key (`keygen` command, `machine-client.pem`, `CT_GROUPS_MACHINE_CLIENT_KEY_PWD`) and signs a short-lived
+  token per request. New `ct-groups.credentials` fields: `backendUrl`, `machineClientId`, `pathToMachineClientKey`.
+  The ChurchTools API user no longer needs rights on ct-pass-store's categories.
+- **A refresh service loads ChurchTools.** The new `ct-radius-refresh` container loads usernames, group assignments
+  and guests every 15 minutes into a shared cache volume; logins read only these lists. It gets only `CT_SERVER_URL`
+  and `CT_API_TOKEN`, no key and no passphrase. `refresh-now.sh` loads at once.
+- Cache paths must be under `/ct-radius/cache/`; a path elsewhere is an error in the refresh service.
+- `cacheTimeout` and `unknownNameSeconds` are no longer used (a warning names them while they are still in the config).
+- The secrets file is `.env` (before: `var.env`); the container's service user has uid and gid 65998 (before: 998).
+- One image (`docker/Dockerfile`) instead of `ct-radius-base` plus `ct-radius-server`.
+- Answer cache in FreeRADIUS: a successful answer is reused for 15 minutes; a changed password is checked again.
+
+### Added
+
+- Healthcheck of `ct-radius-refresh` (`health` command): unhealthy when a list is missing, made for another config or
+  older than 45 minutes.
+- Start check of `ct-radius-server` (`check` command): reports once in the container log whether the keys and
+  passphrases for member logins load.
+- `docker-compose.yml` stops with a message when `CT_SERVER_URL` or `CT_API_TOKEN` is missing in `.env`.
+- Permanent guest access (guests without an end date), created in the extension 1.0.0.
+
+### Tests
+
+- Unit tests, real EAP logins (PEAP/MSCHAPv2 with `eapol_test`), a container test of the shipped compose setup, a
+  contract run against a ChurchTools test instance and a manual run against the deployed ct-pass-store backend of the
+  test instance; see [docs/testing.md](docs/testing.md).
+
+## 1.0.0
+
+The version before 1.1.0 (git tags `v0.1.0`, `v0.1.1`).

@@ -2,12 +2,20 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 
+/** Every mocker not cleaned up by its test; tests/setup.ts removes these after each test. */
+const openMockers = new Set<FileMocker>();
+
+export function cleanupOpenFileMockers(): void {
+  for (const mocker of [...openMockers]) mocker.cleanup();
+}
+
 export class FileMocker {
   private tempDir: string;
 
   constructor() {
     // Create a unique temp directory for each test run
     this.tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ct-radius-test-"));
+    openMockers.add(this);
   }
 
   /**
@@ -36,6 +44,7 @@ export class FileMocker {
    * Deletes the entire temp directory.
    */
   cleanup(): void {
+    openMockers.delete(this);
     fs.rmSync(this.tempDir, { recursive: true, force: true });
   }
 }

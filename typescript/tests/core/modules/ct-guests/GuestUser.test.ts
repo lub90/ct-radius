@@ -415,14 +415,20 @@ describe("GuestUser", () => {
             expect(GuestUserSchema.safeParse(guestUser).success).toBe(false);
         });
 
-        it("rejects null VLAN ID", () => {
+        it("treats null VLAN ID as no VLAN", () => {
             const guestUser = {
                 username: "testuser",
                 password: "password123",
                 valid: { from: new Date(), to: new Date() },
                 assignedVlan: null,
             };
-            expect(GuestUserSchema.safeParse(guestUser).success).toBe(false);
+            const result = GuestUserSchema.safeParse(guestUser);
+            expect(result.success).toBe(true);
+            if (result.success) {
+                expect(result.data.assignedVlan).toBeUndefined();
+                // re-parsing a stored snapshot entry keeps working
+                expect(GuestUserSchema.safeParse(result.data).success).toBe(true);
+            }
         });
 
 
@@ -442,12 +448,10 @@ describe("GuestUser", () => {
         });
 
         // TODO: Add test for reject NaN VLAN Id
-        // TODO: Add test for reject null and undefined VLAN Id
 
         it("rejects non-numeric VLAN ID", () => {
             const testCases = [
                 { assignedVlan: "20" },
-                { assignedVlan: null },
                 { assignedVlan: [] },
             ];
 
@@ -696,6 +700,25 @@ describe("GuestUser", () => {
                 expect(result.data.valid.from).toBeInstanceOf(Date);
                 expect(result.data.valid.to).toBeInstanceOf(Date);
             }
+        });
+    });
+    describe("Permanent guests", () => {
+        const base = { username: "dev", password: "pw" };
+
+        it("accepts valid.to null as permanent", () => {
+            const r = GuestUserSchema.parse({ ...base, valid: { from: "2026-01-01T00:00:00Z", to: null } });
+            expect(r.valid.to).toBeNull();
+        });
+
+        it("rejects a missing valid.to", () => {
+            const r = GuestUserSchema.safeParse({ ...base, valid: { from: "2026-01-01T00:00:00Z" } });
+            expect(r.success).toBe(false);
+        });
+
+        it("still coerces an ISO string", () => {
+            const r = GuestUserSchema.parse({ ...base, valid: { from: "2026-01-01T00:00:00Z", to: "2026-02-01T00:00:00Z" } });
+            expect(r.valid.to).toBeInstanceOf(Date);
+            expect(r.valid.to!.toISOString()).toBe("2026-02-01T00:00:00.000Z");
         });
     });
 });

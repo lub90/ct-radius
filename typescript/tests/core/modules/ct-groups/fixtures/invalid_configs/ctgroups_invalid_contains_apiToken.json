@@ -4,6 +4,9 @@
   "credentials": {
     "usernameFieldName": "cmsUserId",
     "pathToPrivateDecryptionKey": "private.pem",
+    "backendUrl": "https://pass.example.org",
+    "machineClientId": "ct-radius",
+    "pathToMachineClientKey": "machine-client.pem",
     "apiToken": "should-not-be-here"
   }
 }

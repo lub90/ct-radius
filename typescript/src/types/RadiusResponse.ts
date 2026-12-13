@@ -1,10 +1,5 @@
 import { containsUnsafeChars } from "./isAllowedString.js";
 
-export enum AuthType {
-  Reject = "Reject",
-  Accept = "Accept",
-}
-
 export interface VlanAttributes {
   tunnelType: number;
   tunnelMediumType: number;
@@ -22,13 +17,13 @@ export abstract class RadiusResponse {
 
     const lines: string[] = [];
 
-    if (vlan.tunnelType) {
+    if (vlan.tunnelType !== undefined) {
       lines.push(`Ct-Tunnel-Type := ${vlan.tunnelType}`);
     }
-    if (vlan.tunnelMediumType) {
+    if (vlan.tunnelMediumType !== undefined) {
       lines.push(`Ct-Tunnel-Medium-Type := ${vlan.tunnelMediumType}`);
     }
-    if (vlan.tunnelPrivateGroupId) {
+    if (vlan.tunnelPrivateGroupId !== undefined) {
       lines.push(`Ct-Tunnel-Private-Group-Id := ${vlan.tunnelPrivateGroupId}`);
     }
 
@@ -40,30 +35,8 @@ export abstract class RadiusResponse {
  * Reject response
  */
 export class RejectResponse extends RadiusResponse {
-  readonly authType = AuthType.Reject;
-
   toString(): string {
     return "Auth-Type := Reject";
-  }
-}
-
-/**
- * Accept response
- */
-export class AcceptResponse extends RadiusResponse {
-  readonly authType = AuthType.Accept;
-
-  constructor(public vlan?: VlanAttributes) {
-    super();
-  }
-
-  toString(): string {
-    const lines = [`Auth-Type := Accept`];
-
-    const vlanStr = this.formatVlan(this.vlan);
-    if (vlanStr) lines.push(vlanStr);
-
-    return lines.join("\n");
   }
 }
 

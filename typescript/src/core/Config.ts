@@ -45,21 +45,25 @@ export class Config {
         let raw: string;
         try {
             raw = fs.readFileSync(absolute, "utf-8");
-        } catch (err) {
+        } catch {
             throw new Error(
                 `Failed to read configuration file at '${absolute}'. ` +
                 `Ensure the file is readable and permissions are correct.`
             );
         }
 
-        let json: any;
+        let json: unknown;
         try {
             json = JSON.parse(raw);
-        } catch (err) {
+        } catch {
             throw new Error(
                 `Configuration file at '${absolute}' contains invalid JSON. ` +
                 `Please fix the syntax and try again.`
             );
+        }
+
+        if (typeof json !== "object" || json === null) {
+            throw new Error(`Configuration file at '${absolute}' must contain a JSON object.`);
         }
 
         if ("backendConfig" in json) {

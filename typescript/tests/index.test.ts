@@ -1,11 +1,24 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as index from "../src/index.js"; // IMPORTANT: namespace import
+import fs from "fs";
+import os from "os";
+import path from "path";
 import { authenticateUser } from "../src/authenticateUser.js";
+import { runRefresh } from "../src/refresh.js";
 
 
 vi.mock("../src/authenticateUser.js", () => ({
   authenticateUser: vi.fn(),
 }));
+
+vi.mock("../src/refresh.js", () => ({
+  runRefresh: vi.fn(),
+}));
+
+vi.mock("../src/core/cache/RefreshLock.js", () => ({
+  installLockReleaseOnSignals: vi.fn(),
+}));
+import { installLockReleaseOnSignals } from "../src/core/cache/RefreshLock.js";
 
 describe("main", () => {
   let originalArgv: string[];
@@ -93,5 +106,118 @@ describe("main", () => {
 
     expect(authenticateUser).toHaveBeenCalledTimes(1);
     expect(process.exit).toHaveBeenCalledWith(1);
+  });
+  it("refresh dispatches without --username", async () => {
+    (runRefresh as any).mockResolvedValue(0);
+    process.argv = ["node", "script.js", "refresh", "--config", "c.json"];
+
+    await expect(index.main()).rejects.toThrow("EXIT_0");
+
+    expect(runRefresh).toHaveBeenCalledWith(["--config", "c.json"]);
+    expect(authenticateUser).not.toHaveBeenCalled();
+  });
+
+  it("login and refresh processes release a held refresh lock on SIGTERM/SIGINT (item 1c)", async () => {
+    (authenticateUser as any).mockResolvedValue(0);
+    process.argv = ["node", "script.js", "--config", "config.json", "--username", "testuser"];
+    await expect(index.main()).rejects.toThrow("EXIT_0");
+    expect(installLockReleaseOnSignals).toHaveBeenCalledTimes(1);
+
+    (runRefresh as any).mockResolvedValue(0);
+    process.argv = ["node", "script.js", "refresh", "--config", "c.json"];
+    await expect(index.main()).rejects.toThrow("EXIT_0");
+    expect(installLockReleaseOnSignals).toHaveBeenCalledTimes(2);
+  });
+
+  it("refresh exits with the code of runRefresh", async () => {
+    (runRefresh as any).mockResolvedValue(1);
+    process.argv = ["node", "script.js", "refresh", "--config", "c.json"];
+    await expect(index.main()).rejects.toThrow("EXIT_1");
+  });
+
+  describe("keygen", () => {
+    let dir: string;
+    beforeEach(() => {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), "idx-keygen-"));
+      delete process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD;
+    });
+    afterEach(() => {
+      fs.rmSync(dir, { recursive: true, force: true });
+      delete process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD;
+    });
+
+    it("prints the public key and does not call authenticateUser", async () => {
+      process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD = "pw-for-test";
+      const out = path.join(dir, "k.pem");
+      process.argv = ["node", "script.js", "keygen", "--out", out];
+
+      await expect(index.main()).rejects.toThrow("EXIT_0");
+
+      const printed = (console.log as any).mock.calls.map((c: any[]) => c.join(" ")).join("\n");
+      expect(printed).toMatch(/ct-radius/);
+      expect(printed).toMatch(/entries:read/);
+      expect(printed).toMatch(/[A-Za-z0-9_-]{43}/);
+      expect(printed).not.toContain("pw-for-test");
+      expect(fs.existsSync(out)).toBe(true);
+      expect(authenticateUser).not.toHaveBeenCalled();
+    });
+
+    it("fails without passphrase and creates no file", async () => {
+      const out = path.join(dir, "k.pem");
+      process.argv = ["node", "script.js", "keygen", "--out", out];
+
+      await expect(index.main()).rejects.toThrow("EXIT_1");
+
+      expect(console.error).toHaveBeenCalledTimes(1);
+      expect(fs.existsSync(out)).toBe(false);
+    });
+
+    it("rejects an invalid client id", async () => {
+      process.env.CT_GROUPS_MACHINE_CLIENT_KEY_PWD = "pw-for-test";
+      const out = path.join(dir, "k.pem");
+      process.argv = ["node", "script.js", "keygen", "--out", out, "--client-id", "Bad ID"];
+
+      await expect(index.main()).rejects.toThrow("EXIT_1");
+      expect(fs.existsSync(out)).toBe(false);
+    });
+  });
+});
+
+describe("login logger", () => {
+  it("writes synchronously: a line is in the file right after the call, without a worker thread", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ct-radius-login-log-"));
+    try {
+      const logPath = path.join(dir, "authorize.log");
+      const logger = index.createLogger(logPath);
+      logger.info("first line");
+      logger.error("second line");
+      const lines = fs.readFileSync(logPath, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+      expect(lines.map((l) => [l.level, l.msg])).toEqual([["INFO", "first line"], ["ERROR", "second line"]]);
+      expect(typeof lines[0].time).toBe("string");
+      expect(lines[0].levelNum).toBe(30);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("appends to an existing log", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ct-radius-login-log-"));
+    try {
+      const logPath = path.join(dir, "authorize.log");
+      fs.writeFileSync(logPath, '{"msg":"old"}\n');
+      index.createLogger(logPath).info("new");
+      expect(fs.readFileSync(logPath, "utf8").trim().split("\n")).toHaveLength(2);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform !== "linux")("a failing write (disk full) never throws into the login", () => {
+    const logger = index.createLogger("/dev/full");
+    expect(() => {
+      logger.info("a line that can't be written");
+      logger.error("another one");
+      logger.flush();
+    }).not.toThrow();
   });
 });

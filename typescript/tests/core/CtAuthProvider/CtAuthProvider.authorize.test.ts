@@ -19,19 +19,18 @@ vi.mock("../../../src/core/ModuleRegistry.js", () => ({
 vi.mock("../../../src/core/churchtoolsSetup.js", () => {
   const mockChurchtoolsClientInstance = {
     __isMockChurchToolsClient: true,
-    setCookieJar: vi.fn(),
   };
 
   return {
-    ChurchToolsClient: vi.fn().mockImplementation(function () {
+    createChurchToolsClient: vi.fn().mockImplementation(function () {
       return mockChurchtoolsClientInstance;
     }),
-    axiosCookieJarSupport: { wrapper: vi.fn() },
-    tough: { CookieJar: vi.fn() }
   };
 });
 
-import { ChurchToolsClient } from "../../../src/core/churchtoolsSetup.js";
+
+vi.mock("../../../src/core/cache/LoginRefreshLimits.js", () => ({ startLoginBudget: vi.fn() }));
+import { startLoginBudget } from "../../../src/core/cache/LoginRefreshLimits.js";
 
 
 const fakeLogger = pino({ level: "silent" });
@@ -68,6 +67,16 @@ describe("CtAuthProvider.authorize", () => {
     // ------------------------------------------------------------
     // 1. One module → must be called
     // ------------------------------------------------------------
+    it("starts the login's 6 s refresh budget before asking the modules (item 1b)", async () => {
+        const mod = { authorize: vi.fn(async () => {
+            expect(startLoginBudget).toHaveBeenCalledWith(6000);
+            return null;
+        }) };
+        const provider = createProviderWithModules({ A: () => mod });
+        await provider.authorize("alice");
+        expect(mod.authorize).toHaveBeenCalledTimes(1);
+    });
+
     it("calls the only module once", async () => {
         const mod = { authorize: vi.fn().mockResolvedValue(null) };
 
@@ -88,8 +97,8 @@ describe("CtAuthProvider.authorize", () => {
         const modB = { authorize: vi.fn().mockResolvedValue(null) };
 
         const provider = createProviderWithModules({
-            A: (client, cfg, logger) => modA,
-            B: (client, cfg, logger) => modB
+            A: () => modA,
+            B: () => modB
         });
 
         const result = await provider.authorize("alice");
@@ -106,8 +115,8 @@ describe("CtAuthProvider.authorize", () => {
         const modB = { authorize: vi.fn().mockResolvedValue(reject) };
 
         const provider = createProviderWithModules({
-            A: (client, cfg, logger) => modA,
-            B: (client, cfg, logger) => modB
+            A: () => modA,
+            B: () => modB
         });
 
         const result = await provider.authorize("alice");
@@ -122,13 +131,15 @@ describe("CtAuthProvider.authorize", () => {
         const modB = { authorize: vi.fn().mockResolvedValue(null) };
 
         const provider = createProviderWithModules({
-            A: (client, cfg, logger) => modA,
-            B: (client, cfg, logger) => modB
+            A: () => modA,
+            B: () => modB
         });
 
         const result = await provider.authorize("alice");
 
         expect(result).toBeInstanceOf(RejectResponse);
+
+        expect(String(result)).toBe("Auth-Type := Reject");
         expect(modA.authorize).toHaveBeenCalledTimes(1);
         expect(modB.authorize).toHaveBeenCalledTimes(1);
     });
@@ -148,11 +159,11 @@ describe("CtAuthProvider.authorize", () => {
         ];
 
         const provider = createProviderWithModules({
-            A: (client, cfg, logger) => mods[0],
-            B: (client, cfg, logger) => mods[1],
-            C: (client, cfg, logger) => mods[2],
-            D: (client, cfg, logger) => mods[3],
-            E: (client, cfg, logger) => mods[4]
+            A: () => mods[0],
+            B: () => mods[1],
+            C: () => mods[2],
+            D: () => mods[3],
+            E: () => mods[4]
         });
 
         const result = await provider.authorize("alice");
@@ -172,16 +183,18 @@ describe("CtAuthProvider.authorize", () => {
         }));
 
         const provider = createProviderWithModules({
-            A: (client, cfg, logger) => mods[0],
-            B: (client, cfg, logger) => mods[1],
-            C: (client, cfg, logger) => mods[2],
-            D: (client, cfg, logger) => mods[3],
-            E: (client, cfg, logger) => mods[4]
+            A: () => mods[0],
+            B: () => mods[1],
+            C: () => mods[2],
+            D: () => mods[3],
+            E: () => mods[4]
         });
 
         const result = await provider.authorize("alice");
 
         expect(result).toBeInstanceOf(RejectResponse);
+
+        expect(String(result)).toBe("Auth-Type := Reject");
         mods.forEach(mod => {
             expect(mod.authorize).toHaveBeenCalledTimes(1);
         });
@@ -194,7 +207,7 @@ describe("CtAuthProvider.authorize", () => {
         const modA = { authorize: vi.fn().mockResolvedValue({ foo: "bar" }) };
 
         const provider = createProviderWithModules({
-            A: (client, cfg, logger) => modA
+            A: () => modA
         });
 
         await expect(provider.authorize("alice"))
@@ -213,9 +226,9 @@ describe("CtAuthProvider.authorize", () => {
         ];
 
         const provider = createProviderWithModules({
-            A: (client, cfg, logger) => mods[0],
-            B: (client, cfg, logger) => mods[1],
-            C: (client, cfg, logger) => mods[2]
+            A: () => mods[0],
+            B: () => mods[1],
+            C: () => mods[2]
         });
 
         await provider.authorize("alice");
@@ -234,7 +247,8 @@ describe("CtAuthProvider.authorize", () => {
             return {
                 get: vi.fn().mockReturnValue({
                     allowRequestedVlan: false,
-                    modules: [] // no modules at all
+                    modules: [], // no modules at all
+                    backendConfig: { serverUrl: "https://example.com", apiToken: "t" }
                 })
             };
         });
@@ -244,6 +258,8 @@ describe("CtAuthProvider.authorize", () => {
         const result = await provider.authorize("alice");
 
         expect(result).toBeInstanceOf(RejectResponse);
+
+        expect(String(result)).toBe("Auth-Type := Reject");
     });
 
 
@@ -257,8 +273,8 @@ describe("CtAuthProvider.authorize", () => {
         const modB = { authorize: vi.fn().mockResolvedValue(null) };
 
         const provider = createProviderWithModules({
-            A: (client, cfg, logger) => modA,
-            B: (client, cfg, logger) => modB
+            A: () => modA,
+            B: () => modB
         });
 
         await expect(provider.authorize("alice"))
@@ -298,9 +314,9 @@ describe("CtAuthProvider.authorize", () => {
         };
 
         const provider = createProviderWithModules({
-            A: (client, cfg, logger) => modA,
-            B: (client, cfg, logger) => modB,
-            C: (client, cfg, logger) => modC
+            A: () => modA,
+            B: () => modB,
+            C: () => modC
         });
 
         await provider.authorize("alice");

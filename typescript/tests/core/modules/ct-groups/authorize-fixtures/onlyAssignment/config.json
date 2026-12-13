@@ -5,7 +5,10 @@
   "cacheTimeout": 60,
   "credentials": {
     "usernameFieldName": "cmsUserId",
-    "pathToPrivateDecryptionKey": "private.pem"
+    "pathToPrivateDecryptionKey": "private.pem",
+    "backendUrl": "https://pass.example.org",
+    "machineClientId": "ct-radius",
+    "pathToMachineClientKey": "machine-client.pem"
   },
   "vlanMapping": { "assignments": [ { "group": 2, "vlan": 20 }, { "group": 20, "vlan": 22 }, { "group": 22, "vlan": 19 } ] }
 }
