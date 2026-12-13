@@ -4,7 +4,6 @@ import { CtGuestsConfigSchema, type CtGuestsConfig } from "../../../../src/core/
 describe("CtGuestsConfigSchema", () => {
   const validConfig = {
     cachePath: "/path/to/cache.sqlite",
-    cacheTimeout: 300,
     vlansRequired: false,
   };
 
@@ -17,7 +16,6 @@ describe("CtGuestsConfigSchema", () => {
       expect(result.success).toBe(true);
       if (result.success) {
         expect(result.data.cachePath).toBe(validConfig.cachePath);
-        expect(result.data.cacheTimeout).toBe(validConfig.cacheTimeout);
         expect(result.data.vlansRequired).toBe(validConfig.vlansRequired);
         expect(result.data.allowedVlans).toEqual([]); // default
       }
@@ -31,16 +29,6 @@ describe("CtGuestsConfigSchema", () => {
         expect(result.data.vlansRequired).toBe(true);
       }
     });
-
-    it("accepts various cacheTimeout values", () => {
-      const timeouts = [0, 1, 60, 300, 999999];
-
-      for (const timeout of timeouts) {
-        const config = { ...validConfig, cacheTimeout: timeout };
-        const result = CtGuestsConfigSchema.safeParse(config);
-        expect(result.success).toBe(true);
-      }
-    });
   });
 
   // ---------------------------------------------------------------------------
@@ -49,7 +37,6 @@ describe("CtGuestsConfigSchema", () => {
   describe("Invalid cachePath", () => {
     it("rejects missing cachePath", () => {
       const config = {
-        cacheTimeout: 300,
         vlansRequired: false,
       };
       expect(CtGuestsConfigSchema.safeParse(config).success).toBe(false);
@@ -94,39 +81,14 @@ describe("CtGuestsConfigSchema", () => {
   });
 
   // ---------------------------------------------------------------------------
-  // INVALID cacheTimeout
+  // Removed keys (#18)
   // ---------------------------------------------------------------------------
-  describe("Invalid cacheTimeout", () => {
-    it("accepts a missing cacheTimeout", () => {
-      const config = {
-        cachePath: "/path/to/cache.sqlite",
-        vlansRequired: false,
-      };
-      expect(CtGuestsConfigSchema.safeParse(config).success).toBe(true);
-    });
-
-    it("rejects negative values", () => {
-      const config = { ...validConfig, cacheTimeout: -1 };
-      expect(CtGuestsConfigSchema.safeParse(config).success).toBe(false);
-    });
-
-    it("rejects non-integer values", () => {
-      const badValues = [3.14, 1.5, -0.5];
-
-      for (const cacheTimeout of badValues) {
-        const config = { ...validConfig, cacheTimeout };
-        expect(CtGuestsConfigSchema.safeParse(config).success).toBe(false);
+  describe("Removed keys", () => {
+    it("rejects cacheTimeout and unknownNameSeconds (removed after v1.1.0)", () => {
+      for (const key of ["cacheTimeout", "unknownNameSeconds"]) {
+        const result = CtGuestsConfigSchema.safeParse({ ...validConfig, [key]: 300 });
+        expect(result.success).toBe(false);
       }
-    });
-
-    it("rejects NaN", () => {
-      const config = { ...validConfig, cacheTimeout: NaN };
-      expect(CtGuestsConfigSchema.safeParse(config).success).toBe(false);
-    });
-
-    it("rejects non-number types", () => {
-      const config = { ...validConfig, cacheTimeout: "300" as any };
-      expect(CtGuestsConfigSchema.safeParse(config).success).toBe(false);
     });
   });
 
@@ -137,7 +99,6 @@ describe("CtGuestsConfigSchema", () => {
     it("rejects missing vlansRequired", () => {
       const config = {
         cachePath: "/path/to/cache.sqlite",
-        cacheTimeout: 300,
       };
       expect(CtGuestsConfigSchema.safeParse(config).success).toBe(false);
     });

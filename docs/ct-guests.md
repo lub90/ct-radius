@@ -142,7 +142,7 @@ Below is a complete example configuration for the `ct-guests` module:
 
 -  **maxSnapshotAgeSeconds**: A guest list older than this triggers a reload on the next login; if the reload fails, the old list is kept and an `error` is logged. Optional, default `3600` (60 minutes).
 
--  **cacheTimeout**, **unknownNameSeconds** (deprecated): No longer used. They are still accepted so that old configs keep loading, but ct-radius logs a warning. Remove them.
+-  **cacheTimeout**, **unknownNameSeconds** (removed after v1.1.0): No longer used. Up to v1.1.0 they were accepted with a warning; since then ct-radius refuses a config that still has them (`- cacheTimeout: removed after v1.1.0 (no longer used); delete it from config.json`). Delete them.
 
 -  **vlansRequired**: Determines whether every guest must have a VLAN assigned. If set to `true`: every guest needs a VLAN ID out of the list of `allowedVlans`; a guest without a VLAN is **rejected**. This is useful in environments where VLAN separation is mandatory for security. If set to `false`: VLAN assignment is optional. A guest may have a VLAN from the list of `allowedVlans` or none at all. Setting `true` together with an empty `allowedVlans` is a configuration error (see below).
 

@@ -23,13 +23,6 @@ export class CtGuestsModule implements AuthModule {
     this.churchtoolsClient = churchtoolsClient;
     this.logger = logger;
     this.config = this.loadConfig(config);
-
-    if (this.config.cacheTimeout !== undefined) {
-      this.logger.warn("ct-guests: 'cacheTimeout' is no longer used and can be removed from the config");
-    }
-    if (this.config.unknownNameSeconds !== undefined) {
-      this.logger.warn("ct-guests: 'unknownNameSeconds' is no longer used and can be removed from the config");
-    }
   }
 
   get cachePath(): string {

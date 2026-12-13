@@ -1,8 +1,9 @@
 {
-  "wifiAccessGroups": [1],
+  "wifiAccessGroups": [
+    1
+  ],
   "includeAssignmentGroupsInAccessGroups": false,
   "pathToCacheFile": "test-cache.sqlite",
-  "cacheTimeout": 60,
   "credentials": {
     "usernameFieldName": "cmsUserId",
     "pathToPrivateDecryptionKey": "private.pem",
@@ -10,5 +11,20 @@
     "machineClientId": "ct-radius",
     "pathToMachineClientKey": "machine-client.pem"
   },
-  "vlanMapping": { "assignments": [ { "group": 2, "vlan": 20 }, { "group": 20, "vlan": 22 }, { "group": 22, "vlan": 19 } ] }
+  "vlanMapping": {
+    "assignments": [
+      {
+        "group": 2,
+        "vlan": 20
+      },
+      {
+        "group": 20,
+        "vlan": 22
+      },
+      {
+        "group": 22,
+        "vlan": 19
+      }
+    ]
+  }
 }

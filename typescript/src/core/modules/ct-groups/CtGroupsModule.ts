@@ -35,13 +35,6 @@ export class CtGroupsModule implements AuthModule {
     this.config = this.loadConfig(config);
     this.passwordService = null;
     this.directory = null;
-
-    if (this.config.cacheTimeout !== undefined) {
-      this.logger.warn("ct-groups: 'cacheTimeout' is no longer used and can be removed from the config");
-    }
-    if (this.config.unknownNameSeconds !== undefined) {
-      this.logger.warn("ct-groups: 'unknownNameSeconds' is no longer used and can be removed from the config");
-    }
   }
 
   get cachePath(): string {
