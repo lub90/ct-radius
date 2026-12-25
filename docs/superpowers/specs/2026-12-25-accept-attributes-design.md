@@ -11,8 +11,8 @@
 - A guest gets at most the time until the end date. FreeRADIUS' cached answer ends with it, and a cached answer is
   given out with the time that is left then.
 - With `0`, a guest with an end date gets the time left, at most 30 days (some devices read the value as signed).
-- With the default a person removed in ChurchTools is off the WiFi after about 4.5 hours at the latest: 15 minutes
-  refresh, 15 minutes answer cache, 4 hours session. While the ct-pass-store backend is down, a connected member can't
+- With the default a person removed in ChurchTools is off the WiFi after about 4.5 hours (15 minutes refresh, 15 minutes
+  answer cache, 4 hours session), if the refresh job runs and the access point follows `Session-Timeout`. While the ct-pass-store backend is down, a connected member can't
   log in again once their session ends.
 
 ## Structure
