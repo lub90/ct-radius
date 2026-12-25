@@ -91,6 +91,11 @@ export class RadiusStore {
         return this.guestEntry(updated.id, updated.value);
     }
 
+    /** Writes a guest's earlier stored text back exactly as it was. */
+    async restoreGuest(valueId: number, raw: string): Promise<void> {
+        await this.kv.update(CATEGORY.guests, valueId, raw);
+    }
+
     deleteGuest(valueId: number): Promise<void> {
         return this.kv.delete(CATEGORY.guests, valueId);
     }

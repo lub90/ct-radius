@@ -163,4 +163,7 @@ The guest form in the ChurchTools extension follows the extension's own VLAN set
 - The VLAN field is shown only when its `allowedVlans` list is not empty, and is required only when `vlanRequired` is on. A guest without a VLAN is saved without `assignedVlan`.
 - The password may only contain the characters ct-radius accepts: letters, digits and the symbols `!@$%&*-_+=?.`. The form names the allowed characters, and generated passwords use only them.
 
+- If somebody else changed or deleted the guest while the form was open, nothing is saved; the form says so and offers to reload the guest.
+- A username another guest has is refused, also when both are saved at the same moment (upper and lower case count as the same, expired and faulty records too). ct-radius ignores every guest whose username exists more than once, so the guest list marks existing duplicates: rename or delete one of them.
+
 **Keep both places in sync:** the VLAN settings exist in ct-radius' `config.json` (`allowedVlans`, `vlansRequired`) and in the extension's settings (`allowedVlans`, `vlanRequired`). They must match. If they don't, the form can create a guest that ct-radius rejects; the refresh warnings above tell you when this happens.

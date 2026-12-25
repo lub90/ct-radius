@@ -76,6 +76,18 @@ export function takenUsername(entries: readonly StoredGuestEntry[], username: st
     return null;
 }
 
+/** The value IDs of all entries whose username another entry has too (the server ignores every one of them). */
+export function duplicateIds(entries: readonly StoredGuestEntry[]): Set<number> {
+    const byName = new Map<string, number[]>();
+    for (const e of entries) {
+        const name = storedUsername(e);
+        if (name === undefined) continue;
+        const key = normalizeUsername(name);
+        byName.set(key, [...(byName.get(key) ?? []), e.valueId]);
+    }
+    return new Set([...byName.values()].filter((ids) => ids.length > 1).flat());
+}
+
 /** The default end of a new guest: the next calendar day at the same wall-clock time (a DST day has 23 or 25 h). */
 export function nextDay(date: Date): Date {
     const d = new Date(date.getTime());

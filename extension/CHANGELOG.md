@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Saving a guest that somebody else changed or deleted meanwhile saves nothing, says so and offers to reload (#56).
+- Two guests can't get the same username any more, not even when two people save at the same moment. Existing duplicates
+  are marked in the guest list (#57).
+
 ## 1.0.1 (2026-12-25)
 
 - Dependencies updated for all open npm advisories (#44): `axios`, and `minimatch`, `glob` and `editorconfig`
