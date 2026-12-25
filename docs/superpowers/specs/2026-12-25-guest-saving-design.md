@@ -11,9 +11,13 @@
 3. When the second check finds a namesake, the own save is undone: a new guest is deleted, an edited one gets its
    previous text back. The form stays open with its input and asks for another name. Two people saving the same name
    at once both get undone.
-4. When the second check itself can't be done, the save is undone as well and the form says that saving failed.
-5. When undoing fails, the form names the duplicate and sends the user to the guest list; it can't save again.
-6. An own record that somebody else changed or deleted between the save and the second check is never overwritten.
+4. When the guests can't be read for the second check, it reads once more. If that fails too, nothing is undone (that could
+   overwrite somebody else's change): the form says that the save could not be checked and sends the user to the guest
+   list. A write that failed is checked the same way, since ChurchTools may have stored it although its answer got lost.
+5. When undoing fails, or somebody else uses the previous name by now, the form names the duplicate and sends the user to
+   the guest list; it can't save again.
+6. An own record that somebody else changed or deleted between the save and the second check is never overwritten; the
+   form says that the save went through and what happened then.
 7. The guest list marks every guest whose name is used more than once and says that none of them can log in.
 
 ChurchTools has no conditional write, so a very short gap between a check and a write remains.

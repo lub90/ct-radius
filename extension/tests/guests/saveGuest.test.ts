@@ -7,7 +7,8 @@ import { RadiusStore } from '@/store/repository';
 const raw = (username: string, extra: object = {}) =>
     JSON.stringify({ username, password: 'abcdefg1!', valid: { from: '2026-11-01T09:00:00.000Z', to: '2026-12-01T09:00:00.000Z' }, ...extra });
 const guest = (username: string, extra: object = {}) => GuestUserSchema.parse(JSON.parse(raw(username, extra)));
-const makeStore = (...values: string[]) => new RadiusStore(new MemoryKv({ settings: [], access: [], guests: values }));
+const memory = (...values: string[]) => new MemoryKv({ settings: [], access: [], guests: values });
+const makeStore = (...values: string[]) => new RadiusStore(memory(...values));
 const names = async (store: RadiusStore) => (await store.listGuests()).map((e) => e.guest?.username ?? e.raw);
 const open = async (store: RadiusStore, valueId = 1) => (await store.listGuests()).find((e) => e.valueId === valueId)!;
 
@@ -78,42 +79,148 @@ describe('saveGuest', () => {
         expect((await open(store)).raw).toBe(opened.raw);
     });
 
-    it('two people creating the same name at once never leave two guests', async () => {
-        const store = makeStore();
-        const results = await Promise.all([saveGuest(store, guest('guest-b'), null), saveGuest(store, guest('guest-b'), null)]);
-        expect((await names(store)).length).toBeLessThanOrEqual(1);
-        expect(results.some((r) => r.state === 'taken')).toBe(true);
+    it('finds a faulty namesake in the second check, too', async () => {
+        const kv = memory(raw('guest-a'));
+        const store = new RadiusStore(kv);
+        afterWrite(store, 'updateGuest', () => kv.create('guests', JSON.stringify({ username: 'GUEST-b' })));
+        expect(await saveGuest(store, guest('guest-b'), await open(store))).toEqual({ state: 'taken', name: 'GUEST-b' });
+        expect((await store.listGuests()).map((e) => e.raw)).toEqual([raw('guest-a'), JSON.stringify({ username: 'GUEST-b' })]);
     });
 
-    it('undoes the save and fails when the second check cannot read', async () => {
+    it('undoes only the own save when two namesakes appear', async () => {
         const store = makeStore();
-        const list = store.listGuests.bind(store);
-        vi.spyOn(store, 'listGuests').mockImplementationOnce(list).mockRejectedValueOnce(new Error('offline'));
-        await expect(saveGuest(store, guest('guest-b'), null)).rejects.toThrow('offline');
+        afterWrite(store, 'createGuest', async () => {
+            await store.createGuest(guest('guest-b', { comment: '1' }));
+            await store.createGuest(guest('guest-b', { comment: '2' }));
+        });
+        expect((await saveGuest(store, guest('guest-b'), null)).state).toBe('taken');
+        expect((await store.listGuests()).map((e) => e.guest!.comment)).toEqual(['1', '2']);
+    });
+
+    /** Both saves write before either checks again. */
+    function meetAfterWrite(store: RadiusStore, method: 'createGuest' | 'updateGuest'): void {
+        const write = store[method].bind(store) as (...a: unknown[]) => Promise<unknown>;
+        let waiting = 0;
+        let open!: () => void;
+        const both = new Promise<void>((r) => (open = r));
+        vi.spyOn(store, method).mockImplementation((async (...args: unknown[]) => {
+            const entry = await write(...args);
+            if (++waiting === 2) open();
+            await both;
+            return entry;
+        }) as never);
+    }
+
+    it('two people creating the same name at once both get undone', async () => {
+        const store = makeStore();
+        meetAfterWrite(store, 'createGuest');
+        const results = await Promise.all([saveGuest(store, guest('guest-b'), null), saveGuest(store, guest('guest-b'), null)]);
+        expect(results.map((r) => r.state)).toEqual(['taken', 'taken']);
         expect(await names(store)).toEqual([]);
     });
 
-    it.each(['namesake', 'unreadable'])('says so when undoing fails (%s)', async (why) => {
-        const store = makeStore();
-        const list = store.listGuests.bind(store);
-        if (why === 'namesake') afterWrite(store, 'createGuest', () => store.createGuest(guest('guest-b')));
-        else vi.spyOn(store, 'listGuests').mockImplementationOnce(list).mockRejectedValueOnce(new Error('offline'));
-        vi.spyOn(store, 'deleteGuest').mockRejectedValue(new Error('offline'));
-        expect(await saveGuest(store, guest('guest-b'), null)).toEqual({ state: 'undoFailed', name: 'guest-b' });
+    it('two people renaming to the same name at once both get undone', async () => {
+        const store = makeStore(raw('guest-a'), raw('guest-c'));
+        const [a, c] = [await open(store, 1), await open(store, 2)];
+        meetAfterWrite(store, 'updateGuest');
+        const results = await Promise.all([saveGuest(store, guest('guest-b'), a), saveGuest(store, guest('guest-b'), c)]);
+        expect(results.map((r) => r.state)).toEqual(['taken', 'taken']);
+        expect((await store.listGuests()).map((e) => e.raw)).toEqual([a.raw, c.raw]);
     });
 
-    it('never overwrites what somebody else did to the own record before the second check', async () => {
+    describe.each(['create', 'edit'])('%s: when ChurchTools fails', (kind) => {
+        const prepare = async () => {
+            const store = makeStore(raw('guest-a'));
+            return { store, opened: kind === 'edit' ? await open(store) : null, method: kind === 'edit' ? 'updateGuest' as const : 'createGuest' as const };
+        };
+        /** Lets the reads after the first one fail `times` times. */
+        const failReads = (store: RadiusStore, times: number) => {
+            const list = store.listGuests.bind(store);
+            const spy = vi.spyOn(store, 'listGuests').mockImplementationOnce(list);
+            for (let i = 0; i < times; i++) spy.mockRejectedValueOnce(new Error('offline'));
+        };
+
+        it('reads once more after a failed second check', async () => {
+            const { store, opened } = await prepare();
+            failReads(store, 1);
+            expect((await saveGuest(store, guest('guest-b'), opened)).state).toBe('saved');
+        });
+
+        it('undoes nothing blindly: an unreadable list is reported as unverified', async () => {
+            const { store, opened, method } = await prepare();
+            failReads(store, 2);
+            afterWrite(store, method, (id) => store.updateGuest(id, guest('guest-b', { comment: 'theirs' })));
+            const undo = [vi.spyOn(store, 'restoreGuest'), vi.spyOn(store, 'deleteGuest')];
+            expect(await saveGuest(store, guest('guest-b'), opened)).toEqual({ state: 'unverified', name: 'guest-b' });
+            for (const u of undo) expect(u).not.toHaveBeenCalled();
+            expect((await store.listGuests()).at(-1)!.guest!.comment).toBe('theirs');
+        });
+
+        it('says so when undoing fails', async () => {
+            const { store, opened, method } = await prepare();
+            afterWrite(store, method, () => store.createGuest(guest('guest-b')));
+            vi.spyOn(store, 'deleteGuest').mockRejectedValue(new Error('offline'));
+            vi.spyOn(store, 'restoreGuest').mockRejectedValue(new Error('offline'));
+            expect(await saveGuest(store, guest('guest-b'), opened)).toEqual({ state: 'undoFailed', name: 'guest-b' });
+        });
+
+        it('rejects when the write failed and nothing is stored', async () => {
+            const { store, opened, method } = await prepare();
+            vi.spyOn(store, method).mockRejectedValueOnce(new Error('HTTP 500'));
+            await expect(saveGuest(store, guest('guest-b'), opened)).rejects.toThrow('HTTP 500');
+            expect(await names(store)).toEqual(['guest-a']);
+        });
+
+        it.each([false, true])('checks a write whose answer got lost (namesake: %s)', async (namesake) => {
+            const { store, opened, method } = await prepare();
+            afterWrite(store, method, async () => {
+                if (namesake) await store.createGuest(guest('GUEST-b'));
+                throw new Error('timeout');
+            });
+            const result = await saveGuest(store, guest('guest-b'), opened);
+            if (namesake) {
+                expect(result).toEqual({ state: 'taken', name: 'GUEST-b' });
+                expect(await names(store)).toEqual(['guest-a', 'GUEST-b']);
+            } else {
+                expect(result).toEqual({ state: 'saved', valueId: opened ? 1 : 2 });
+            }
+        });
+
+        it.each(['changed', 'deleted'])('never touches the own record when somebody else %s it after the save', async (what) => {
+            const { store, opened, method } = await prepare();
+            afterWrite(store, method, async (id) => {
+                await store.createGuest(guest('guest-b'));
+                if (what === 'changed') await store.updateGuest(id, guest('guest-c'));
+                else await store.deleteGuest(id);
+            });
+            const saving = saveGuest(store, guest('guest-b'), opened);
+            const restored = vi.spyOn(store, 'restoreGuest');
+            expect(await saving).toEqual({ state: 'changedAfterSave' });
+            expect(restored).not.toHaveBeenCalled();
+            expect((await names(store)).sort()).toEqual(
+                [...(opened ? [] : ['guest-a']), 'guest-b', ...(what === 'changed' ? ['guest-c'] : [])],
+            );
+        });
+    });
+
+    it('keeps the save when the previous name is used by somebody else by now', async () => {
         const store = makeStore(raw('guest-a'));
         const opened = await open(store);
         afterWrite(store, 'updateGuest', async () => {
             await store.createGuest(guest('guest-b'));
-            await store.updateGuest(1, guest('guest-c'));
+            await store.createGuest(guest('Guest-a'));
         });
-        expect(await saveGuest(store, guest('guest-b'), opened)).toEqual({ state: 'changed' });
-        expect(await names(store)).toEqual(['guest-c', 'guest-b']);
+        expect(await saveGuest(store, guest('guest-b'), opened)).toEqual({ state: 'undoFailed', name: 'guest-b' });
+        expect(await names(store)).toEqual(['guest-b', 'guest-b', 'Guest-a']);
+    });
 
-        const second = makeStore();
-        afterWrite(second, 'createGuest', (id) => second.deleteGuest(id));
-        expect(await saveGuest(second, guest('guest-b'), null)).toEqual({ state: 'deleted' });
+    it('takes a text ChurchTools gives back with other whitespace and escapes for the same', async () => {
+        const kv = memory(raw('guest-a'));
+        const store = new RadiusStore(kv);
+        const values = kv.values.bind(kv);
+        const opened = await open(store);
+        vi.spyOn(kv, 'values').mockImplementation(async (c) =>
+            (await values(c)).map((v) => ({ ...v, value: JSON.stringify(JSON.parse(v.value), null, 2).replace('ü', '\\u00fc') })));
+        expect((await saveGuest(store, guest('guest-a', { comment: 'für "alle"\nhier' }), opened)).state).toBe('saved');
     });
 });

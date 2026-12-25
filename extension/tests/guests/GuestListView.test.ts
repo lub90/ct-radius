@@ -159,6 +159,8 @@ describe('GuestListView', () => {
             json('guest-c', ...at),
         ]);
         const marked = () => wrapper.findAll('[data-test=guest-card]').filter((c) => c.find('[data-test=duplicate]').exists()).map((c) => c.find('.rg-name').text());
+        const pills = wrapper.findAll('[data-test=guest-card]').filter((c) => c.text().includes('Name doppelt'));
+        expect(pills.map((c) => c.find('.rg-name').text())).toEqual(['guest-a', 'guest-c']);
         expect(marked()).toEqual(['guest-a', 'guest-c', 'Fehlerhafter Eintrag (ID 4)']);
         expect(wrapper.find('[data-test=duplicate]').text()).toContain('kann sich keiner von ihnen anmelden');
         await filterButton(wrapper, 'Alle').trigger('click');

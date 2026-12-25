@@ -82,12 +82,12 @@ export class RadiusStore {
     }
 
     async createGuest(g: GuestUser): Promise<GuestEntry> {
-        const created = await this.kv.create(CATEGORY.guests, this.guestJson(g));
+        const created = await this.kv.create(CATEGORY.guests, this.guestText(g));
         return this.guestEntry(created.id, created.value);
     }
 
     async updateGuest(valueId: number, g: GuestUser): Promise<GuestEntry> {
-        const updated = await this.kv.update(CATEGORY.guests, valueId, this.guestJson(g));
+        const updated = await this.kv.update(CATEGORY.guests, valueId, this.guestText(g));
         return this.guestEntry(updated.id, updated.value);
     }
 
@@ -100,7 +100,8 @@ export class RadiusStore {
         return this.kv.delete(CATEGORY.guests, valueId);
     }
 
-    private guestJson(g: GuestUser): string {
+    /** The text a guest is stored as. */
+    guestText(g: GuestUser): string {
         const parsed = GuestUserSchema.parse(g);
         return JSON.stringify({
             ...parsed,

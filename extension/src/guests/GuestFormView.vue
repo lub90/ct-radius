@@ -19,7 +19,7 @@ import {
     toSavedGuest,
     vlanField,
 } from './guestRules';
-import { saveGuest, type OpenedGuest } from './saveGuest';
+import { saveGuest, type OpenedGuest, type SaveGuestResult } from './saveGuest';
 
 const { t } = useI18n();
 const route = useRoute();
@@ -63,11 +63,12 @@ const to = computed(() => parse(toText.value, origTo.value));
 /** What the guest was when the form read it; `saveGuest` compares with it. */
 const opened = ref<OpenedGuest | null>(null);
 /** Why the last save didn't go through because of somebody else's change (blocks saving until reloaded). */
-const conflict = ref<'changed' | 'deleted' | { duplicate: string } | null>(null);
+type Conflict = Exclude<SaveGuestResult, { state: 'saved' | 'taken' }>;
+const conflict = ref<Conflict | null>(null);
 const conflictText = computed(() => {
     const c = conflict.value;
     if (c === null) return '';
-    return typeof c === 'string' ? t(`guestForm.${c}`) : t('guestForm.duplicate', { name: isolate(c.duplicate) });
+    return t(`guestForm.${c.state}`, 'name' in c ? { name: isolate(c.name) } : {});
 });
 
 async function load(): Promise<void> {
@@ -187,8 +188,7 @@ async function save(): Promise<void> {
         const result = await saveGuest(services.store, guest, opened.value);
         if (result.state === 'saved') await router.push(editing ? '/guests' : `/guests/${result.valueId}/done`);
         else if (result.state === 'taken') takenBy.value = result.name;
-        else if (result.state === 'undoFailed') conflict.value = { duplicate: result.name };
-        else conflict.value = result.state;
+        else conflict.value = result;
     } catch {
         saveFailed.value = true;
     } finally {
@@ -399,7 +399,7 @@ async function save(): Promise<void> {
         >
             <p>{{ conflictText }}</p>
             <div
-                v-if="typeof conflict === 'string'"
+                v-if="conflict.state === 'changed' || conflict.state === 'deleted'"
                 class="ceu-form-actions"
             >
                 <button

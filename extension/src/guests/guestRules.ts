@@ -52,7 +52,7 @@ export interface StoredGuestEntry {
 }
 
 /** The username of a stored entry the way the server finds it: the valid guest's, else the raw JSON's if readable. */
-function storedUsername(entry: StoredGuestEntry): string | undefined {
+export function storedUsername(entry: StoredGuestEntry): string | undefined {
     if (entry.guest) return entry.guest.username;
     try {
         const username: unknown = JSON.parse(entry.raw)?.username;
