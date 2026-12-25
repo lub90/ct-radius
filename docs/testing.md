@@ -1,6 +1,6 @@
 # Testing
 
-ct-radius has several test layers. Every layer that needs no credentials runs in CI when files it depends on
+ct-radius has several test layers. Most layers that need no credentials run in CI when files they depend on
 change ([Required checks](#required-checks)); the rest is run by hand.
 
 ## The layers

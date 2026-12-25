@@ -156,8 +156,8 @@ test('fails when git cannot compare', (t) => {
 // The workflows themselves: without these properties a required check never reports, or reports green for a failure.
 const workflowText = (part) => readFileSync(join(HERE, `../.github/workflows/${part}.yml`), 'utf8');
 const lines = (text, pattern) => text.split('\n').filter((line) => pattern.test(line)).map((line) => line.trim());
-// Any of these could turn a failure into a green job, or skip a step.
-const SOFTENERS = /^\s*(?:- )?(?:if|shell|continue-on-error):/;
+// Any of these could turn a failure into a green job, or skip a step (comments don't count).
+const SOFTENERS = /^(?!\s*#).*(?:(?:^|[\s{,])["']?(?:if|shell|continue-on-error)["']?\s*:|\|\| *(?:true|:)|\bset \+e)/;
 
 for (const { part, checks, paths, notNeeded } of [
   {
@@ -298,6 +298,9 @@ test('secrets.yml runs on every push and pull request, with the names of the req
   assert.ok(text.includes('\non:\n  push:\n  pull_request:\n\n'));
   assert.deepEqual(lines(text, /^ {4}name:/), ['name: secret scan (gitleaks)', 'name: privacy check']);
   assert.deepEqual(lines(text, SOFTENERS), []);
+  assert.ok(text.includes('\nconcurrency:\n  group: secrets-${{ github.ref }}\n'));
+  const scan = `run: '"$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --verbose --no-banner --exit-code 1 .'`;
+  assert.deepEqual(lines(text, /gitleaks" git /), [scan]);
 });
 
 test('secrets.yml runs every test file of scripts/', () => {
