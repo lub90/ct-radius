@@ -122,6 +122,7 @@ server inner-tunnel {
             #    it would only reach the intermediate Access-Challenge; the default server's post-auth
             #    copies session-state into the final Access-Accept.
             #    A guest's end date (Ct-Valid-Until) limits the session and the stored answer.
+            #    %l is the time of the request, so ct-radius' run time (10 s at most) comes on top.
             if (&control:Ct-Valid-Until) {
                 if (&control:Ct-Valid-Until <= "%l") {
                     reject
@@ -134,7 +135,7 @@ server inner-tunnel {
                         &Ct-Session-Timeout := &control:Tmp-Integer-0
                     }
                 }
-                # 900: the ttl of ct_answer_cache
+                # 900: the ttl of ct_answer_cache (run-eap-tests.sh checks that both are equal)
                 if (&control:Tmp-Integer-0 < 900) {
                     update control {
                         &Cache-TTL := "%{control:Tmp-Integer-0}"

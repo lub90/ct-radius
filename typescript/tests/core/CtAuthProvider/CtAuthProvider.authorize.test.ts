@@ -332,4 +332,11 @@ describe("CtAuthProvider.authorize", () => {
         const provider = createProviderWithModules({ A: () => mod }, { sessionTimeoutSeconds });
         expect(String(await provider.authorize("john")).split("\n").slice(1)).toEqual(lines);
     });
+
+    it("sessionTimeoutSeconds isn't taken for an unlisted module block", () => {
+        const warn = vi.spyOn(fakeLogger, "warn");
+        createProviderWithModules({ A: () => ({ authorize: vi.fn() }) }, { sessionTimeoutSeconds: 14400 });
+        expect(warn).not.toHaveBeenCalled();
+        warn.mockRestore();
+    });
 });

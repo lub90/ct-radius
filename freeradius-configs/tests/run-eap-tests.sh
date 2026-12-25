@@ -2,7 +2,7 @@
 # Runs FreeRADIUS locally with the real freeradius-configs and checks the login scenarios with
 # eapol_test (PEAP / MSCHAPv2). Never contacts ChurchTools or any backend.
 #
-#   run-eap-tests.sh          21 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
+#   run-eap-tests.sh          23 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
 #   run-eap-tests.sh --real   12 scenarios against the real, freshly built ct-radius (typescript/dist) and local
 #                             fakes of ChurchTools and the ct-pass-store backend (typescript/tests/e2e/fakeServices.ts),
 #                             then the exec time limit and the secret-in-log guard
@@ -77,7 +77,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# 3) Point the exec line at the fake ct-radius or at the real one, shorten the cache TTL to 6 s
+# 3) Point the exec line at the fake ct-radius or at the real one, shorten the cache TTL to 12 s (real: 6 s)
 EXEC_PATTERN='/usr/bin/node /ct-radius/dist/index.js --log [^ ]+ --config [^ ]+ --env [^ ]+'
 if [ "$MODE" = fake ]; then
   EXEC_CMD="$HERE/fake-ct-radius.sh"
@@ -118,7 +118,11 @@ if grep -q '/ct-radius/dist/index.js' "$RADDB/sites-enabled/inner-tunnel" \
   echo "The exec line in inner-tunnel was not replaced twice; did its format change?"; exit 2
 fi
 if [ -f "$RADDB/mods-enabled/ct_answer_cache" ]; then
-  sed -i -E 's/^(\s*ttl = )[0-9]+/\16/' "$RADDB/mods-enabled/ct_answer_cache"
+  # inner-tunnel shortens an entry only below the cache's own ttl
+  ttl="$(sed -nE 's/^\s*ttl = ([0-9]+)$/\1/p' "$RADDB/mods-enabled/ct_answer_cache")"
+  grep -qF "if (&control:Tmp-Integer-0 < $ttl) {" "$RADDB/sites-enabled/inner-tunnel" \
+    || { echo "inner-tunnel compares with another value than the ttl ($ttl) of ct_answer_cache"; exit 2; }
+  sed -i -E "s/^(\s*ttl = )[0-9]+/\1$([ "$MODE" = fake ] && echo 12 || echo 6)/" "$RADDB/mods-enabled/ct_answer_cache"
 fi
 
 # 4) Start the server. The real run logs as in production (no debug output): FreeRADIUS' debug log shows
@@ -172,10 +176,10 @@ if [ "$MODE" = fake ]; then
   scenario 4  ok      "$P1" "$P1"              SUCCESS 1 42
   scenario 5  ok      "$P2" "$P2"              SUCCESS 1 42
   scenario 6  ok      "$P2" "$P2"              SUCCESS 0 42
-  scenario 7  reject  "$P2" "$P2"              FAILURE 1 -  7
+  scenario 7  reject  "$P2" "$P2"              FAILURE 1 -  13
   scenario 8  reject  "$P2" "$P2"              FAILURE 1 -
   scenario 9  error   "$P2" "$P2"              FAILURE 1 -
-  scenario 10 novlan  "$P2" "$P2"              SUCCESS 1 -  7
+  scenario 10 novlan  "$P2" "$P2"              SUCCESS 1 -  13
   scenario 11 ok      "$P2" "$P2"              SUCCESS 0 -
   # VLAN 0 must reach the Access-Accept; a new password forces a cache miss
   P3='Vlan0Pass9012!z'
@@ -189,14 +193,15 @@ if [ "$MODE" = fake ]; then
   P4='SessionPass1!a'; session 14400 -
   scenario 13 ok      "$P4" "$P4"              SUCCESS 1 42; check_session 13 14400
   scenario 14 ok      "$P4" "$P4"              SUCCESS 0 42; check_session 14 14400
-  # A guest close to the end: the time left, also from the cache, whose entry ends with it (the ttl here is 6 s)
+  # A guest close to the end: the time left, also from the cache, whose entry ends with it (the ttl here is 12 s)
   P5='SessionPass2!b'; session 14400 5
   scenario 15 ok      "$P5" "$P5"              SUCCESS 1 42; check_session 15 3 5
   scenario 16 ok      "$P5" "$P5"              SUCCESS 0 42 2; check_session 16 1 3
   session 14400 -
   scenario 17 ok      "$P5" "$P5"              SUCCESS 1 42 4; check_session 17 14400
   # The end has passed (an answer that took too long): no accept, nothing stored
-  P6='SessionPass3!c'; session 14400 0
+  P6='SessionPass3!c'
+  now=$(date +%s); while [ "$(date +%s)" = "$now" ]; do sleep 0.02; done; session 14400 0 # early in a second: the end is now
   scenario 18 ok      "$P6" "$P6"              FAILURE 1 -
   scenario 19 ok      "$P6" "$P6"              FAILURE 1 -
   # An end further away than the session doesn't shorten it; one after 2106 is the largest 32-bit value
@@ -205,7 +210,12 @@ if [ "$MODE" = fake ]; then
   # After a password change the retry takes the new answer's limits, not the cached ones
   P8='SessionPass5!e'; rm -f "$CACHE/session"
   scenario 21 ok      "$P8" "$P8"              SUCCESS 1 42; check_session 21 -
-  echo "All 21 scenarios passed."
+  # A guest with an end becomes permanent and gets a new password: the old end is gone, too
+  P9='SessionPass6!f'; session 14400 10
+  scenario 22 ok      "$P9" "$P9"              SUCCESS 1 42; check_session 22 8 10
+  P10='SessionPass7!g'; session 14400 -
+  scenario 23 ok      "$P10" "$P10"            SUCCESS 1 42; check_session 23 14400
+  echo "All 23 scenarios passed."
   exit 0
 fi
 

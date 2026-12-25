@@ -9,7 +9,7 @@ change ([Required checks](#required-checks)); the rest is run by hand.
 | --- | --- | --- | --- |
 | Unit, fake contract, parity, guards, e2e launcher, ct-utils | the TypeScript code against fakes of ChurchTools and the ct-pass-store backend | `cd typescript && npm test -- --run` | CI |
 | Typecheck, lint and build | `typescript/` compiles; ESLint (recommended rules of ESLint and typescript-eslint, no `any` in `src/`, `eslint.config.js`) finds nothing | `npx tsc --noEmit`, `npm run lint`, `npm run build` | CI |
-| FreeRADIUS exec contract | FreeRADIUS calls ct-radius once per cache miss, caches answers, sets the VLAN and session attributes (21 scenarios) | `bash freeradius-configs/tests/run-eap-tests.sh` | CI |
+| FreeRADIUS exec contract | FreeRADIUS calls ct-radius once per cache miss, caches answers, sets the VLAN and session attributes (23 scenarios) | `bash freeradius-configs/tests/run-eap-tests.sh` | CI |
 | FreeRADIUS end to end | the login path with the real build of ct-radius against local fakes (12 scenarios, every ct-radius run under 8 s, no secret in any log, snapshot files owner-only) | `bash freeradius-configs/tests/run-eap-tests.sh --real` | CI |
 | Extension | typecheck, rule tests, view tests under jsdom, build and build check | `cd extension && npm run typecheck && npm test && npm run build` (`vue-tsc --noEmit`; CI first runs `npm ci` in `extension/` and `typescript/`) | CI |
 | Extension lint and browser tests | ESLint finds nothing; the views in real browsers | `cd extension && npm run lint`, `npm run test:browser` | by hand only |

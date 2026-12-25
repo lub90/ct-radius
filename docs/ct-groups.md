@@ -80,7 +80,7 @@ Changes in ChurchTools reach the WiFi with these delays. They count for the next
 | Guest deleted | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
 | A configured group deleted in ChurchTools | at the next refresh its members lose access; an `error` naming the group ID is logged |
 
-So with the default a person removed in ChurchTools is off the WiFi after about 4.5 hours at the latest: 15 minutes refresh, 15 minutes answer cache, 4 hours session. To cut a device off at once, restart the container (it drops the cached answers) after `refresh-now.sh` and disconnect the device in your access point's management.
+So with the default a person removed in ChurchTools is off the WiFi after about 4.5 hours (15 minutes refresh, 15 minutes answer cache, 4 hours session), if the refresh job runs and the access point follows `Session-Timeout`. To cut a device off at once, restart the container (it drops the cached answers) after `refresh-now.sh` and disconnect the device in your access point's management.
 
 ## How the data is loaded
 
