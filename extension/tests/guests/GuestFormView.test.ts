@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { MemoryKv } from 'ct-utils';
+import { CtHttpError, MemoryKv } from 'ct-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 import { createMemoryHistory } from 'vue-router';
@@ -294,6 +294,11 @@ describe('GuestFormView: somebody else saved meanwhile', () => {
         expect(alert(wrapper).exists()).toBe(false);
         expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('theirs');
         expect((wrapper.find('[data-test=permanent]').element as HTMLInputElement).checked).toBe(true);
+        // The old end date must not come back with "permanent" off
+        await wrapper.find('[data-test=permanent]').setValue(false);
+        expect(wrapper.findAll('input[type=datetime-local]').map((i) => (i.element as HTMLInputElement).value)[1]).toBe('');
+        expect(disabled(wrapper)).toBe(true);
+        await wrapper.find('[data-test=permanent]').setValue(true);
         await wrapper.find('textarea').setValue('mine now');
         await submit(wrapper);
         expect((await stored(store)).guest!.comment).toBe('mine now');
@@ -353,8 +358,9 @@ describe('GuestFormView: somebody else saved meanwhile', () => {
         expect(alert(wrapper).text()).toContain('Öffne die Gästeliste');
         expect(wrapper.find('[data-test=reload]').exists()).toBe(false);
         expect(disabled(wrapper)).toBe(true);
+        const reads = vi.spyOn(store, 'listGuests');
         await submit(wrapper); // Enter in a field submits, too
-        expect(store.createGuest).toHaveBeenCalledTimes(1);
+        expect(reads).not.toHaveBeenCalled();
     });
 
     it('a guest changed right after the save: says it was saved, offers no reload', async () => {
@@ -376,7 +382,10 @@ describe('GuestFormView: somebody else saved meanwhile', () => {
         const list = store.listGuests.bind(store);
         vi.spyOn(store, 'listGuests').mockImplementationOnce(list).mockRejectedValue(new Error('offline'));
         await submit(wrapper);
-        expect(alert(wrapper).text()).toContain('ließ sich nicht prüfen');
+        expect(alert(wrapper).text().replace(/[\u2068\u2069]/g, '')).toContain(
+            `Ob der Gast guest-${(usernameInput(wrapper).element as HTMLInputElement).value} gespeichert wurde, ließ sich nicht prüfen. Öffne die Gästeliste`,
+        );
+        expect(wrapper.find('[data-test=reload]').exists()).toBe(false);
         expect(disabled(wrapper)).toBe(true);
     });
 
@@ -401,7 +410,7 @@ describe('GuestFormView: somebody else saved meanwhile', () => {
 
     it('reloading forgets the confirmation of a permanent access and an earlier save error', async () => {
         const { wrapper, store } = await setup('/guests/1/edit', { values: [json({ comment: 'x' })] });
-        vi.spyOn(store, 'updateGuest').mockRejectedValueOnce(new Error('HTTP 500'));
+        vi.spyOn(store, 'updateGuest').mockRejectedValueOnce(new CtHttpError(400));
         await wrapper.find('textarea').setValue('y');
         await submit(wrapper);
         expect(wrapper.text()).toContain('konnte nicht gespeichert werden');

@@ -1,4 +1,4 @@
-import { MemoryKv } from 'ct-utils';
+import { CtForbiddenError, CtHttpError, CtRateLimitedError, MemoryKv, NotAuthenticatedError } from 'ct-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { saveGuest } from '@/guests/saveGuest';
 import { GuestUserSchema } from '@/model/schemas';
@@ -164,11 +164,64 @@ describe('saveGuest', () => {
             expect(await saveGuest(store, guest('guest-b'), opened)).toEqual({ state: 'undoFailed', name: 'guest-b' });
         });
 
-        it('rejects when the write failed and nothing is stored', async () => {
+        it.each([new CtHttpError(400), new CtHttpError(404), new CtForbiddenError(), new NotAuthenticatedError(), new CtRateLimitedError(60_000)])('rejects when ChurchTools refused the write (%o)', async (error) => {
             const { store, opened, method } = await prepare();
-            vi.spyOn(store, method).mockRejectedValueOnce(new Error('HTTP 500'));
-            await expect(saveGuest(store, guest('guest-b'), opened)).rejects.toThrow('HTTP 500');
+            vi.spyOn(store, method).mockRejectedValueOnce(error);
+            await expect(saveGuest(store, guest('guest-b'), opened)).rejects.toBe(error);
             expect(await names(store)).toEqual(['guest-a']);
+        });
+
+        it.each([new Error('timeout'), new CtHttpError(500)])('an unclear failure that is not stored (yet) is unverified: %o', async (error) => {
+            const { store, opened, method } = await prepare();
+            vi.spyOn(store, method).mockRejectedValueOnce(error);
+            expect(await saveGuest(store, guest('guest-b'), opened)).toEqual({ state: 'unverified', name: 'guest-b' });
+        });
+
+        it('a lost answer, and somebody changed the guest before the check: unverified', async () => {
+            const { store, opened, method } = await prepare();
+            afterWrite(store, method, async (id) => {
+                await store.updateGuest(id, guest('guest-b', { comment: 'theirs' }));
+                throw new Error('timeout');
+            });
+            expect(await saveGuest(store, guest('guest-b'), opened)).toEqual({ state: 'unverified', name: 'guest-b' });
+            expect((await store.listGuests()).at(-1)!.guest!.comment).toBe('theirs');
+        });
+
+        describe('undoing', () => {
+            /** A namesake appears after the save; the undo's request runs `act` (with the real undo) and then fails. */
+            async function undoing(act: (undo: () => Promise<unknown>, store: RadiusStore, id: number, namesake: number) => Promise<unknown>) {
+                const { store, opened, method } = await prepare();
+                let ids: [number, number] = [0, 0];
+                afterWrite(store, method, async (id) => (ids = [id, (await store.createGuest(guest('GUEST-b'))).valueId]));
+                const undo = opened ? 'restoreGuest' as const : 'deleteGuest' as const;
+                const real = store[undo].bind(store) as (...a: unknown[]) => Promise<unknown>;
+                vi.spyOn(store, undo).mockImplementationOnce((async (...a: unknown[]) => {
+                    await act(() => real(...a), store, ...ids);
+                    throw new Error('timeout');
+                }) as never);
+                return { store, opened, id: () => ids[0], result: await saveGuest(store, guest('guest-b'), opened) };
+            }
+
+            it('worked although its answer got lost: taken', async () => {
+                const { store, result } = await undoing((undo) => undo());
+                expect(result).toEqual({ state: 'taken', name: 'GUEST-b' });
+                expect(await names(store)).toEqual(['guest-a', 'GUEST-b']);
+            });
+
+            it('failed, but the namesake is gone by now: the save stands', async () => {
+                const { id, result } = await undoing((_undo, store, _id, namesake) => store.deleteGuest(namesake));
+                expect(result).toEqual({ state: 'saved', valueId: id() });
+            });
+
+            it('failed, and somebody else changed the guest: says so', async () => {
+                const { result } = await undoing((_undo, store, own) => store.updateGuest(own, guest('guest-c')));
+                expect(result).toEqual({ state: 'changedAfterSave' });
+            });
+
+            it('failed, and the guests can’t be read: unverified', async () => {
+                const { result } = await undoing(async (_undo, store) => vi.spyOn(store, 'listGuests').mockRejectedValueOnce(new Error('offline')));
+                expect(result).toEqual({ state: 'unverified', name: 'guest-b' });
+            });
         });
 
         it.each([false, true])('checks a write whose answer got lost (namesake: %s)', async (namesake) => {
@@ -212,6 +265,15 @@ describe('saveGuest', () => {
         });
         expect(await saveGuest(store, guest('guest-b'), opened)).toEqual({ state: 'undoFailed', name: 'guest-b' });
         expect(await names(store)).toEqual(['guest-b', 'guest-b', 'Guest-a']);
+    });
+
+    it('an edit that keeps its name can’t be undone when somebody else creates a namesake', async () => {
+        const store = makeStore(raw('guest-a'));
+        const opened = await open(store);
+        const restore = vi.spyOn(store, 'restoreGuest');
+        afterWrite(store, 'updateGuest', () => store.createGuest(guest('guest-a', { comment: 'theirs' })));
+        expect(await saveGuest(store, guest('guest-a', { comment: 'mine' }), opened)).toEqual({ state: 'undoFailed', name: 'guest-a' });
+        expect(restore).not.toHaveBeenCalled();
     });
 
     it('takes a text ChurchTools gives back with other whitespace and escapes for the same', async () => {

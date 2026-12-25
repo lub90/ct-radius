@@ -14,7 +14,8 @@
 4. When the guests can't be read for the second check, it reads once more. If that fails too, nothing is undone (that could
    overwrite somebody else's change): the form says that the save could not be checked and sends the user to the guest
    list. A write that failed is checked the same way, since ChurchTools may have stored it although its answer got lost.
-5. When undoing fails, or somebody else uses the previous name by now, the form names the duplicate and sends the user to
+   "Could not be saved" is only said when ChurchTools refused the write (4xx).
+5. When undoing fails, it reads again what is stored and says that. When both guests are still there, or somebody else uses the previous name by now, the form names the duplicate and sends the user to
    the guest list; it can't save again.
 6. An own record that somebody else changed or deleted between the save and the second check is never overwritten; the
    form says that the save went through and what happened then.
