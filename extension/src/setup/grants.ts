@@ -21,6 +21,8 @@ export interface GrantRecipient {
     /** Groups only; `null`: ChurchTools doesn't let the operator read it. */
     memberCount?: number | null;
     rights: GrantedRight[];
+    /** The group the rights with `managersGroup` apply to; set when there is one. */
+    managersGroup?: { id: number; name: string };
 }
 
 export type RightsByHolder = Partial<Record<TableHolder, GrantedRight[]>>;
@@ -77,7 +79,17 @@ export async function personName(ct: CtApi, id: number): Promise<string> {
     return `${login.firstName} ${login.lastName}`.trim();
 }
 
-/** The recipients of `rights` in `access`. Rejects when one can't be read or has no name: then nothing may be granted. */
+/** The same groups, API user and revision. The revision alone isn't enough: a value written by hand can keep it. */
+export function sameAccess(a: Access, b: Access): boolean {
+    return (
+        a.revision === b.revision &&
+        a.groups.admins.groupId === b.groups.admins.groupId &&
+        a.groups.guestManagers.groupId === b.groups.guestManagers.groupId &&
+        a.apiUser?.personId === b.apiUser?.personId
+    );
+}
+
+/** The recipients of `rights` in `access`. Rejects when one (or the managers group a right applies to) can't be read or has no name: then nothing may be granted. */
 export async function loadRecipients(ct: CtApi, access: Access, rights: RightsByHolder): Promise<GrantRecipient[]> {
     const out: GrantRecipient[] = [];
     for (const holder of HOLDERS) {
@@ -91,7 +103,11 @@ export async function loadRecipients(ct: CtApi, access: Access, rights: RightsBy
         } else {
             recipient = { holder, ...(await groupInfo(ct, access.groups[holder].groupId)), rights: list };
         }
-        if (recipient.name.trim() === '') throw new Error(`The recipient ${recipient.id} has no name`);
+        if (list.some((r) => r.managersGroup)) {
+            const { id, name } = await groupInfo(ct, access.groups.guestManagers.groupId);
+            recipient.managersGroup = { id, name };
+        }
+        for (const named of [recipient, recipient.managersGroup]) if (named && named.name.trim() === '') throw new Error(`${named.id} has no name`);
         out.push(recipient);
     }
     return out;

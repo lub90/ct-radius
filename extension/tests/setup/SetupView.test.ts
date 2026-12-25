@@ -83,6 +83,8 @@ async function settle() {
     for (let i = 0; i < 5; i++) await flushPromises();
 }
 const title = (w: VueWrapper) => w.find('[data-test=step-title]').text();
+/** Without the bidi isolates around ChurchTools names in sentences. */
+const plain = (text: string) => text.replace(/[\u2068\u2069]/g, '');
 const click = async (w: VueWrapper, selector: string) => {
     await w.find(selector).trigger('click');
     await settle();
@@ -93,11 +95,19 @@ const finish = async (w: VueWrapper) => {
     const asked = [];
     while (pendingConfirm.value) {
         const { title: heading, text, subject } = pendingConfirm.value;
-        asked.push({ heading, text: text.replace(/[\u2068\u2069]/g, ''), subject });
+        asked.push({ heading, text: plain(text), subject });
         answerConfirm({ confirmed: true });
         await settle();
     }
     return asked;
+};
+/** Step 5: types into the person search and picks the first hit. */
+const pickPerson = async (w: VueWrapper, query: string) => {
+    await w.find('input[role=combobox]').setValue(query);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await settle();
+    await w.find('[role=option]').trigger('click');
+    await settle();
 };
 /** Steps 2 to 6 of a first run: Technik as admins, a new managers group, the API user. */
 const toStep7 = async (w: VueWrapper) => {
@@ -251,6 +261,43 @@ describe('SetupView: migrating an existing installation', () => {
         expect(access.state === 'ok' && access.value.groups.admins.groupId).not.toBe(TECHNIK);
         wrapper.unmount();
     });
+
+    it('a re-run that changes the managers group and the API user: says who keeps rights, stores both, asks about the new ones', async () => {
+        const ct = legacyInstance();
+        const first = await mountWizard(ct);
+        await toStep7(first.wrapper);
+        await finish(first.wrapper);
+        first.wrapper.unmount();
+
+        const { wrapper, store } = await mountWizard(ct);
+        await click(wrapper, '[data-test=group-submit]');
+        await wrapper.find('[data-test=kind-new] input').setValue(true);
+        await wrapper.find('[data-test=group-name]').setValue('Neue Verwalter');
+        expect(plain(wrapper.find('[data-test=previous-keeps]').text())).toBe(
+            'Die bisherige Gruppe „WLAN-Verwalter“ behält ihre Rechte. Soll sie sie verlieren, wechsle die Gruppe nicht hier, sondern unter Einstellungen → Zugriff mit „Gruppe ändern“.',
+        );
+        await click(wrapper, '[data-test=group-submit]');
+
+        expect(title(wrapper)).toBe('Schritt 5 von 7: ct-radius-API-Nutzer');
+        expect(wrapper.find('[data-test=previous-keeps]').exists()).toBe(false);
+        await pickPerson(wrapper, 'Tina');
+        expect(plain(wrapper.find('[data-test=previous-keeps]').text())).toBe(
+            '„Radius Server“ behält die Leserechte auf die Einstellungen und die Gäste. Entziehe sie nach der Einrichtung unter Einstellungen → Zugriff.',
+        );
+        await click(wrapper, '[data-test=api-user-submit]');
+        const access = await store.readAccess();
+        if (access.state !== 'ok') throw new Error(access.state);
+        expect(access.value.groups.admins.groupId).toBe(TECHNIK);
+        expect(access.value.apiUser).toEqual({ personId: 4 });
+        expect((await ct.groupDetails(access.value.groups.guestManagers.groupId)).name).toBe('Neue Verwalter');
+
+        await click(wrapper, '[data-test=settings-submit]');
+        const asked = await finish(wrapper);
+        expect(asked.map((a) => a.subject!.name)).toEqual(['Technik', 'Neue Verwalter', 'Tina Technik']);
+        // The access page then lists what the former API user can still read.
+        expect(wrapper.find('[data-test=finished]').text()).toMatch(/\d/);
+        wrapper.unmount();
+    });
 });
 
 describe('SetupView: confirming the grants of step 7', () => {
@@ -266,17 +313,34 @@ describe('SetupView: confirming the grants of step 7', () => {
         expect(asked).toHaveLength(3);
         const access = await store.readAccess();
         if (access.state !== 'ok') throw new Error(access.state);
-        const [admins, managers, apiUser] = asked;
-        expect(admins!.subject!.name).toBe('Technik');
-        expect(admins!.subject!.detail).toContain(`ID ${TECHNIK}`);
-        expect(admins!.text).toContain('Admins');
-        expect(admins!.text).toContain('ctradius:edit custom data auf „settings“, „guests“');
-        expect(admins!.text).not.toMatch(/edit custom data auf [^;]*access/);
-        expect(admins!.text).toContain('churchgroup:view group auf die WLAN-Verwalter-Gruppe');
-        expect(managers!.subject).toEqual({ name: 'WLAN-Verwalter', detail: expect.stringContaining(`ID ${access.value.groups.guestManagers.groupId}`) });
-        expect(managers!.text).not.toContain('access');
-        expect(apiUser!.subject).toEqual({ name: 'Radius Server', detail: `ID ${API_USER}` });
-        expect(apiUser!.text).not.toMatch(/edit|create|delete/);
+        const managersId = access.value.groups.guestManagers.groupId;
+        const check = (what: string) => `Prüfe, ob es die richtige ${what} ist. Erst wenn du alles bestätigt hast, wird etwas vergeben.`;
+        expect(asked).toEqual([
+            {
+                heading: 'Rechte vergeben? (1 von 3)',
+                subject: { name: 'Technik', detail: `ID ${TECHNIK} · Mitgliederzahl nicht lesbar` },
+                text:
+                    'Diese Gruppe bekommt als Admins: ctradius:view; ctradius:view custom category auf „settings“, „access“, „guests“; ' +
+                    'ctradius:view custom data auf „settings“, „access“, „guests“; ctradius:create custom data auf „guests“; ' +
+                    'ctradius:edit custom data auf „settings“, „guests“; ctradius:delete custom data auf „guests“; ' +
+                    `churchgroup:view group auf die WLAN-Verwalter-Gruppe „WLAN-Verwalter“ (ID ${managersId}). ${check('Gruppe')}`,
+            },
+            {
+                heading: 'Rechte vergeben? (2 von 3)',
+                subject: { name: 'WLAN-Verwalter', detail: `ID ${managersId} · Mitgliederzahl nicht lesbar` },
+                text:
+                    'Diese Gruppe bekommt als WLAN-Verwalter: ctradius:view; ctradius:view custom category auf „settings“, „guests“; ' +
+                    'ctradius:view custom data auf „settings“, „guests“; ctradius:create custom data auf „guests“; ' +
+                    `ctradius:edit custom data auf „guests“; ctradius:delete custom data auf „guests“. ${check('Gruppe')}`,
+            },
+            {
+                heading: 'Rechte vergeben? (3 von 3)',
+                subject: { name: 'Radius Server', detail: `ID ${API_USER}` },
+                text:
+                    'Diese Person bekommt als ct-radius-API-Nutzer: ctradius:view; ctradius:view custom category auf „settings“, „guests“; ' +
+                    `ctradius:view custom data auf „settings“, „guests“. ${check('Person')}`,
+            },
+        ]);
         expect(sent.length).toBeGreaterThan(0);
         wrapper.unmount();
     });
@@ -317,6 +381,25 @@ describe('SetupView: confirming the grants of step 7', () => {
         const asked = await finish(wrapper);
         expect(asked[0]!.subject!.name).toBe('WLAN-Verwalter');
         expect(wrapper.find('[data-test=finished]').exists()).toBe(true);
+        wrapper.unmount();
+    });
+
+    it('access swapped by hand with the same revision while a dialog is open: grants nothing', async () => {
+        const ct = legacyInstance();
+        const { wrapper, store } = await mountWizard(ct);
+        await toStep7(wrapper);
+        const sent = sentChanges(ct);
+        await click(wrapper, '[data-test=finish]');
+        const read = await store.readAccess();
+        if (read.state !== 'ok') throw new Error(read.state);
+        const stored = ct.dumpValues().find((v) => v.value.includes('"guestManagers"'))!;
+        await ct.updateValue(MODULE, stored.dataCategoryId, stored.id, JSON.stringify({ ...read.value, apiUser: { personId: 4 } }));
+        while (pendingConfirm.value) {
+            answerConfirm({ confirmed: true });
+            await settle();
+        }
+        expect(sent).toEqual([]);
+        expect(wrapper.text()).toContain('Jemand hat die Gruppen oder den API-Nutzer inzwischen geändert.');
         wrapper.unmount();
     });
 

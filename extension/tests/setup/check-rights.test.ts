@@ -1,6 +1,7 @@
 // Adapted from ct-pass-store extension/src/setup/check-rights.test.ts
 import { describe, expect, it } from 'vitest';
 import { CtForbiddenError, type CtApi } from 'ct-utils';
+import { changesFor } from '@/setup/rights';
 import { checkRights, loadRightsInput, type RightsFinding, type RightsInput } from '@/setup/check-rights';
 import { ACCESS, ADMINS, API_USER, IDS, MANAGERS, NO_API_USER, OPERATOR, OTHER, auth, check, granted, instance, notOk } from './rights-fixture';
 
@@ -29,19 +30,48 @@ describe('checkRights', () => {
         expect(notOk(await check(ct))).toEqual([{ kind: 'missing', holder: 'admins', roleId: 101, right: 'ctradius:edit custom data', category: 'settings' }]);
     });
 
-    it('reports the admins\' former right to edit access as an extra to revoke, also while only the operator is a member', async () => {
-        for (const memberIds of [[OPERATOR, 2], [OPERATOR], []]) {
-            const ct = instance({ groups: [{ id: ADMINS, name: 'WLAN Admins', memberIds }, { id: 11, name: 'WLAN-Verwalter', memberIds: [3] }, { id: OTHER, name: 'Technik', memberIds: [4] }] });
+    it.each([['the operator and others', [OPERATOR, 2]], ['the operator only', [OPERATOR]], ['nobody', []]])('reports the admins\' former right to edit access as an extra to revoke, held by %s', async (_, memberIds) => {
+        const ct = instance({ groups: [{ id: ADMINS, name: 'WLAN Admins', memberIds }, { id: MANAGERS, name: 'WLAN-Verwalter', memberIds: [3] }, { id: OTHER, name: 'Technik', memberIds: [4] }] });
+        await granted(ct);
+        const edit = auth('ctradius:edit custom data');
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 100, operation: 'save', authId: edit, dataId: [2] }]);
+        expect(notOk(await check(ct))).toEqual([
+            expect.objectContaining({
+                kind: 'extra', right: 'ctradius:edit custom data', category: 'access', holder: expect.objectContaining({ groupId: ADMINS, roleId: 100 }),
+                revoke: { domainType: 'group_role', domainId: 100, operation: 'delete', authId: edit, dataId: [2] },
+            }),
+        ]);
+    });
+
+    it.each([['by the operator only', [OPERATOR]], ['by nobody', []]])('reports an extra right on access of the managers group, held %s', async (_, memberIds) => {
+        const ct = instance({ groups: [{ id: ADMINS, name: 'WLAN Admins', memberIds: [2] }, { id: MANAGERS, name: 'WLAN-Verwalter', memberIds }, { id: OTHER, name: 'Technik', memberIds: [4] }] });
+        await granted(ct);
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 110, operation: 'save', authId: auth('ctradius:edit custom data'), dataId: [2] }]);
+        expect(notOk(await check(ct))).toEqual([expect.objectContaining({ kind: 'extra', category: 'access', holder: expect.objectContaining({ groupId: MANAGERS, roleId: 110 }) })]);
+    });
+
+    it('a group outside the table with only the operator as member is not reported, with another member it is', async () => {
+        for (const [memberIds, extras] of [[[OPERATOR], 0], [[OPERATOR, 4], 1]] as const) {
+            const ct = instance({ groups: [{ id: ADMINS, name: 'WLAN Admins', memberIds: [2] }, { id: MANAGERS, name: 'WLAN-Verwalter', memberIds: [3] }, { id: OTHER, name: 'Technik', memberIds: [...memberIds] }] });
             await granted(ct);
-            const edit = auth('ctradius:edit custom data');
-            await ct.applyPermissions([{ domainType: 'group_role', domainId: 100, operation: 'save', authId: edit, dataId: [2] }]);
-            expect(notOk(await check(ct))).toEqual([
-                expect.objectContaining({
-                    kind: 'extra', right: 'ctradius:edit custom data', category: 'access', holder: expect.objectContaining({ groupId: ADMINS, roleId: 100 }),
-                    revoke: { domainType: 'group_role', domainId: 100, operation: 'delete', authId: edit, dataId: [2] },
-                }),
-            ]);
+            await ct.applyPermissions([{ domainType: 'group_role', domainId: 120, operation: 'save', authId: auth('ctradius:edit custom data'), dataId: [2] }]);
+            expect(notOk(await check(ct))).toHaveLength(extras);
         }
+    });
+
+    it('a former API user still reading settings and guests: two extras, each with an exact revoke', async () => {
+        const ct = instance();
+        await granted(ct);
+        const view = auth('ctradius:view custom data');
+        // Person 4 is the API user now; person 9 was it and keeps the rights.
+        await ct.applyPermissions(changesFor('apiUser', { kind: 'person', personId: 4 }, IDS));
+        const findings = notOk(await check(ct, { ...ACCESS, apiUser: { personId: 4 } }));
+        expect(findings).toEqual(
+            ([['settings', 1], ['guests', 3]] as const).map(([category, id]) => ({
+                kind: 'extra', holder: { personId: API_USER, name: 'P9 X' }, right: 'ctradius:view custom data', category,
+                revoke: { domainType: 'person', domainId: API_USER, operation: 'delete', authId: view, dataId: [id] },
+            })),
+        );
     });
 
     it('reports a hand-granted edit custom data on settings for another group as one extra with an exact delete', async () => {
@@ -242,7 +272,7 @@ describe('checkRights', () => {
             throw new TypeError('Failed to fetch');
         };
         const findings = await check(failing);
-        expect(findings.filter((f) => f.kind === 'unknown').length).toBe(10);
+        expect(findings.filter((f) => f.kind === 'unknown').length).toBe(12); // four rights on three categories
         expect(findings.filter((f) => f.kind === 'unknown').every((f) => typeof f.holder === 'object')).toBe(true);
         expect(findings.some((f) => f.kind === 'extra')).toBe(false);
     });
@@ -259,8 +289,13 @@ describe('checkRights', () => {
         const ct = instance();
         await granted(ct);
         const findings = notOk(await check(ct, NO_API_USER));
-        expect(findings.length).toBe(5);
-        expect(findings.every((f) => f.kind === 'missing' && f.holder === 'apiUser')).toBe(true);
+        const missing = findings.filter((f) => f.kind === 'missing');
+        expect(missing).toHaveLength(5);
+        expect(missing.every((f) => f.holder === 'apiUser')).toBe(true);
+        // The person who still holds the read rights is named (the page offers no revoke then, ruling R10).
+        expect(findings.filter((f) => f.kind !== 'missing').map((f) => [f.kind, f.holder, f.right, f.category])).toEqual(
+            ['settings', 'guests'].map((category) => ['extra', { personId: API_USER, name: 'P9 X' }, 'ctradius:view custom data', category]),
+        );
     });
 });
 

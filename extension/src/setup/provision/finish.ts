@@ -1,7 +1,8 @@
 import type { CtApi, PermissionChange } from 'ct-utils';
-import type { Settings } from '@/model/schemas';
+import type { Access, Settings } from '@/model/schemas';
 import type { RadiusStore } from '@/store/repository';
 import { checkRights, loadRightsInput, type RightsFinding } from '../check-rights';
+import { sameAccess } from '../grants';
 import { AccessChangedError } from '../group-change';
 import { changesFor, type RightIds } from '../rights';
 import { ConflictError } from '@/store/repository';
@@ -47,8 +48,8 @@ function merge(changes: PermissionChange[]): PermissionChange[] {
  * saves with the base step 6 loaded (`draft.expected`): `null` overwrites the legacy or invalid value in place, a
  * revision must still be the stored one. A value changed since step 6 is `ConflictError`, checked before any grant and
  * again by the save itself; nothing is overwritten.
- * `accessRevision`: the revision of `access` whose recipients were confirmed; any other one is `AccessChangedError`
- * before anything is granted.
+ * `confirmed`: the `access` whose recipients were confirmed. Stored groups, API user or revision that differ from it are
+ * `AccessChangedError` before anything is granted; the grants go to the confirmed ones.
  * Guests are neither read nor written. Repeating it is harmless (`save` adds what is there already).
  */
 export async function finishSetup(
@@ -56,12 +57,12 @@ export async function finishSetup(
     store: Pick<RadiusStore, 'readAccess' | 'readSettings' | 'saveSettings'>,
     moduleId: number,
     draft: SettingsDraft,
-    accessRevision: number,
+    confirmed: Access,
 ): Promise<{ findings: RightsFinding[]; settings: Settings }> {
     const read = await store.readAccess();
     if (read.state !== 'ok') throw new Error(`access is not stored (${read.state})`);
-    const access = read.value;
-    if (access.revision !== accessRevision) throw new AccessChangedError();
+    if (!sameAccess(read.value, confirmed)) throw new AccessChangedError();
+    const access = confirmed;
     if (!access.apiUser) throw new Error('access names no API user yet');
     const before = await store.readSettings();
     if (before.state === 'newer' || before.state === 'duplicates') throw new Error(`settings cannot be saved: ${before.state}`);

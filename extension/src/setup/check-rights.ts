@@ -84,10 +84,10 @@ export interface RightsInput {
 
 const MODULE = 'ctradius';
 const WRITE_KEYS = ['create custom data', 'edit custom data', 'delete custom data'] as const;
-/** The rights whose holders outside the table are reported (spec 8.6): writing any category, and reading `access`. */
+/** The rights whose holders outside the table are reported (spec 8.6): reading and writing the data of any category. */
 export const EXTRA_RIGHTS: readonly { key: string; category: CategoryName }[] = [
     ...WRITE_KEYS.flatMap((key) => CATEGORY_NAMES.map((category) => ({ key, category }))),
-    { key: 'view custom data', category: 'access' },
+    ...CATEGORY_NAMES.map((category) => ({ key: 'view custom data', category })),
 ];
 
 /** One right of the table on one data ID (or a flag), for one holder. */

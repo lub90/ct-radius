@@ -62,7 +62,7 @@ async function run(): Promise<void> {
             return;
         }
         if (!(await confirmGrants(recipients))) return;
-        const result = await finishSetup(ct, store, props.context.moduleId, draft, access.value.revision);
+        const result = await finishSetup(ct, store, props.context.moduleId, draft, access.value);
         others.value = result.findings.filter((f) => f.kind !== 'ok').length;
         finished.value = true;
         emit('finished');

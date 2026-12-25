@@ -154,6 +154,84 @@ describe('AccessView', () => {
         expect(wrapper.find('[data-test=group-guestManagers]').text()).toContain('Technik');
     });
 
+    const withoutDelete = (c: CtApi) => c.applyPermissions([{ domainType: 'group_role', domainId: 110, operation: 'delete', authId: auth('ctradius:delete custom data'), dataId: [3] }]);
+
+    it('"Reparieren" grants nothing when access was swapped by hand with the same revision', async () => {
+        const { wrapper, ct, store } = await setup({ operator: true, prepare: withoutDelete });
+        const sent = spyApply(ct);
+        await button(wrapper, 'Reparieren')!.trigger('click');
+        await flushPromises();
+        const value = await readAccess(store);
+        vi.spyOn(store, 'readAccess').mockResolvedValue({ state: 'ok', value: { ...value, groups: { ...value.groups, guestManagers: { groupId: OTHER } } } } as Awaited<ReturnType<RadiusStore['readAccess']>>);
+        answerConfirm({ confirmed: true });
+        await flushPromises();
+        expect(sent).toEqual([]);
+        expect(wrapper.find('[data-test=notice]').text()).toContain('inzwischen geändert');
+    });
+
+    it('"Reparieren" grants nothing when the recipient can’t be read', async () => {
+        const { wrapper, ct } = await setup({ operator: true, prepare: withoutDelete });
+        const sent = spyApply(ct);
+        vi.spyOn(ct, 'group').mockRejectedValue(new Error('offline'));
+        await button(wrapper, 'Reparieren')!.trigger('click');
+        await flushPromises();
+        expect(pendingConfirm.value).toBeNull();
+        expect(sent).toEqual([]);
+        expect(wrapper.find('[data-test=notice]').text()).toBe('Wer die Rechte bekommen soll, konnte nicht gelesen werden. Es wurde nichts vergeben. Bitte versuche es noch einmal.');
+        expect(button(wrapper, 'Reparieren')!.attributes('disabled')).toBeUndefined();
+    });
+
+    it('"Reparieren" of the admins’ right on the managers group names that group with its ID', async () => {
+        const view = auth('churchgroup:view group');
+        const { wrapper, ct } = await setup({
+            operator: true,
+            prepare: (c) => c.applyPermissions([100, 101].map((domainId) => ({ domainType: 'group_role' as const, domainId, operation: 'delete' as const, authId: view, dataId: [11] }))),
+        });
+        const sent = spyApply(ct);
+        await button(wrapper, 'Reparieren')!.trigger('click');
+        await flushPromises();
+        expect(pendingConfirm.value?.subject).toEqual({ name: 'WLAN Admins', detail: 'ID 10 · 2 Mitglieder' });
+        expect(plain(pendingConfirm.value?.text)).toContain('Admins: churchgroup:view group auf die WLAN-Verwalter-Gruppe „WLAN-Verwalter“ (ID 11). Prüfe');
+        answerConfirm({ confirmed: true });
+        await flushPromises();
+        expect(pendingConfirm.value).toBeNull();
+        expect(sent.flat().map((c) => [c.domainId, c.authId, c.dataId])).toEqual([[100, view, [11]], [101, view, [11]]]);
+    });
+
+    it('"Reparieren" without an API user in access asks about the groups only and grants no person anything', async () => {
+        const { wrapper, ct } = await setup({ operator: true, access: NO_API_USER, prepare: withoutDelete });
+        const sent = spyApply(ct);
+        await button(wrapper, 'Reparieren')!.trigger('click');
+        await flushPromises();
+        expect(pendingConfirm.value?.title).toBe('Rechte vergeben? (1 von 1)');
+        answerConfirm({ confirmed: true });
+        await flushPromises();
+        expect(pendingConfirm.value).toBeNull();
+        expect(sent.flat().map((c) => c.domainType)).toEqual(['group_role']);
+    });
+
+    it('leaving the page while "Reparieren" asks: a late yes grants nothing', async () => {
+        const { wrapper, ct } = await setup({ operator: true, prepare: withoutDelete });
+        const sent = spyApply(ct);
+        await button(wrapper, 'Reparieren')!.trigger('click');
+        await flushPromises();
+        wrapper.unmount();
+        answerConfirm({ confirmed: true });
+        await flushPromises();
+        expect(sent).toEqual([]);
+    });
+
+    it('"Reparieren" that ChurchTools refuses says so and can be tried again', async () => {
+        const { wrapper, ct } = await setup({ operator: true, prepare: withoutDelete });
+        vi.spyOn(ct, 'applyPermissions').mockRejectedValue(new Error('network'));
+        await button(wrapper, 'Reparieren')!.trigger('click');
+        await flushPromises();
+        answerConfirm({ confirmed: true });
+        await flushPromises();
+        expect(wrapper.find('[data-test=notice]').text()).toBe('Reparieren hat nicht geklappt. Bitte versuche es noch einmal.');
+        expect(button(wrapper, 'Reparieren')!.attributes('disabled')).toBeUndefined();
+    });
+
     it('"Recht entziehen" asks first, naming holder and right; only a confirm revokes, then the check runs again', async () => {
         const edit = auth('ctradius:edit custom data');
         const { wrapper, ct } = await setup({

@@ -19,7 +19,7 @@ import { useAppStateHandle } from '@/app/useAppState';
 import type { Access } from '@/model/schemas';
 import { checkRights, loadRightsInput, type RightsFinding } from '@/setup/check-rights';
 import type { GroupRole } from '@/setup/group-change';
-import { loadRecipients, missingRights } from '@/setup/grants';
+import { loadRecipients, missingRights, sameAccess } from '@/setup/grants';
 import { AlreadyChangedError, repairChanges, RevokedMoreError, revokeOne, RevokeUnverifiedError } from '@/setup/repair';
 import type { RightIds } from '@/setup/rights';
 import { useGrantConfirm } from '@/setup/useGrantConfirm';
@@ -207,7 +207,7 @@ async function repair(): Promise<void> {
         }
         if (!(await confirmGrants(recipients)) || !alive) return;
         const now = await store.readAccess();
-        if (now.state !== 'ok' || now.value.revision !== c.access.revision) {
+        if (now.state !== 'ok' || !sameAccess(now.value, c.access)) {
             changed = true;
             notice.value = { kind: 'error', text: t('access.grant.changed') };
         } else {

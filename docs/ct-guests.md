@@ -54,7 +54,7 @@ The operator opens the extension and the wizard starts by itself (later: Einstel
 
 ![Wizard, step 2](../extension/docs/images/setup-categories-desktop.png)
 
-**Running it again** shows steps 3 to 5 with the stored groups and person already chosen; confirm or change them. Confirming changes nothing. A group you replace keeps its rights until you revoke them on the access page.
+**Running it again** shows steps 3 to 5 with the stored groups and person already chosen; confirm or change them. Confirming changes nothing. A group you replace here keeps its rights; to take them away, use "Gruppe ändern" on the access page instead, which moves them. An API user you replace keeps reading `settings` and `guests` until you click "Recht entziehen" on the access page. What then remains with that person, `view` and view category, shows no data; remove it in ChurchTools.
 
 **Rights the wizard grants** (module `ctradius`; `settings`, `access`, `guests` are the three categories):
 
@@ -71,7 +71,7 @@ An installation with the old extension (settings without a `schema`, guests, no 
 
 ### The access page
 
-Einstellungen, then "Zugriff": both groups (name, member count, link to ChurchTools, "Gruppe ändern" for the operator), the API user and the **rights check**. For the operator the check compares the real rights with the table above and lists what is missing, unknown or additional. "Reparieren" only grants what is missing. Rights outside the table get their own button "Recht entziehen"; nothing is ever revoked automatically. A revoke removes one ID per call and is verified by reading back; anything else that vanished meanwhile is restored. "Gruppe ändern" moves the rights to another group and revokes those of the old group the same way.
+Einstellungen, then "Zugriff": both groups (name, member count, link to ChurchTools, "Gruppe ändern" for the operator), the API user and the **rights check**. For the operator the check compares the real rights with the table above and lists what is missing, unknown or additional (additional: reading or writing the data of a category). "Reparieren" only grants what is missing. Rights outside the table get their own button "Recht entziehen"; nothing is ever revoked automatically. A revoke removes one ID per call and is verified by reading back; anything else that vanished meanwhile is restored. "Gruppe ändern" moves the rights to another group and revokes those of the old group the same way.
 
 "Reparieren" asks per recipient first (name, ID, member count, rights), like the wizard's last step. If someone changed the groups or the API user meanwhile, nothing is granted.
 
