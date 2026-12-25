@@ -477,9 +477,9 @@ FreeRADIUS counts failed logins and pauses them before ct-radius runs:
 - The pause starts with the last counted failure. A login during the pause is rejected, also with the right password, and doesn't extend it. A successful login clears the device's count.
 - **After a password change**, a device that still has the old password stored reaches the limit quickly. Once the new password is entered there, it can take up to 5 minutes until the device gets in.
 - The device is the `Calling-Station-Id` the access point sends. If yours sends none, only the limit per username applies, for all devices. The ID isn't proof of a device: someone nearby can send another device's ID, so a pause doesn't always mean that the owner typed a wrong password.
-- A pause isn't written to a log. If a user can't log in although the password is right and `authorize.log` has no new line for the attempt, it is most likely a pause: wait 5 minutes or restart `ct-radius-server`.
+- A pause isn't written to a log. If a user can't log in although the password is right and `authorize.log` has no new line for the attempt (with a VLAN after the name, `name#30`, there can be one), it is most likely a pause: wait 5 minutes or restart `ct-radius-server`.
 - The counters are in memory: a restart of `ct-radius-server` clears them. The values are fixed (`freeradius-configs/ct_login_limits`).
 
-FreeRADIUS handles at most 8 requests at a time; more wait. `docker-compose.yml` limits `ct-radius-server` to 1 GB of memory and 300 processes. If you keep your own `docker-compose.yml`, copy `mem_limit` and `pids_limit` over.
+FreeRADIUS handles at most 8 requests at a time; more wait. While the ct-pass-store backend doesn't answer, member logins hold a place for about 3 seconds each, so other logins can be slow, too. `docker-compose.yml` limits `ct-radius-server` to 1 GB of memory and 300 processes. If you keep your own `docker-compose.yml`, copy `mem_limit` and `pids_limit` over.
 
 *More hardware vendors will be added in the near future as soon as we have verified, working tutorials...*

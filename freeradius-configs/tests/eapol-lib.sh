@@ -54,6 +54,8 @@ check_login() {
   attrs="$(accept_attributes)"
   if [ "$expect" = FAILURE ]; then
     grep -q 'RADIUS message: code=2 ' <<<"$OUT" && fail "$nr" "an Access-Accept arrived for a rejected login"
+    # A timeout is a FAILURE for eapol_test, too
+    grep -q 'RADIUS message: code=3 ' <<<"$OUT" || fail "$nr" "no Access-Reject arrived (timeout?)"
   elif [ "$vlan" = "-" ]; then
     grep -q '^Tunnel-' <<<"$attrs" && fail "$nr" "unexpected VLAN attribute in accept: $(tr '\n' ';' <<<"$attrs")"
     # Second check on eapol_test's raw lines, independent of the decoding above

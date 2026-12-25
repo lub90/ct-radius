@@ -140,7 +140,8 @@ server inner-tunnel {
                 }
             }
             elsif (!ok) {
-                # No verdict about the password (e.g. a broken answer): no login, and not counted
+                # No verdict about the password: no login, and not counted. A safeguard: no input is known
+                # that makes mschap answer anything but ok or reject here, so no scenario covers it.
                 reject
             }
 

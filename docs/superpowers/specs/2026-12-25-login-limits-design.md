@@ -26,5 +26,9 @@
 - Logins with ever new names and device IDs are only slowed down by the number of requests at a time.
 - Failures at exactly the same time can be counted as one, at most 8.
 - The device ID isn't authenticated: failed logins sent with a known device's ID pause that device, too.
+- A username sent with a VLAN (`name#30`) starts ct-radius during a pause, too: the pause is known only once ct-radius
+  has read the name. No password is checked then.
+- While the ct-pass-store backend doesn't answer, each member login holds one of the 8 places for about 3 seconds; other
+  logins wait.
 - A pause isn't logged; `docs/setup.md` says how to recognize one.
 - A device with an old stored password waits up to 5 minutes after the correction.
