@@ -2,6 +2,26 @@
 
 The ct-radius server. The ChurchTools extension has its own changelog: [extension/CHANGELOG.md](extension/CHANGELOG.md).
 
+## 1.1.1 (2026-12-25)
+
+**Check your `config.json` before the update**: a config with unknown or removed keys is now refused, and then no WiFi
+login works. See [Upgrading from 1.1.0 to 1.1.1](docs/setup.md#upgrading-from-110-to-111).
+
+### Changed
+
+- **`config.json` is checked strictly** (#10): an unknown key at any level (a typo such as `vlanMaping` or
+  `usernameFeldName`) is an error that names the key and its path, instead of being ignored. A config that loaded
+  before can therefore be refused after the update: check it against `setup/config-reference.jsonc`.
+- A module block that isn't listed in `modules` is ignored with a warning.
+- **`cacheTimeout` and `unknownNameSeconds` are removed** (#18): 1.1.0 accepted them with a warning; now a config
+  that still has them is refused (`removed after v1.1.0 (no longer used); delete it from config.json`). Delete both
+  from `ct-groups` and `ct-guests` before the update.
+
+### Security
+
+- Dependencies updated for all open npm advisories (#44): `http-cache-semantics` (high), `axios`, `semver`, and `sqlite3`
+  6 instead of 5 with its old `node-gyp`. The cache files keep their format.
+
 ## 1.1.0 (2026-12-12)
 
 A breaking release. It needs the new ct-pass-store backend and, for guests, the extension 1.0.0. Upgrade in the order

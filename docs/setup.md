@@ -46,6 +46,16 @@ For a fresh installation the normal flow below (generate the files, build the im
 
 ## Upgrading from an earlier version
 
+### Upgrading from 1.1.0 to 1.1.1
+
+1. Check your `config.json` against `setup/config-reference.jsonc` **before** the update. Since 1.1.1 ct-radius refuses a
+   config with an unknown key at any level, and also `cacheTimeout` and `unknownNameSeconds` (delete them from
+   `ct-groups` and `ct-guests`). With a refused config no login works; the error names every key and its path.
+2. Pull the new version and rebuild the image (see "Building the docker container").
+3. Recreate the containers: `sudo docker compose up -d`.
+
+The cache files and all other settings stay as they are.
+
 ### Upgrading from 1.0.0 to 1.1.0
 
 1.1.0 is the version tagged `v1.1.0`; 1.0.0 is the version before it (tags `v0.1.0`, `v0.1.1`). Do the steps in this order. "Repository" means your clone of ct-radius, "folder" the folder of your Docker container. From step 3 until step 10 the WiFi logins don't work.
@@ -58,7 +68,7 @@ For a fresh installation the normal flow below (generate the files, build the im
 6. **Folder:** keep a copy of your `docker-compose.yml` (`sudo cp docker-compose.yml docker-compose.yml.old`), copy the new `setup/docker-compose.yml` from the repository over it and carry over your own changes (ports, container names, other mounts). `generate-necessary-files.sh` never overwrites existing files, so this is a manual step. The new file uses `.env` instead of `var.env`, mounts `machine-client.pem` and the cache volume in `ct-radius-server`, and adds the `ct-radius-refresh` service (user `65998:65998`, with its healthcheck; it gets only `CT_SERVER_URL` and `CT_API_TOKEN` from `.env`, no key and no passphrase). Without the `machine-client.pem` mount every login is rejected with "Machine key file ... cannot be read". The [reference sections below](#what-changed-reference) list the parts if you edit the file by hand.
 7. **Folder:** update `config.json` (compare with `setup/config.json` in the repository):
    - move the cache paths under `/ct-radius/cache/`: `"pathToCacheFile": "/ct-radius/cache/groups-cache.sqlite"` in `ct-groups` and `"cachePath": "/ct-radius/cache/guest-cache.sqlite"` in `ct-guests`;
-   - remove `cacheTimeout` (and `unknownNameSeconds`, if present) from both modules;
+   - remove `cacheTimeout` (and `unknownNameSeconds`, if present) from both modules (1.1.0 only warns about them, later versions refuse the config);
    - add `backendUrl`, `machineClientId` and `pathToMachineClientKey` to `ct-groups.credentials` (see [ct-groups](./ct-groups.md#credentials-section)); without them ct-radius fails at startup with a message naming the missing fields;
    - if ct-guests has `vlansRequired: true`, make sure `allowedVlans` lists your guest VLANs (see [VLAN rules and checks](./ct-guests.md#vlan-rules-and-checks)).
 
@@ -126,7 +136,7 @@ Earlier versions loaded group data on demand. Now a second service, `ct-radius-r
    volumes:
      ct-radius-cache: {}
    ```
-3. **The cache paths in your `config.json` move to `/ct-radius/cache/...`** (e.g. `/ct-radius/cache/groups-cache.sqlite` for `pathToCacheFile` and `/ct-radius/cache/guest-cache.sqlite` for `cachePath`), and `cacheTimeout` (and `unknownNameSeconds`, if present) goes from `ct-groups` and `ct-guests`. **If the paths stay at the old locations, the refresh service writes its lists where FreeRADIUS never reads them, and logins fall back to slow reloads** (so the refresh service and its healthcheck fail with `Cache file of <module> (<path>) is not under /ct-radius/cache/` for a cache path elsewhere). The two modules need different files; the refresh service refuses to run if both use the same one. Old cache files may be deleted; the first refresh rebuilds everything. As long as `cacheTimeout` is still in the config, every login and every refresh logs the warning `ct-groups: 'cacheTimeout' is no longer used and can be removed from the config` (and the same for `ct-guests`); it does no harm, but it fills the logs.
+3. **The cache paths in your `config.json` move to `/ct-radius/cache/...`** (e.g. `/ct-radius/cache/groups-cache.sqlite` for `pathToCacheFile` and `/ct-radius/cache/guest-cache.sqlite` for `cachePath`), and `cacheTimeout` (and `unknownNameSeconds`, if present) goes from `ct-groups` and `ct-guests`. **If the paths stay at the old locations, the refresh service writes its lists where FreeRADIUS never reads them, and logins fall back to slow reloads** (so the refresh service and its healthcheck fail with `Cache file of <module> (<path>) is not under /ct-radius/cache/` for a cache path elsewhere). The two modules need different files; the refresh service refuses to run if both use the same one. Old cache files may be deleted; the first refresh rebuilds everything. In 1.1.0, as long as `cacheTimeout` is still in the config, every login and every refresh logs the warning `ct-groups: 'cacheTimeout' is no longer used and can be removed from the config` (and the same for `ct-guests`). Versions after 1.1.0 refuse such a config with `- cacheTimeout: removed after v1.1.0 (no longer used); delete it from config.json`.
 4. The ct-radius ChurchTools account must be able to read the configured groups and their members (see "Create API user in ChurchTools"). It needs rights on the ctradius extension only if you use guests.
 5. If ct-guests has `vlansRequired: true`, `allowedVlans` must list your guest VLANs (the default is an empty list). Otherwise ct-radius refuses to start, so member logins fail too, not just guest logins (see [VLAN rules and checks](./ct-guests.md#vlan-rules-and-checks)).
 6. After `sudo docker compose up -d`, check `sudo docker compose logs ct-radius-refresh`: every 15 minutes it should show one line per module with the message `Refresh of module ct-groups succeeded.` and `Refresh of module ct-guests succeeded.` (level `INFO`). A failure looks like `Refresh of module ct-groups failed: <reason>` (level `ERROR`), for example `ct-groups: GET /groups/71/members: ChurchTools answered 403 (<ChurchTools' message>)` when the account can't read a group; the old list stays in use until a refresh succeeds. The authorize log should no longer show reloads for known users. To refresh by hand, run `sudo ./refresh-now.sh` in the container's folder (see [Load ChurchTools changes at once](#load-churchtools-changes-at-once-refresh-nowsh)).
@@ -249,6 +259,8 @@ A default `config.json` looks like this:
   }
 }
 ```
+
+**ct-radius checks every key.** A key it doesn't know, at any level, stops it with an error that names the key and its path, e.g. `- vlanMapping.defaultVLAN: unknown key (check its spelling against setup/config-reference.jsonc)`. Before, such a typo was ignored without a message (a misspelled `vlanMapping` put every member into the default VLAN). The error shows up where the config is read: in `authorize.log` for every login (which is then rejected), and in the logs and healthcheck of `ct-radius-refresh`. [`setup/config-reference.jsonc`](../setup/config-reference.jsonc) lists every key. A module block whose module isn't in `modules` (e.g. a `ct-guests` block without `"ct-guests"` in `modules`) is no error but ignored; ct-radius logs a warning for it.
 
 ### Basic ct-radius section
 

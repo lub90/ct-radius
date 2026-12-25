@@ -52,7 +52,7 @@ const CredentialsConfigSchema = z.object({
 
   // passphrase of the machine client key - to be delivered as environment variable
   machineClientKeyPassword: z.string().min(1).optional()
-});
+}).strict();
 
 
 /**
@@ -66,7 +66,7 @@ const VlanMappingSchema = z.object({
       z.object({
         group: z.number().int().nonnegative(),
         vlan: z.number().int().nonnegative()
-      })
+      }).strict()
     )
     .optional(),
 
@@ -75,10 +75,10 @@ const VlanMappingSchema = z.object({
       z.object({
         group: z.number().int().nonnegative(),
         vlan: z.number().int().nonnegative()
-      })
+      }).strict()
     )
     .optional()
-}).optional();
+}).strict().optional();
 
 
 
@@ -95,12 +95,6 @@ export const CtGroupsConfigSchema = z.object({
     "cachePath must end with .sqlite"
   ),
 
-  // no longer used; accepted so old configs keep loading (the module logs a warning)
-  cacheTimeout: z.number().int().nonnegative().optional(),
-
-  // no longer used (a login never refreshes for an unknown name); accepted so old configs keep loading (warning)
-  unknownNameSeconds: z.number().int().nonnegative().optional(),
-
   // a snapshot older than this triggers a refresh on the next login
   maxSnapshotAgeSeconds: z.number().int().nonnegative().default(3600),
 
@@ -109,6 +103,6 @@ export const CtGroupsConfigSchema = z.object({
 
   // optional VLAN mapping block
   vlanMapping: VlanMappingSchema
-});
+}).strict();
 
 export type CtGroupsConfig = z.infer<typeof CtGroupsConfigSchema>;

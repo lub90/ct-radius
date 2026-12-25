@@ -19,7 +19,6 @@ describe("CtGuestsModule.authorize()", () => {
 
   const config = {
     cachePath: "/tmp/test.sqlite",
-    cacheTimeout: 60,
     vlansRequired: false,
   };
 

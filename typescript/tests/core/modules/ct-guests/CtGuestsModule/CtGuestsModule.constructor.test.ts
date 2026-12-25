@@ -9,7 +9,6 @@ describe("CtGuestsModule constructor", () => {
 
   const baseConfig = {
     cachePath: "/tmp/test_cache.sqlite",
-    cacheTimeout: 60,
     vlansRequired: false,
   };
 
@@ -44,7 +43,6 @@ describe("CtGuestsModule constructor", () => {
   it("throws on invalid configuration (generic invalid config error)", () => {
     const invalidConfig = {
       cachePath: "cache.db", // invalid: no .sqlite
-      cacheTimeout: 60,
       vlansRequired: false,
     };
 
@@ -55,7 +53,6 @@ describe("CtGuestsModule constructor", () => {
 
   it("throws when cachePath is missing", () => {
     const configMissingCachePath = {
-      cacheTimeout: 60,
       vlansRequired: false,
     };
 
@@ -87,40 +84,6 @@ describe("CtGuestsModule constructor", () => {
     // proves trim + .sqlite validation worked.
   });
 
-  it("rejects negative cacheTimeout", () => {
-    const badConfig = {
-      ...baseConfig,
-      cacheTimeout: -10,
-    };
-
-    expect(
-      () => new CtGuestsModule(mockClient, badConfig, mockLogger),
-    ).toThrow("Invalid ct-guests configuration");
-  });
-
-  it("rejects non-integer cacheTimeout", () => {
-    const badConfig = {
-      ...baseConfig,
-      cacheTimeout: 3.14,
-    };
-
-    expect(
-      () => new CtGuestsModule(mockClient, badConfig, mockLogger),
-    ).toThrow("Invalid ct-guests configuration");
-  });
-
-  it("rejects NaN cacheTimeout", () => {
-    const badConfig = {
-      cachePath: "/tmp/test_cache.sqlite",
-      cacheTimeout: NaN,
-      vlansRequired: false,
-    };
-
-    expect(() => new CtGuestsModule(mockClient, badConfig, mockLogger))
-      .toThrow("Invalid ct-guests configuration");
-  });
-
-
   it("rejects non-boolean vlansRequired", () => {
     const badConfig = {
       ...baseConfig,
@@ -143,16 +106,9 @@ describe("CtGuestsModule constructor", () => {
     expect(module).toBeInstanceOf(CtGuestsModule);
   });
 
-  it("works without cacheTimeout and warns when it is present", () => {
-    const { cacheTimeout, ...without } = baseConfig;
-    const quiet = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as any;
-    new CtGuestsModule(mockClient, without, quiet);
-    expect(quiet.warn).not.toHaveBeenCalled();
-
-    const noisy = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as any;
-    new CtGuestsModule(mockClient, baseConfig, noisy);
-    expect(noisy.warn).toHaveBeenCalledTimes(1);
-    expect(noisy.warn.mock.calls[0][0]).toContain("cacheTimeout");
+  it("refuses cacheTimeout (removed after v1.1.0, #18)", () => {
+    expect(() => new CtGuestsModule(mockClient, { ...baseConfig, cacheTimeout: 60 }, mockLogger))
+      .toThrow(/cacheTimeout: removed after v1\.1\.0/);
   });
 
   it("defaults maxSnapshotAgeSeconds to 3600", () => {
@@ -160,30 +116,9 @@ describe("CtGuestsModule constructor", () => {
     expect(internal.config.maxSnapshotAgeSeconds).toBe(3600);
   });
 
-  it("unknownNameSeconds present gives a warning, not an error (no longer used)", () => {
-    const noisy = { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } as any;
-    expect(() => new CtGuestsModule(mockClient, { ...baseConfig, unknownNameSeconds: 900 }, noisy)).not.toThrow();
-    expect(noisy.warn).toHaveBeenCalledWith("ct-guests: 'unknownNameSeconds' is no longer used and can be removed from the config");
-  });
-
-  it("accepts cacheTimeout=0", () => {
-    const configWithZeroTimeout = {
-      ...baseConfig,
-      cacheTimeout: 0,
-    };
-
-    const module = new CtGuestsModule(mockClient, configWithZeroTimeout, mockLogger);
-    expect(module).toBeInstanceOf(CtGuestsModule);
-  });
-
-  it("accepts large cacheTimeout values", () => {
-    const configWithLargeTimeout = {
-      ...baseConfig,
-      cacheTimeout: 999_999,
-    };
-
-    const module = new CtGuestsModule(mockClient, configWithLargeTimeout, mockLogger);
-    expect(module).toBeInstanceOf(CtGuestsModule);
+  it("refuses unknownNameSeconds (removed after v1.1.0, #18)", () => {
+    expect(() => new CtGuestsModule(mockClient, { ...baseConfig, unknownNameSeconds: 900 }, mockLogger))
+      .toThrow(/unknownNameSeconds: removed after v1\.1\.0/);
   });
 
 
@@ -194,7 +129,6 @@ describe("CtGuestsModule constructor", () => {
   it("defaults allowedVlans to [] when not provided", () => {
     const configWithoutAllowedVlans = {
       cachePath: "/tmp/test_cache.sqlite",
-      cacheTimeout: 60,
       vlansRequired: false,
     };
 
@@ -264,7 +198,6 @@ describe("CtGuestsModule constructor", () => {
   it("stores constructor parameters correctly in internal fields", () => {
     const config = {
       cachePath: "/tmp/test_cache.sqlite",
-      cacheTimeout: 60,
       vlansRequired: true,
       allowedVlans: [10, 20],
     };
@@ -279,7 +212,6 @@ describe("CtGuestsModule constructor", () => {
 
     // Check config was parsed and stored
     expect(internal.config.cachePath).toBe("/tmp/test_cache.sqlite");
-    expect(internal.config.cacheTimeout).toBe(60);
     expect(internal.config.vlansRequired).toBe(true);
     expect(internal.config.allowedVlans).toEqual([10, 20]);
 

@@ -2,6 +2,7 @@ import type { AuthModule } from "../../AuthModule.js";
 import type { UserRequest } from "../../../types/UserRequest.js";
 import { ChallengeResponse, RadiusResponse, RejectResponse } from "../../../types/RadiusResponse.js";
 import type { CtGroupsConfig } from "./CtGroupsConfigSchema.js";
+import { formatConfigIssues } from "../../configIssues.js";
 import { CtGroupsConfigSchema } from "./CtGroupsConfigSchema.js";
 import type pino from "pino";
 import { CtPasswordService } from "./CtPasswordService.js";
@@ -34,13 +35,6 @@ export class CtGroupsModule implements AuthModule {
     this.config = this.loadConfig(config);
     this.passwordService = null;
     this.directory = null;
-
-    if (this.config.cacheTimeout !== undefined) {
-      this.logger.warn("ct-groups: 'cacheTimeout' is no longer used and can be removed from the config");
-    }
-    if (this.config.unknownNameSeconds !== undefined) {
-      this.logger.warn("ct-groups: 'unknownNameSeconds' is no longer used and can be removed from the config");
-    }
   }
 
   get cachePath(): string {
@@ -80,9 +74,7 @@ export class CtGroupsModule implements AuthModule {
     // Validate and return the final config
     const parsed = CtGroupsConfigSchema.safeParse(merged);
     if (!parsed.success) {
-      const errors = parsed.error.issues
-        .map(e => `- ${e.path.join(".")}: ${e.message}`)
-        .join("\n");
+      const errors = formatConfigIssues(parsed.error.issues);
       const backendFields = ["backendUrl", "machineClientId", "pathToMachineClientKey"];
       const hint = parsed.error.issues.some(e => backendFields.includes(String(e.path[1])))
         ? "\nSee docs/setup.md (ct-pass-store machine client)."

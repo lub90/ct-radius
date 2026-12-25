@@ -165,27 +165,22 @@ describe("CtGroupsModule constructor & config loading", () => {
     });
 
 
-    it("cacheTimeout present gives a warning, not an error", () => {
+    it("refuses cacheTimeout (removed after v1.1.0, #18)", () => {
         setEnv();
-        const logger = fakeLogger();
         const raw = { ...loadJson(validConfigs[0]), cacheTimeout: 60 };
-        expect(() => new CtGroupsModule(fakeClient(), raw, logger)).not.toThrow();
-        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("cacheTimeout"));
+        expect(() => new CtGroupsModule(fakeClient(), raw, fakeLogger())).toThrow(/cacheTimeout: removed after v1\.1\.0/);
     });
 
     it("defaults maxSnapshotAgeSeconds 3600", () => {
         setEnv();
-        const { cacheTimeout, unknownNameSeconds, ...raw } = loadJson(validConfigs[0]);
+        const raw = loadJson(validConfigs[0]);
         const cfg = (new CtGroupsModule(fakeClient(), raw, fakeLogger()) as any).config;
         expect(cfg.maxSnapshotAgeSeconds).toBe(3600);
     });
 
-    it("unknownNameSeconds present gives a warning, not an error (no longer used)", () => {
+    it("refuses unknownNameSeconds (removed after v1.1.0, #18)", () => {
         setEnv();
-        const logger = fakeLogger();
-        const { cacheTimeout, ...rest } = loadJson(validConfigs[0]);
-        const raw = { ...rest, unknownNameSeconds: 900 };
-        expect(() => new CtGroupsModule(fakeClient(), raw, logger)).not.toThrow();
-        expect(logger.warn).toHaveBeenCalledWith("ct-groups: 'unknownNameSeconds' is no longer used and can be removed from the config");
+        const raw = { ...loadJson(validConfigs[0]), unknownNameSeconds: 900 };
+        expect(() => new CtGroupsModule(fakeClient(), raw, fakeLogger())).toThrow(/unknownNameSeconds: removed after v1\.1\.0/);
     });
 });
