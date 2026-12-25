@@ -2,7 +2,10 @@
 
 The ct-radius server. The ChurchTools extension has its own changelog: [extension/CHANGELOG.md](extension/CHANGELOG.md).
 
-## Unreleased
+## 1.1.1 (2026-12-25)
+
+**Check your `config.json` before the update**: a config with unknown or removed keys is now refused, and then no WiFi
+login works. See [Upgrading from 1.1.0 to 1.1.1](docs/setup.md#upgrading-from-110-to-111).
 
 ### Changed
 

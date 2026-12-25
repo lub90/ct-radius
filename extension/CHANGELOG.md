@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 (2026-12-25)
+
+- Dependencies updated for all open npm advisories (#44): `axios`, and `minimatch`, `glob` and `editorconfig`
+  (development only). No change in how the extension works; the setup wizard doesn't have to run again.
+
 ## 1.0.0 (2026-12-12)
 
 A breaking release: it needs the ct-radius server 1.1.0 (tag `v1.1.0`) and a one-time run of the setup wizard (see

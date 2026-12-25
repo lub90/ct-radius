@@ -46,6 +46,16 @@ For a fresh installation the normal flow below (generate the files, build the im
 
 ## Upgrading from an earlier version
 
+### Upgrading from 1.1.0 to 1.1.1
+
+1. Check your `config.json` against `setup/config-reference.jsonc` **before** the update. Since 1.1.1 ct-radius refuses a
+   config with an unknown key at any level, and also `cacheTimeout` and `unknownNameSeconds` (delete them from
+   `ct-groups` and `ct-guests`). With a refused config no login works; the error names every key and its path.
+2. Pull the new version and rebuild the image (see "Building the docker container").
+3. Recreate the containers: `sudo docker compose up -d`.
+
+The cache files and all other settings stay as they are.
+
 ### Upgrading from 1.0.0 to 1.1.0
 
 1.1.0 is the version tagged `v1.1.0`; 1.0.0 is the version before it (tags `v0.1.0`, `v0.1.1`). Do the steps in this order. "Repository" means your clone of ct-radius, "folder" the folder of your Docker container. From step 3 until step 10 the WiFi logins don't work.
