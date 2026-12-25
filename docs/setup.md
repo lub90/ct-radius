@@ -460,7 +460,7 @@ Every accept carries `Session-Timeout` (4 hours by default, `sessionTimeoutSecon
 Two things to check on your access points or switches:
 
 - **They have to follow the RADIUS attribute.** Many do so by default; on some it is an option of the WLAN or port (often called "session timeout", "reauthentication" or "AAA override"). If the hardware ignores it, set a reauthentication interval there.
-- **Test it once**: set `sessionTimeoutSeconds` to `900`, connect a device and look for a second login of it in `radius.log` or in the access point's log after 15 minutes. FreeRADIUS answers it from its answer cache or with a new ct-radius run.
+- **Test it once**: set `sessionTimeoutSeconds` to `900`, connect a device and look for a second login of it in the access point's log (or event list) after 15 minutes. `radius.log` doesn't list logins.
 
 A shorter time takes effect sooner but costs more logins, and **while the ct-pass-store backend is down, a member whose session ends can't log in again**. `0` sends no limit (only guests with an end date get one).
 
