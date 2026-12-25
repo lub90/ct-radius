@@ -205,7 +205,7 @@ async function repair(): Promise<void> {
             notice.value = { kind: 'error', text: t('access.grant.unreadable') };
             return;
         }
-        if (!(await confirmGrants(recipients)) || !alive) return;
+        if (!alive || !(await confirmGrants(recipients)) || !alive) return;
         const now = await store.readAccess();
         if (now.state !== 'ok' || !sameAccess(now.value, c.access)) {
             changed = true;

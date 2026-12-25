@@ -414,6 +414,7 @@ describe('SetupView: confirming the grants of step 7', () => {
         await toStep7(wrapper);
         const sent = sentChanges(ct);
         await click(wrapper, '[data-test=finish]');
+        expect(pendingConfirm.value).not.toBeNull();
         wrapper.unmount();
         while (pendingConfirm.value) {
             answerConfirm({ confirmed: true });
@@ -421,6 +422,25 @@ describe('SetupView: confirming the grants of step 7', () => {
         }
         expect(sent).toEqual([]);
         expect((await store.readSettings()).state).toBe('legacy');
+    });
+
+    it('leaving the wizard while the names load: no dialog opens later', async () => {
+        const ct = legacyInstance();
+        const { wrapper } = await mountWizard(ct);
+        await toStep7(wrapper);
+        let release = () => {};
+        const info = ct.groupDetails.bind(ct);
+        const details = vi.spyOn(ct, 'groupDetails').mockImplementation(async (id) => {
+            await new Promise<void>((resolve) => (release = resolve));
+            return info(id);
+        });
+        await click(wrapper, '[data-test=finish]');
+        expect(details).toHaveBeenCalled();
+        wrapper.unmount();
+        details.mockImplementation(info);
+        release();
+        await settle();
+        expect(pendingConfirm.value).toBeNull();
     });
 
     it('a recipient that can’t be read: no dialog, no grant', async () => {

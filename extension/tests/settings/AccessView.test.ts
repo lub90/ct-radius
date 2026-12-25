@@ -271,10 +271,28 @@ describe('AccessView', () => {
         const sent = spyApply(ct);
         await button(wrapper, 'Reparieren')!.trigger('click');
         await flushPromises();
+        expect(pendingConfirm.value).not.toBeNull();
         wrapper.unmount();
         answerConfirm({ confirmed: true });
         await flushPromises();
         expect(sent).toEqual([]);
+    });
+
+    it('leaving the page while the names load: no dialog opens later', async () => {
+        const { wrapper, ct } = await setup({ operator: true, prepare: withoutDelete });
+        let release = () => {};
+        const group = ct.group.bind(ct);
+        vi.spyOn(ct, 'group').mockImplementation(async (id) => {
+            await new Promise<void>((resolve) => (release = resolve));
+            return group(id);
+        });
+        await button(wrapper, 'Reparieren')!.trigger('click');
+        await flushPromises();
+        expect(ct.group).toHaveBeenCalled();
+        wrapper.unmount();
+        release();
+        await flushPromises();
+        expect(pendingConfirm.value).toBeNull();
     });
 
     it('"Reparieren" that ChurchTools refuses says so and can be tried again', async () => {
