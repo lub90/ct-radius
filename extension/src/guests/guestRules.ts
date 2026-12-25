@@ -29,9 +29,10 @@ const LETTERS_LOWER = "abcdefghijklmnopqrstuvwxyz";
 const LETTERS = LETTERS_LOWER + LETTERS_LOWER.toUpperCase();
 const DIGITS = "0123456789";
 
-export function vlanField(settings: RuleSettings): { visible: boolean; required: boolean } {
-    const visible = settings.allowedVlans.length > 0;
-    return { visible, required: visible && settings.vlanRequired };
+/** `storedVlan`: the VLAN the edited guest already has; it is shown even when the settings offer none. */
+export function vlanField(settings: RuleSettings, storedVlan: number | null = null): { visible: boolean; required: boolean } {
+    const offered = settings.allowedVlans.length > 0;
+    return { visible: offered || storedVlan !== null, required: offered && settings.vlanRequired };
 }
 
 /** Pre-filled VLAN of the create form: the default only if it is offered (VLAN 0 counts), else none. */

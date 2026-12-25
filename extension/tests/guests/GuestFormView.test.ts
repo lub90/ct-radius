@@ -182,6 +182,24 @@ describe('GuestFormView: VLAN and credentials', () => {
         expect((await stored(store)).guest!.assignedVlan).toBe(77);
     });
 
+    it.each([0, 77])('a stored VLAN %i is shown and kept when the settings offer no VLANs', async (id) => {
+        const { wrapper, store } = await setup('/guests/1/edit', { settings: { allowedVlans: [] }, values: [json({ assignedVlan: id })] });
+        const select = wrapper.find('select').element as HTMLSelectElement;
+        expect(select.selectedOptions[0]!.textContent!.trim()).toBe(`VLAN ${id} (nicht mehr erlaubt)`);
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect((await stored(store)).guest!.assignedVlan).toBe(id);
+    });
+
+    it('a stored VLAN can be cleared on purpose when the settings offer no VLANs', async () => {
+        const { wrapper, store } = await setup('/guests/1/edit', { settings: { allowedVlans: [] }, values: [json({ assignedVlan: 77 })] });
+        await wrapper.find('select').setValue('');
+        expect(hasVlan(wrapper)).toBe(true);
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect('assignedVlan' in (await stored(store)).guest!).toBe(false);
+    });
+
     it('an allowed stored VLAN gets no extra option', async () => {
         const { wrapper } = await setup('/guests/1/edit', { values: [json({ assignedVlan: 30 })] });
         expect(wrapper.text()).not.toContain('nicht mehr erlaubt');

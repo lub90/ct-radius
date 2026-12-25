@@ -54,10 +54,20 @@ function parseEntry(entry: unknown): GuestUser {
   return result.data;
 }
 
+const isExpired = (guest: GuestUser): boolean => guest.valid.to !== null && guest.valid.to.getTime() < Date.now();
+
+/** One line naming the guests without a VLAN while VLANs are optional: which network they get is up to the access point. */
+function noteGuestsWithoutVlan(guests: GuestUser[], rules: VlanRules, logger: pino.Logger): void {
+  if (rules.vlansRequired) return; // warnAboutVlanRules names them
+  const names = guests.filter((g) => g.assignedVlan === undefined && !isExpired(g)).map((g) => g.username);
+  if (names.length === 0) return;
+  logger.info(`${names.length} guest${names.length === 1 ? "" : "s"} without a VLAN (vlansRequired is false): ${names.join(", ")}`);
+}
+
 /** Warns when the VLAN rules would make authorize reject this guest (never logs the password). */
 function warnAboutVlanRules(guest: GuestUser, rules: VlanRules, logger: pino.Logger): void {
   // an expired guest is rejected anyway, a VLAN warning would only be noise
-  if (guest.valid.to !== null && guest.valid.to.getTime() < Date.now()) return;
+  if (isExpired(guest)) return;
   if (guest.assignedVlan === undefined) {
     if (rules.vlansRequired) {
       logger.warn(`Guest '${guest.username}' has no VLAN, but vlansRequired is true: this guest will be denied`);
@@ -146,5 +156,6 @@ export async function loadGuestsSnapshot(
     warnAboutVlanRules(guest, rules, logger);
     warnAboutPasswordChars(guest, logger);
   }
+  noteGuestsWithoutVlan(Object.values(entries), rules, logger);
   return { entries };
 }

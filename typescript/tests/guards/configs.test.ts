@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import dotenv from "dotenv";
 import { loadMachineKey } from "../../src/core/modules/ct-groups/MachineToken.ts";
 import { CtPasswordService } from "../../src/core/modules/ct-groups/CtPasswordService.ts";
+import { CtGuestsConfigSchema } from "../../src/core/modules/ct-guests/CtGuestsConfigSchema.ts";
 import { CtGroupsModule } from "../../src/core/modules/ct-groups/CtGroupsModule.ts";
 
 const tsDir = path.resolve(__dirname, "..", "..");
@@ -131,6 +132,16 @@ describe("committed config files", () => {
         }
       });
     }
+  });
+
+  it.each(["config.json", "config-reference.jsonc"])("setup/%s requires a guest VLAN and keeps guests out of the members' VLANs", (file) => {
+    const config = parseJsonc(read(path.join(setupDir, file))) as Record<string, any>;
+    const guests = CtGuestsConfigSchema.parse(config["ct-guests"]);
+    expect(guests.vlansRequired).toBe(true);
+    const mapping = config["ct-groups"].vlanMapping;
+    const members = [mapping.defaultVlan, ...[...mapping.assignments, ...mapping.assignmentsIfRequested].map((a: { vlan: number }) => a.vlan)];
+    expect(members.length).toBeGreaterThan(1);
+    expect(guests.allowedVlans.filter((v) => members.includes(v))).toEqual([]);
   });
 
   it("setup/env.example holds only placeholders", () => {

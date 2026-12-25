@@ -32,6 +32,9 @@ function settings(over: Record<string, unknown> = {}): Settings {
 describe("vlanField", () => {
     it("is hidden without VLANs, optional or required per vlanRequired", () => {
         expect(vlanField(settings({ allowedVlans: [], vlanRequired: true }))).toEqual({ visible: false, required: false });
+        expect(vlanField(settings({ allowedVlans: [] }), 77)).toEqual({ visible: true, required: false });
+        expect(vlanField(settings({ allowedVlans: [] }), 0)).toEqual({ visible: true, required: false });
+        expect(vlanField(settings({ allowedVlans: [] }), null)).toEqual({ visible: false, required: false });
         expect(vlanField(settings({ vlanRequired: false }))).toEqual({ visible: true, required: false });
         expect(vlanField(settings({ vlanRequired: true }))).toEqual({ visible: true, required: true });
     });

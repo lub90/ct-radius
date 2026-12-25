@@ -2,6 +2,15 @@
 
 The ct-radius server. The ChurchTools extension has its own changelog: [extension/CHANGELOG.md](extension/CHANGELOG.md).
 
+## Unreleased
+
+### Changed
+
+- **The example config asks for a guest VLAN** (#53): `vlansRequired: true` with VLANs that members don't use. Your own
+  `config.json` keeps working as it is; see the table in
+  [docs/ct-guests.md](docs/ct-guests.md#the-extension-form) for what each combination of settings means.
+- With `vlansRequired: false`, each refresh logs one line naming the guests without a VLAN (#53).
+
 ## 1.1.1 (2026-12-25)
 
 **Check your `config.json` before the update**: a config with unknown or removed keys is now refused, and then no WiFi

@@ -126,10 +126,10 @@ Below is a complete example configuration for the `ct-guests` module:
   "ct-guests": {
     "cachePath": "/ct-radius/cache/guest-cache.sqlite",
     "maxSnapshotAgeSeconds": 3600,
-    "vlansRequired": false,
+    "vlansRequired": true,
     "allowedVlans": [
-      30,
-      40
+      40,
+      50
     ]
   }
 }
@@ -154,13 +154,23 @@ Below is a complete example configuration for the `ct-guests` module:
 - **Rejects:** a guest whose VLAN breaks a rule (no VLAN while `vlansRequired`, or a VLAN that is not in `allowedVlans`) gets a normal reject, like an expired guest. An `info` line in the log names the guest and the rule.
 - **`null` means no VLAN:** a guest saved with `assignedVlan: null` is treated like a guest without a VLAN.
 - **Warnings at refresh:** whenever the guest list is loaded, ct-radius logs a `warning` for each guest it would reject because of the VLAN rules (e.g. `Guest 'guest-anna' has VLAN 50, which is not in allowedVlans: this guest will be denied`). Expired guests are not warned about. A guest whose password contains characters ct-radius does not accept also gets a warning (naming the guest, never the password), since that guest could not log in.
+- **Guests without a VLAN:** with `vlansRequired: false`, each load of the guest list logs one `info` line naming the unexpired guests without a VLAN (`2 guests without a VLAN (vlansRequired is false): guest-anna, guest-ben`).
 - **Faulty records:** a guest record that is invalid is skipped and logged as an `error` (naming the username, or the value ID if there is none); the other guests still load. The refresh fails (the old list is kept) only if the answer is not a list, or if the list has entries but none of them is usable. An empty list is valid.
 
 ## The extension form
 
 The guest form in the ChurchTools extension follows the extension's own VLAN settings (`allowedVlans` and `vlanRequired`):
 
-- The VLAN field is shown only when its `allowedVlans` list is not empty, and is required only when `vlanRequired` is on. A guest without a VLAN is saved without `assignedVlan`.
+- The VLAN field is shown when its `allowedVlans` list is not empty or the guest already has a VLAN, and is required only when `vlanRequired` is on. A guest without a VLAN is saved without `assignedVlan`.
 - The password may only contain the characters ct-radius accepts: letters, digits and the symbols `!@$%&*-_+=?.`. The form names the allowed characters, and generated passwords use only them.
 
 **Keep both places in sync:** the VLAN settings exist in ct-radius' `config.json` (`allowedVlans`, `vlansRequired`) and in the extension's settings (`allowedVlans`, `vlanRequired`). They must match. If they don't, the form can create a guest that ct-radius rejects; the refresh warnings above tell you when this happens.
+
+| `vlansRequired` (server) | `vlanRequired` (extension) | Result for a guest without a VLAN |
+| --- | --- | --- |
+| `true` | on | the form doesn't save it; an older one is rejected, and the refresh warns about it |
+| `true` | off | the form saves it, but ct-radius rejects it, and the refresh warns about it: turn `vlanRequired` on |
+| `false` | on | the form doesn't save it; an older one can log in without a VLAN, and the refresh names it |
+| `false` | off | it can log in without a VLAN, and the refresh names it |
+
+In every combination a guest's VLAN must be in the server's `allowedVlans`. A guest that logs in without a VLAN lands in whatever network the access point uses by default. Unless that network is meant for guests, use the first row: both settings on, and only VLANs that members don't use.

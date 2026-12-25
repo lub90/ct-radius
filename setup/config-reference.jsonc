@@ -112,15 +112,17 @@
     "maxSnapshotAgeSeconds": 3600,
     // Whether VLAN assignment is mandatory for guest users.
     // If true, every guest must have an assigned VLAN or authentication fails.
+    // If false, a guest without a VLAN lands in the network the access point uses by default.
     // REQUIRED
-    "vlansRequired": false,
+    "vlansRequired": true,
     // List of VLAN IDs that guest users are allowed to use.
     // Values must be non-negative integers.
-    // Can be empty.
+    // Use VLANs that members don't use (see vlanMapping above).
+    // Can be empty, but only with vlansRequired: false.
     // OPTIONAL (default: [])
     "allowedVlans": [
-      30,
-      40
+      40,
+      50
     ]
   }
 }

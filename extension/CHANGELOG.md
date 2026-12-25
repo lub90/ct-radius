@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The guest form always shows a guest's stored VLAN and keeps it, also when the settings offer no VLANs (#53).
+
 ## 1.0.1 (2026-12-25)
 
 - Dependencies updated for all open npm advisories (#44): `axios`, and `minimatch`, `glob` and `editorconfig`
