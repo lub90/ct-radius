@@ -167,7 +167,9 @@ describe('saveGuest', () => {
         it.each([new CtHttpError(400), new CtHttpError(404), new CtForbiddenError(), new NotAuthenticatedError(), new CtRateLimitedError(60_000)])('rejects when ChurchTools refused the write (%o)', async (error) => {
             const { store, opened, method } = await prepare();
             vi.spyOn(store, method).mockRejectedValueOnce(error);
+            failReads(store, 2); // also when the guests can't be read afterwards
             await expect(saveGuest(store, guest('guest-b'), opened)).rejects.toBe(error);
+            vi.restoreAllMocks();
             expect(await names(store)).toEqual(['guest-a']);
         });
 

@@ -59,11 +59,11 @@ export async function saveGuest(store: Store, guest: GuestUser, opened: OpenedGu
     if (taken !== null) return { state: 'taken', name: taken };
 
     let written: OpenedGuest | null = null;
-    let writeError: unknown;
     try {
         written = opened ? await store.updateGuest(opened.valueId, guest) : await store.createGuest(guest);
     } catch (e) {
-        writeError = e; // ChurchTools may have stored it all the same, e.g. when only the answer got lost
+        if (refused(e)) throw e;
+        // ChurchTools may have stored it all the same, e.g. when only the answer got lost
     }
 
     // One more try, then give up: undoing without having read could overwrite somebody else's change.
@@ -77,10 +77,8 @@ export async function saveGuest(store: Store, guest: GuestUser, opened: OpenedGu
         const sent = store.guestText(guest);
         const known = new Set(before.map((e) => e.valueId));
         const found = after.find((e) => (opened ? e.valueId === opened.valueId : !known.has(e.valueId)) && sameText(e.raw, sent));
-        if (!found) {
-            if (refused(writeError)) throw writeError;
-            return { state: 'unverified', name: guest.username }; // it may still arrive, or somebody changed it already
-        }
+        // It may still arrive, or somebody changed it already
+        if (!found) return { state: 'unverified', name: guest.username };
         written = found;
     }
     if (ownState(after, written) !== 'same') return { state: 'changedAfterSave' };
