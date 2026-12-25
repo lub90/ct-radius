@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir, devNull } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -109,9 +109,10 @@ for (const [name, workflow, message] of [
   ['only paths of another trigger', "on:\n  pull_request:\n    paths:\n      - 'part/**'\n", /no paths under push/],
   ['an empty list', entries('      # nothing'), /no paths under push/],
   ['an unquoted entry', entries("      - 'other/**'", '      - part/**'), /unsupported entry/],
+  ['text after an entry', entries("      - 'other/**'", "      - 'part/**' # why"), /unsupported entry/],
   ['an entry with other indentation', entries("      - 'other/**'", "        - 'part/**'"), /unsupported entry/],
   // Patterns that mean something else to GitHub than to git, or that git doesn't know.
-  ...['!part/**', '**.txt', '**/b.txt', 'part/*', 'part/a/bb?.txt', 'part/a/b+.txt', 'part/[a]/**', ''].map((pattern) => [
+  ...['!part/**', '**.txt', '**/b.txt', 'part/*', 'part/a/bb?.txt', 'part/a/b+.txt', 'part/[a]/**', 'part/**/b.txt', ''].map((pattern) => [
     `the pattern "${pattern}"`,
     entries("      - 'other/**'", `      - '${pattern}'`),
     /unsupported entry/,
@@ -153,19 +154,22 @@ test('fails when git cannot compare', (t) => {
 });
 
 // The workflows themselves: without these properties a required check never reports, or reports green for a failure.
-const CI = ['scripts/ci-needed.mjs'];
-for (const { part, checks, needed, notNeeded } of [
+const workflowText = (part) => readFileSync(join(HERE, `../.github/workflows/${part}.yml`), 'utf8');
+const lines = (text, pattern) => text.split('\n').filter((line) => pattern.test(line)).map((line) => line.trim());
+// Any of these could turn a failure into a green job, or skip a step.
+const SOFTENERS = /^\s*(?:- )?(?:if|shell|continue-on-error):/;
+
+for (const { part, checks, paths, notNeeded } of [
   {
     part: 'ct-radius',
     checks: { 'ct-radius': 'CHECKS' },
-    needed: [
-      'typescript/src/index.ts',
-      'freeradius-configs/inner-tunnel',
-      'setup/config.json',
-      'docker/Dockerfile',
-      'scripts/contract-config.mjs',
-      'scripts/check-lockfiles.mjs',
-      'extension/src/guests/guestRules.ts',
+    paths: [
+      'typescript/**',
+      'freeradius-configs/**',
+      'setup/**',
+      'docker/**',
+      'scripts/**', // with ci-needed.mjs
+      'extension/src/guests/**',
       'extension/package.json',
       'extension/package-lock.json',
       'extension/tsconfig.json',
@@ -175,22 +179,16 @@ for (const { part, checks, needed, notNeeded } of [
   {
     part: 'docker',
     checks: { image: 'IMAGE', 'compose-login': 'COMPOSE_LOGIN' },
-    needed: [
-      'docker/smoke-test.sh',
-      'setup/docker-compose.yml',
-      '.dockerignore',
-      'typescript/package-lock.json',
-      'freeradius-configs/tests/eapol-lib.sh',
-    ],
+    paths: ['docker/**', 'setup/**', '.dockerignore', 'typescript/**', 'freeradius-configs/**', 'scripts/ci-needed.mjs'],
     notNeeded: ['README.md', 'docs/testing.md', 'extension/src/main.ts', 'scripts/check-private.mjs'],
   },
   {
     part: 'extension',
     checks: { extension: 'CHECKS' },
-    needed: [
-      'extension/src/main.ts',
-      'typescript/src/types/isAllowedString.ts',
-      'typescript/src/core/modules/ct-guests/GuestUser.ts',
+    paths: [
+      'extension/**',
+      'typescript/src/types/**',
+      'typescript/src/core/modules/ct-guests/**',
       'typescript/package.json',
       'typescript/package-lock.json',
       'typescript/tsconfig.json',
@@ -198,11 +196,13 @@ for (const { part, checks, needed, notNeeded } of [
       'scripts/check-lockfiles.mjs',
       'scripts/contract-config.mjs',
       'scripts/contract-config.d.mts',
+      'scripts/ci-needed.mjs',
     ],
     notNeeded: ['README.md', 'docs/testing.md', 'typescript/src/index.ts', 'setup/config.json'],
   },
 ]) {
-  const text = readFileSync(join(HERE, `../.github/workflows/${part}.yml`), 'utf8');
+  const text = workflowText(part);
+  const names = Object.keys(checks);
   const job = (name) => {
     const found = new RegExp(`\n  ${name}:\n((?: {4}.*\n|\n| {2}#.*\n)+)`).exec(text);
     assert.ok(found, `${part}.yml has no job "${name}"`);
@@ -210,10 +210,18 @@ for (const { part, checks, needed, notNeeded } of [
   };
 
   test(`${part}.yml starts on every pull request, also when its base branch changes`, () => {
-    assert.match(text, /\n {2}pull_request:\n {4}types: \[opened, synchronize, reopened, edited\]\n(?! {4})/);
+    const [, trigger] = /\n {2}pull_request:\n((?: {3,}.*\n| *#.*\n|\n)*)/.exec(text);
+    assert.deepEqual(lines(trigger, /^\s*[^\s#]/), ['types: [opened, synchronize, reopened, edited]']);
   });
 
-  for (const path of [...needed, ...CI, `.github/workflows/${part}.yml`]) {
+  // A shorter list would answer "not needed" for a change that can break the checks.
+  test(`${part}.yml: the list has every path the checks read, and each one exists`, () => {
+    const list = [...text.split('\n  pull_request:\n')[0].matchAll(/^ {6}- '(.*)'$/gm)].map((m) => m[1]);
+    for (const path of [...paths, `.github/workflows/${part}.yml`]) assert.ok(list.includes(path), path);
+    for (const path of list) assert.ok(existsSync(join(HERE, '..', path.replace(/\/\*\*$/, ''))), path);
+  });
+
+  for (const path of [paths[0].replace('**', 'sub/file.txt'), `.github/workflows/${part}.yml`, 'scripts/ci-needed.mjs']) {
     test(`${part}.yml: a pull request that changes ${path} needs the checks`, (t) => {
       assert.equal(run(pullRequest(t, { [path]: 'changed' }, { workflow: text })).out, 'needed=true\n');
     });
@@ -230,34 +238,42 @@ for (const { part, checks, needed, notNeeded } of [
     assert.match(changes, /\n {10}persist-credentials: false\n {10}fetch-depth: 2\n/);
     const step = `\n        id: needed\n        run: node scripts/ci-needed.mjs .github/workflows/${part}.yml >> "$GITHUB_OUTPUT"\n`;
     assert.ok(changes.includes(step));
-    assert.doesNotMatch(changes, /\bif:/);
-    for (const check of Object.keys(checks)) {
-      assert.match(job(check), /^ {4}(?:name: .*\n {4})?needs: changes\n {4}if: needs\.changes\.outputs\.needed == 'true'\n/, check);
+    for (const check of names) {
+      assert.ok(job(check).startsWith("    needs: changes\n    if: needs.changes.outputs.needed == 'true'\n"), check);
     }
   });
 
-  test(`${part}.yml: no job or step may fail without failing its job`, () => {
-    assert.doesNotMatch(text, /continue-on-error/);
+  test(`${part}.yml: no step is skipped, and no failure is hidden`, () => {
+    const conditions = [...names.map(() => "if: needs.changes.outputs.needed == 'true'"), 'if: always()'];
+    assert.deepEqual(lines(text, SOFTENERS), conditions);
+  });
+
+  test(`${part}.yml: only its own newer run cancels a run`, () => {
+    assert.ok(text.includes(`\nconcurrency:\n  group: ${part}-\${{ github.ref }}\n  cancel-in-progress: true\n`));
   });
 
   test(`${part}.yml: the closing job knows every other job`, () => {
     const jobs = [...text.split('\njobs:\n')[1].matchAll(/^ {2}([\w-]+):/gm)].map((m) => m[1]);
-    assert.deepEqual(jobs, ['changes', ...Object.keys(checks), `${part}-ok`]);
+    assert.deepEqual(jobs, ['changes', ...names, `${part}-ok`]);
   });
 
   test(`${part}.yml: the closing job always reports, green only when all checks passed or weren't needed`, () => {
     const closing = job(`${part}-ok`);
-    const names = Object.keys(checks);
-    assert.ok(closing.startsWith(`    name: ${part} ok\n    needs: [changes, ${names.join(', ')}]\n    if: always()\n`));
     const values = Object.entries(checks).map(([name, key]) => `          ${key}: \${{ needs.${name}.result }}\n`);
-    const step = `
+    const head = `    name: ${part} ok
+    needs: [changes, ${names.join(', ')}]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checks passed or not needed
         env:
           CHANGES: \${{ needs.changes.result }}
           NEEDED: \${{ needs.changes.outputs.needed }}
 ${values.join('')}        run: |
 `;
-    assert.ok(closing.includes(step));
-    const script = /\n {8}run: \|\n((?: {10}.*\n?)+)/.exec(closing)[1];
+    assert.equal(closing.slice(0, head.length), head);
+    const script = closing.slice(head.length);
+    assert.match(script, /^(?: {10}.*\n)+$/); // nothing after the script
     assert.doesNotMatch(script, /\$\{\{/); // values reach the shell only through env
     const results = ['success', 'failure', 'cancelled', 'skipped'];
     let combinations = [[]];
@@ -276,9 +292,16 @@ ${values.join('')}        run: |
   });
 }
 
+// Its two jobs are required checks as well, and it runs these tests.
+test('secrets.yml runs on every push and pull request, with the names of the required checks', () => {
+  const text = workflowText('secrets');
+  assert.ok(text.includes('\non:\n  push:\n  pull_request:\n\n'));
+  assert.deepEqual(lines(text, /^ {4}name:/), ['name: secret scan (gitleaks)', 'name: privacy check']);
+  assert.deepEqual(lines(text, SOFTENERS), []);
+});
+
 test('secrets.yml runs every test file of scripts/', () => {
-  const text = readFileSync(join(HERE, '../.github/workflows/secrets.yml'), 'utf8');
-  const [, named] = /\n {8}run: node --test (.*)\n/.exec(text);
+  const [, named] = /\n {8}run: node --test (.*)\n/.exec(workflowText('secrets'));
   const files = readdirSync(HERE).filter((name) => name.endsWith('.test.mjs'));
   assert.deepEqual(named.split(' ').sort(), files.map((name) => `scripts/${name}`).sort());
 });
