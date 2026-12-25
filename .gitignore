@@ -9,3 +9,7 @@ typescript/tests/contract/.cache/
 typescript/tests/contract/fixtures/
 .superpowers/
 /contract.local.json
+.worktrees/
+.claude/settings.local.json
+CLAUDE.local.md
+docs/threat-model/open-gaps.private.md
