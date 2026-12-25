@@ -137,4 +137,19 @@ describe("CtGuestsModule with the snapshot cache", () => {
     await mod.refresh();
     expect(state.fetches).toBe(1);
   });
+
+  it("hands on a guest's end date, with and without a VLAN, and none for a permanent guest", async () => {
+    const value = (o: object) => ({ id: 1, value: JSON.stringify({ password: "pw", ...o }) });
+    const to = "2099-12-31T00:00:00.000Z";
+    const { client } = makeClient([
+      value({ username: "a", valid: { from: "2025-01-01", to } }),
+      value({ username: "b", valid: { from: "2025-01-01", to }, assignedVlan: 0 }),
+      value({ username: "c", valid: { from: "2025-01-01", to: null } })
+    ]);
+    const mod = new CtGuestsModule(client, { ...cfg(), allowedVlans: [0] }, logger());
+    const until = async (username: string) => ((await mod.authorize({ username } as any)) as ChallengeResponse).validUntil;
+    expect(await until("a")).toEqual(new Date(to));
+    expect(await until("b")).toEqual(new Date(to));
+    expect(await until("c")).toBeUndefined();
+  });
 });

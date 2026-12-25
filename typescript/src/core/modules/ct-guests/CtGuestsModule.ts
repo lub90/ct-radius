@@ -133,15 +133,10 @@ export class CtGuestsModule implements AuthModule {
       }
 
       // User is valid - return Challenge response with password
-      if (guestUser.assignedVlan !== undefined) {
-        return new ChallengeResponse(guestUser.password, {
-          tunnelType: 13,
-          tunnelMediumType: 6,
-          tunnelPrivateGroupId: guestUser.assignedVlan,
-        });
-      } else {
-        return new ChallengeResponse(guestUser.password);
-      }
+      const vlan = guestUser.assignedVlan === undefined
+        ? undefined
+        : { tunnelType: 13, tunnelMediumType: 6, tunnelPrivateGroupId: guestUser.assignedVlan };
+      return new ChallengeResponse(guestUser.password, vlan, guestUser.valid.to ?? undefined);
 
     } catch (error) {
 

@@ -23,6 +23,10 @@ const BaseSchema = z.object({
 
   allowRequestedVlan: z.boolean(),
   vlanSeparator: z.string().min(1),
+  // Session-Timeout of an accept: the device logs in again after it. 0: none (a guest's end date still counts)
+  sessionTimeoutSeconds: z.number().int()
+    .refine((s) => s === 0 || (s >= 900 && s <= 2_592_000), { message: "must be 0 (off) or between 900 and 2592000" })
+    .default(14_400),
   modules: z.array(z.enum(allowedModules as [string, ...string[]])).min(0),
 });
 

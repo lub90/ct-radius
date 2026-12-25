@@ -89,7 +89,7 @@ Guests are created in the list under "WLAN-Gäste"; the guest form offers perman
 
 See the [extension's changelog](../extension/CHANGELOG.md#known-limitations).
 
-Note: FreeRADIUS caches a successful answer per username for 15 minutes (see the answer cache in [ct-groups](ct-groups.md)). A guest past their end date can therefore still connect for up to 15 minutes after their last successful login (see [How long changes take](ct-groups.md#how-long-changes-take)); restart the container to drop all cached answers immediately.
+Note: FreeRADIUS caches a successful answer per username for 15 minutes (see the answer cache in [ct-groups](ct-groups.md)). A deleted guest can therefore still connect for up to 15 minutes after their last successful login (see [How long changes take](ct-groups.md#how-long-changes-take)); restart the container to drop all cached answers immediately.
 
 ## Usernames
 
@@ -106,7 +106,7 @@ The guest list is reloaded every 15 minutes by the refresh job; a login never lo
 | Validity (`valid.from`/`valid.to`) changed | up to 15 min (refresh job), or at once with `refresh-now.sh` |
 | Guest deleted | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
 
-Guests past their end date can still connect for up to 15 minutes after their last successful login (FreeRADIUS' answer cache). See the [full table](ct-groups.md#how-long-changes-take).
+The end date itself needs no waiting: the cached answer and the session of a guest end with it, if the access point follows `Session-Timeout` (see [Session length](setup.md#session-length)). A new end date, a deletion or a new password reaches a connected device when its session ends, after 4 hours by default. See the [full table](ct-groups.md#how-long-changes-take).
 
 ## Permanent access
 

@@ -11,6 +11,10 @@
   // Character used to separate the username from the requested VLAN if allowRequestedVlan is set to true
   // REQUIRED (AppConfigSchema.vlanSeparator)
   "vlanSeparator": "#",
+  // Seconds until a connected device has to log in again (Session-Timeout of the accept): 900 to 2592000 (30 days), or 0
+  // for no limit. A guest with an end date never gets more than the time until then, also with 0.
+  // OPTIONAL (AppConfigSchema.sessionTimeoutSeconds) - default 14400 (4 hours)
+  "sessionTimeoutSeconds": 14400,
   // Enabled modules to retrieve the user's cleartext password and check the VLAN access
   // Module names must match keys in the module registry
   // REQUIRED (AppConfigSchema.modules)

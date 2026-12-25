@@ -64,7 +64,7 @@ Below is a complete example configuration for the `ct-groups` module:
 
 ## How long changes take
 
-Changes in ChurchTools reach the WiFi with these delays:
+Changes in ChurchTools reach the WiFi with these delays. They count for the next login; a device that is already connected logs in again when its session ends, after 4 hours by default (`sessionTimeoutSeconds`, see [Session length](./setup.md#session-length)):
 
 | Change | Takes effect |
 | --- | --- |
@@ -79,6 +79,8 @@ Changes in ChurchTools reach the WiFi with these delays:
 | Group added to or removed from `wifiAccessGroups`/`vlanMapping` in `config.json` | at the next login (the list is reloaded when the configured groups change) |
 | Guest deleted | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
 | A configured group deleted in ChurchTools | at the next refresh its members lose access; an `error` naming the group ID is logged |
+
+So with the default a person removed in ChurchTools is off the WiFi after about 4.5 hours at the latest: 15 minutes refresh, 15 minutes answer cache, 4 hours session. To cut a device off at once, restart the container (it drops the cached answers) after `refresh-now.sh` and disconnect the device in your access point's management.
 
 ## How the data is loaded
 
@@ -123,9 +125,9 @@ An unclear answer is never treated as "no password" silently; check the log if a
 
 ### Answer cache in FreeRADIUS
 
-ct-radius runs once per login. To make handovers between access points fast, FreeRADIUS keeps the answer (the cleartext password and the VLAN attributes) in memory for **15 minutes** per username. ct-radius itself caches no passwords (no file or database). Consequences:
+ct-radius runs once per login. To make handovers between access points fast, FreeRADIUS keeps the answer (the cleartext password, the VLAN attributes and the session limits) in memory for **15 minutes** per username, for a guest at most until the end date. ct-radius itself caches no passwords (no file or database). Consequences:
 
-- A person removed from the WiFi groups or from ChurchTools, or a guest past their end date, can still connect for some time after their last successful login (plus the delay of the refresh job, see [How long changes take](#how-long-changes-take)).
+- A person removed from the WiFi groups or from ChurchTools, can still connect for some time after their last successful login (plus the delay of the refresh job, see [How long changes take](#how-long-changes-take)).
 - After a password change (e.g. after a leak or an admin reset) the old password keeps working for a while (see [How long changes take](#how-long-changes-take)), unless someone logs in with the new one. Restart the container (FreeRADIUS) to drop all cached answers immediately.
 - A wrong password clears that user's cache entry and costs one ct-radius run. Anyone who knows a username can force such runs (each reject still waits for the `reject_delay`).
 - The cache is empty after a restart of FreeRADIUS (the container).

@@ -158,7 +158,7 @@ export async function startFakeServices(dirArg: string): Promise<FakeServices> {
   const guest = (username: string, password: string, fromMs: number, toMs: number, assignedVlan: number) =>
     JSON.stringify({ username, password, valid: { from: new Date(now + fromMs).toISOString(), to: new Date(now + toMs).toISOString() }, assignedVlan, comment: "e2e" });
   ct.setValues(EXTENSION_MODULE_ID, 71, [
-    { id: 711, value: guest(users.guestValid.username, secrets.guestPassword1, -DAY_MS, DAY_MS, GUEST_VLAN) },
+    { id: 711, value: guest(users.guestValid.username, secrets.guestPassword1, -DAY_MS, DAY_MS / 24, GUEST_VLAN) },
     { id: 712, value: guest(users.guestExpired.username, secrets.guestPassword2, -10 * DAY_MS, -DAY_MS, GUEST_VLAN) },
     { id: 713, value: guest(users.guestVlanNotAllowed.username, secrets.guestPassword3, -DAY_MS, DAY_MS, GUEST_VLAN_NOT_ALLOWED) }
   ]);

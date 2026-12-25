@@ -268,6 +268,7 @@ As shown above, the core ct-radius configuration only requires a few essential s
 
 - **allowRequestedVlan**: Enables users to request a specific VLAN by appending it to their username.
 - **vlanSeparator**: Defines the character used to separate the username from the requested VLAN. For example, `username#110` requests VLAN `110` for user `username`. This setting is only relevant when `allowRequestedVlan` is `true`.
+- **sessionTimeoutSeconds** (optional, default `14400`): Seconds until a connected device has to log in again, see [Session length](#session-length). `900` to `2592000`, or `0` for no limit.
 - **modules**: A list of active modules. Each module is responsible for validating a username, optionally assigning a VLAN ID, and providing the cleartext password required for the MSCHAPv2 challenge–response mechanism.  
   If a module does not recognize a username, the request is passed to the next module in the list. If no module can handle the username, the authentication request is rejected. Modules are evaluated in the order they appear in this array.
 
@@ -451,5 +452,16 @@ Integration of ct-radius into your existing infrastructure depends on the hardwa
 
 - 📡 **Ubiquiti hardware**  
   For Ubiquiti UniFi or related devices, you can follow the [official Ubiquiti tutorial](https://help.ui.com/hc/en-us/articles/360015268353-Configuring-a-RADIUS-Server-in-UniFi) on setting up WPA Enterprise with RADIUS.
+
+### Session length
+
+Every accept carries `Session-Timeout` (4 hours by default, `sessionTimeoutSeconds` in `config.json`) and `Termination-Action = RADIUS-Request`. When the time is up, the access point has the device log in again in the background; the user notices nothing if the login still succeeds. This way a removed person, a deleted guest or a changed VLAN reaches devices that stay connected. A guest never gets more than the time until the end date.
+
+Two things to check on your access points or switches:
+
+- **They have to follow the RADIUS attribute.** Many do so by default; on some it is an option of the WLAN or port (often called "session timeout", "reauthentication" or "AAA override"). If the hardware ignores it, set a reauthentication interval there.
+- **Test it once**: set `sessionTimeoutSeconds` to `900`, connect a device and look for a second login of it in `radius.log` or in the access point's log after 15 minutes. FreeRADIUS answers it from its answer cache or with a new ct-radius run.
+
+A shorter time takes effect sooner but costs more logins, and **while the ct-pass-store backend is down, a member whose session ends can't log in again**. `0` sends no limit (only guests with an end date get one).
 
 *More hardware vendors will be added in the near future as soon as we have verified, working tutorials...*

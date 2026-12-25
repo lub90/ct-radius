@@ -2,6 +2,15 @@
 
 The ct-radius server. The ChurchTools extension has its own changelog: [extension/CHANGELOG.md](extension/CHANGELOG.md).
 
+## Unreleased
+
+### Changed
+
+- **Devices log in again every 4 hours** (#54): every accept carries `Session-Timeout` and `Termination-Action`, so
+  changes in ChurchTools also reach devices that stay connected. The new optional setting `sessionTimeoutSeconds`
+  changes the time (`0`: no limit). A guest's session and cached answer end with the end date. Check that your access
+  points follow the attribute: [Session length](docs/setup.md#session-length).
+
 ## 1.1.1 (2026-12-25)
 
 **Check your `config.json` before the update**: a config with unknown or removed keys is now refused, and then no WiFi

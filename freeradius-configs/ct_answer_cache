@@ -1,5 +1,6 @@
 # CtRADIUS: remembers a successful ct-radius answer for 15 minutes, so repeat logins and
-# handovers between access points need no ct-radius run. Only successful answers are stored.
+# handovers between access points need no ct-radius run. Only successful answers are stored. inner-tunnel shortens
+# the entry of a guest whose end date is closer (Cache-TTL).
 cache ct_answer_cache {
     driver = "rlm_cache_rbtree"
     key = "%{User-Name}"
@@ -10,5 +11,7 @@ cache ct_answer_cache {
         &control:Ct-Tunnel-Type := &control:Ct-Tunnel-Type
         &control:Ct-Tunnel-Medium-Type := &control:Ct-Tunnel-Medium-Type
         &control:Ct-Tunnel-Private-Group-Id := &control:Ct-Tunnel-Private-Group-Id
+        &control:Ct-Valid-Until := &control:Ct-Valid-Until
+        &control:Ct-Session-Timeout := &control:Ct-Session-Timeout
     }
 }

@@ -3,7 +3,7 @@ import pino from "pino";
 import { CtAuthProvider } from "../../../src/core/CtAuthProvider.js";
 import { Config } from "../../../src/core/Config.js";
 import { moduleRegistry } from "../../../src/core/ModuleRegistry.js";
-import { RejectResponse } from "../../../src/types/RadiusResponse.js";
+import { ChallengeResponse, RejectResponse } from "../../../src/types/RadiusResponse.js";
 
 // ----------------------
 // Mocks
@@ -36,12 +36,13 @@ import { startLoginBudget } from "../../../src/core/cache/LoginRefreshLimits.js"
 const fakeLogger = pino({ level: "silent" });
 
 // Helper: create provider with injected config + modules
-function createProviderWithModules(moduleFactories) {
+function createProviderWithModules(moduleFactories, extra = {}) {
     (Config as any).mockImplementation(function () {
         return {
             get: vi.fn().mockReturnValue({
                 allowRequestedVlan: false,
                 vlanSeparator: "#",
+                ...extra,
                 modules: Object.keys(moduleFactories),
                 backendConfig: {
                     serverUrl: "https://example.com",
@@ -325,4 +326,10 @@ describe("CtAuthProvider.authorize", () => {
     });
 
 
+
+    it.each([[14400, ["Ct-Session-Timeout := 14400"]], [0, []]])("limits an accepted session to sessionTimeoutSeconds (%i)", async (sessionTimeoutSeconds, lines) => {
+        const mod = { authorize: vi.fn(async () => new ChallengeResponse("GoodPass123!")) };
+        const provider = createProviderWithModules({ A: () => mod }, { sessionTimeoutSeconds });
+        expect(String(await provider.authorize("john")).split("\n").slice(1)).toEqual(lines);
+    });
 });

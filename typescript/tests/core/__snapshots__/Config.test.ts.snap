@@ -35,6 +35,7 @@ exports[`Config validation using fixtures > config + env combined > should load 
   "modules": [
     "ct-groups",
   ],
+  "sessionTimeoutSeconds": 14400,
   "vlanSeparator": "#",
 }
 `;
@@ -74,6 +75,7 @@ exports[`Config validation using fixtures > valid configs > valid config fixture
   "modules": [
     "ct-groups",
   ],
+  "sessionTimeoutSeconds": 14400,
   "vlanSeparator": "#",
 }
 `;
@@ -110,6 +112,7 @@ exports[`Config validation using fixtures > valid configs > valid config fixture
   "modules": [
     "ct-groups",
   ],
+  "sessionTimeoutSeconds": 14400,
   "vlanSeparator": "#",
 }
 `;
@@ -141,6 +144,7 @@ exports[`Config validation using fixtures > valid configs > valid config fixture
   "modules": [
     "ct-groups",
   ],
+  "sessionTimeoutSeconds": 14400,
   "vlanSeparator": "#",
 }
 `;
@@ -181,6 +185,7 @@ exports[`Config validation using fixtures > valid configs > valid config fixture
   "modules": [
     "ct-groups",
   ],
+  "sessionTimeoutSeconds": 14400,
   "vlanSeparator": "#",
 }
 `;

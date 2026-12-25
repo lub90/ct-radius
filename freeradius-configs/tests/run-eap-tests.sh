@@ -2,8 +2,8 @@
 # Runs FreeRADIUS locally with the real freeradius-configs and checks the login scenarios with
 # eapol_test (PEAP / MSCHAPv2). Never contacts ChurchTools or any backend.
 #
-#   run-eap-tests.sh          12 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
-#   run-eap-tests.sh --real   11 scenarios against the real, freshly built ct-radius (typescript/dist) and local
+#   run-eap-tests.sh          21 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
+#   run-eap-tests.sh --real   12 scenarios against the real, freshly built ct-radius (typescript/dist) and local
 #                             fakes of ChurchTools and the ct-pass-store backend (typescript/tests/e2e/fakeServices.ts),
 #                             then the exec time limit and the secret-in-log guard
 set -u
@@ -164,6 +164,7 @@ if [ "$MODE" = fake ]; then
     printf 'OK   %2s  %-8s %-7s calls=%s vlan=%s\n' "$nr" "$mode" "$expect" "$n" "$vlan"
   }
 
+  rm -f "$CACHE/session"
   P1='Test1234!pass'; P2='NewPass5678!x'
   scenario 1  ok      "$P1" "$P1"              SUCCESS 1 42
   scenario 2  ok      "$P1" "$P1"              SUCCESS 0 42
@@ -179,7 +180,32 @@ if [ "$MODE" = fake ]; then
   # VLAN 0 must reach the Access-Accept; a new password forces a cache miss
   P3='Vlan0Pass9012!z'
   scenario 12 vlan0   "$P3" "$P3"              SUCCESS 1 0
-  echo "All 12 scenarios passed."
+  check_session 12 -
+
+  # Session limits; $1 seconds of the setting, $2 seconds until the guest's end (or "-")
+  session() {
+    { echo "Ct-Session-Timeout := $1"; [ "$2" = "-" ] || echo "Ct-Valid-Until := $(( $(date +%s) + $2 ))"; } > "$CACHE/session"
+  }
+  P4='SessionPass1!a'; session 14400 -
+  scenario 13 ok      "$P4" "$P4"              SUCCESS 1 42; check_session 13 14400
+  scenario 14 ok      "$P4" "$P4"              SUCCESS 0 42; check_session 14 14400
+  # A guest close to the end: the time left, also from the cache, whose entry ends with it (the ttl here is 6 s)
+  P5='SessionPass2!b'; session 14400 5
+  scenario 15 ok      "$P5" "$P5"              SUCCESS 1 42; check_session 15 3 5
+  scenario 16 ok      "$P5" "$P5"              SUCCESS 0 42 2; check_session 16 1 3
+  session 14400 -
+  scenario 17 ok      "$P5" "$P5"              SUCCESS 1 42 4; check_session 17 14400
+  # The end has passed (an answer that took too long): no accept, nothing stored
+  P6='SessionPass3!c'; session 14400 0
+  scenario 18 ok      "$P6" "$P6"              FAILURE 1 -
+  scenario 19 ok      "$P6" "$P6"              FAILURE 1 -
+  # An end further away than the session doesn't shorten it; one after 2106 is the largest 32-bit value
+  P7='SessionPass4!d'; printf 'Ct-Session-Timeout := 900\nCt-Valid-Until := 4294967295\n' > "$CACHE/session"
+  scenario 20 ok      "$P7" "$P7"              SUCCESS 1 42; check_session 20 900
+  # After a password change the retry takes the new answer's limits, not the cached ones
+  P8='SessionPass5!e'; rm -f "$CACHE/session"
+  scenario 21 ok      "$P8" "$P8"              SUCCESS 1 42; check_session 21 -
+  echo "All 21 scenarios passed."
   exit 0
 fi
 
@@ -235,7 +261,7 @@ MAX_AGE="$(jget "$RUN/seed.json" snapshotMaxAgeSeconds)"
 PW_ANNA="$(secret annaPassword)"; PW_BEN="$(secret benPassword)"; PW_ANNA_NEW="$(secret annaPasswordChanged)"
 PW_G1="$(secret guestPassword1)"; PW_G2="$(secret guestPassword2)"; PW_G3="$(secret guestPassword3)"
 
-begin; login "$ANNA" "$PW_ANNA"; check_login 1 SUCCESS "$MEMBER_VLAN"
+begin; login "$ANNA" "$PW_ANNA"; check_login 1 SUCCESS "$MEMBER_VLAN"; check_session 1 14400
 finish 1 1 "member accepted with VLAN $MEMBER_VLAN"
 
 begin; login "$BEN" "$PW_BEN"; check_login 2 SUCCESS -
@@ -244,7 +270,7 @@ finish 2 1 "member without VLAN accepted, no Tunnel attributes"
 begin; login "$ANNA" 'WrongPassword1!'; check_login 3 FAILURE -
 finish 3 1 "wrong password rejected"
 
-begin; login "$G1" "$PW_G1"; check_login 4 SUCCESS "$GUEST_VLAN"
+begin; login "$G1" "$PW_G1"; check_login 4 SUCCESS "$GUEST_VLAN"; check_session 4 3000 3600
 finish 4 1 "guest accepted with VLAN $GUEST_VLAN"
 
 # 5: unknown names never load ChurchTools (both snapshots are current after scenarios 1 and 4): a member-like name twice,
