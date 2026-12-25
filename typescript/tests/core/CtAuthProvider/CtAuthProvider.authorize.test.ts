@@ -354,4 +354,11 @@ describe("CtAuthProvider.authorize", () => {
         const account = createHash("sha256").update("john").digest("hex");
         expect(String(await provider.authorize("john"))).toBe(`Auth-Type := Reject\nCt-Rejected := 1\nCt-Account := "${account}"`);
     });
+
+    it("sessionTimeoutSeconds isn't taken for an unlisted module block", () => {
+        const warn = vi.spyOn(fakeLogger, "warn");
+        createProviderWithModules({ A: () => ({ authorize: vi.fn() }) }, { sessionTimeoutSeconds: 14400 });
+        expect(warn).not.toHaveBeenCalled();
+        warn.mockRestore();
+    });
 });

@@ -8,7 +8,7 @@
   5 minutes for unknown devices; devices that logged in with the name in the last 24 hours still get in.
 - Counted: wrong passwords and real rejects. ct-radius marks those with `Ct-Rejected`; technical failures carry no mark.
   Malformed usernames are real rejects and end with exit code 0 (FreeRADIUS ignores the output of other codes).
-- A login during a pause is rejected without a ct-radius run and doesn't extend it. A success clears the device's count.
+- A login during a pause is rejected without a ct-radius run and doesn't extend it, nor do failures of a known device. A success clears the device's count.
 - Without a `Calling-Station-Id` only the limit per name applies.
 - At most 8 requests at a time (`max_servers = 8`). Memory and process limits for `ct-radius-server` in compose.
 - Counters in memory, fixed values, no setting in `config.json`.
@@ -25,4 +25,6 @@
 
 - Logins with ever new names and device IDs are only slowed down by the number of requests at a time.
 - Failures at exactly the same time can be counted as one, at most 8.
+- The device ID isn't authenticated: failed logins sent with a known device's ID pause that device, too.
+- A pause isn't logged; `docs/setup.md` says how to recognize one.
 - A device with an old stored password waits up to 5 minutes after the correction.

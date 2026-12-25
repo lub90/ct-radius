@@ -156,6 +156,12 @@ describe("committed config files", () => {
     }
   });
 
+  it("setup/docker-compose.yml limits the memory and the processes of ct-radius-server", () => {
+    const service = read(path.join(setupDir, "docker-compose.yml")).split(/^ {2}(?=\S)/m).find((s) => s.startsWith("ct-radius-server:"))!;
+    expect(service).toMatch(/^ {4}mem_limit: 1g$/m);
+    expect(service).toMatch(/^ {4}pids_limit: 300$/m);
+  });
+
   it("setup/docker-compose.yml has no inline secret", () => {
     const { envNames } = collectSecretNames();
     const lines = read(path.join(setupDir, "docker-compose.yml")).split("\n");

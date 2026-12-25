@@ -2,8 +2,8 @@
 # Runs FreeRADIUS locally with the real freeradius-configs and checks the login scenarios with
 # eapol_test (PEAP / MSCHAPv2). Never contacts ChurchTools or any backend.
 #
-#   run-eap-tests.sh          28 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
-#   run-eap-tests.sh --real   12 scenarios against the real, freshly built ct-radius (typescript/dist) and local
+#   run-eap-tests.sh          32 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
+#   run-eap-tests.sh --real   13 scenarios against the real, freshly built ct-radius (typescript/dist) and local
 #                             fakes of ChurchTools and the ct-pass-store backend (typescript/tests/e2e/fakeServices.ts),
 #                             then the exec time limit and the secret-in-log guard
 set -u
@@ -54,6 +54,8 @@ if [ -f "$REPO/freeradius-configs/ct_answer_cache" ]; then
 fi
 cp "$REPO/freeradius-configs/ct_login_counters" "$RADDB/mods-enabled/ct_login_counters"
 cp "$REPO/freeradius-configs/ct_login_limits" "$RADDB/policy.d/ct_login_limits"
+# No waiting time for each reject
+sed -i -E 's/^(\s*reject_delay = )1$/\10/' "$RADDB/radiusd.conf"
 # The same change of radiusd.conf as in docker/Dockerfile
 sed -i -E 's/^(\s*max_servers = )[0-9]+$/\18/' "$RADDB/radiusd.conf"
 grep -qE '^\s*max_servers = 8$' "$RADDB/radiusd.conf" || { echo "max_servers was not set"; exit 2; }
@@ -82,7 +84,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# 3) Point the exec line at the fake ct-radius or at the real one, shorten the cache TTL to 6 s
+# 3) Point the exec line at the fake ct-radius or at the real one, shorten the cache TTL to 12 s (real: 6 s)
 EXEC_PATTERN='/usr/bin/node /ct-radius/dist/index.js --log [^ ]+ --config [^ ]+ --env [^ ]+'
 if [ "$MODE" = fake ]; then
   EXEC_CMD="$HERE/fake-ct-radius.sh"
@@ -123,24 +125,29 @@ if grep -q '/ct-radius/dist/index.js' "$RADDB/sites-enabled/inner-tunnel" \
   echo "The exec line in inner-tunnel was not replaced twice; did its format change?"; exit 2
 fi
 if [ -f "$RADDB/mods-enabled/ct_answer_cache" ]; then
-  sed -i -E 's/^(\s*ttl = )[0-9]+/\16/' "$RADDB/mods-enabled/ct_answer_cache"
+  # inner-tunnel shortens an entry only below the cache's own ttl
+  ttl="$(sed -nE 's/^\s*ttl = ([0-9]+)$/\1/p' "$RADDB/mods-enabled/ct_answer_cache")"
+  grep -qF "if (&control:Tmp-Integer-0 < $ttl) {" "$RADDB/sites-enabled/inner-tunnel" \
+    || { echo "inner-tunnel compares with another value than the ttl ($ttl) of ct_answer_cache"; exit 2; }
+  sed -i -E "s/^(\s*ttl = )[0-9]+/\1$([ "$MODE" = fake ] && echo 12 || echo 6)/" "$RADDB/mods-enabled/ct_answer_cache"
 fi
 
-# Fake mode: a pause after failed logins of 12 s instead of 5 minutes
-PAUSE=12
+# Fake mode: a pause after failed logins of 20 s instead of 5 minutes
+PAUSE=20
 if [ "$MODE" = fake ]; then
   sed -i "s/&Cache-TTL := -300$/\&Cache-TTL := -$PAUSE/" "$RADDB/policy.d/ct_login_limits"
   [ "$(grep -c "&Cache-TTL := -$PAUSE$" "$RADDB/policy.d/ct_login_limits")" -eq 2 ] || { echo "the pause was not replaced twice"; exit 2; }
+  grep -q '&Cache-TTL := -86400$' "$RADDB/policy.d/ct_login_limits" || { echo "a device is not known for 24 hours"; exit 2; }
   # eapol_test always sends a Calling-Station-Id: drop the one of this device, as if the access point sent none
   NO_ID='02:00:00:00:00:ff'
   sed -i '0,/^        filter_username$/s//        if (\&Calling-Station-Id == "02-00-00-00-00-FF") {\n            update request {\n                \&Calling-Station-Id !* ANY\n            }\n        }\n        filter_username/' "$RADDB/sites-enabled/default"
   grep -q '02-00-00-00-00-FF' "$RADDB/sites-enabled/default" || { echo "the test device without an ID was not added"; exit 2; }
 fi
 
-# 4) Start the server. The real run logs as in production (no debug output): FreeRADIUS' debug log shows
+# 4) Start the server. The fake run logs debug output like -X, but keeps the threads. The real run logs as in production (no debug output): FreeRADIUS' debug log shows
 #    ct-radius' answer, the cleartext password, and its log is searched for secrets below.
 : > "$CACHE/server.log"
-if [ "$MODE" = fake ]; then FR_LOG=(-X); else FR_LOG=(-f -l "$CACHE/server.log"); fi
+if [ "$MODE" = fake ]; then FR_LOG=(-fxx -l "$CACHE/server.log"); else FR_LOG=(-f -l "$CACHE/server.log"); fi
 LD_LIBRARY_PATH="$ROOT/usr/lib/freeradius" CT_RADIUS_PRIVATE_SERVER_KEY_PWD=spikepw \
   "$ROOT/usr/sbin/freeradius" "${FR_LOG[@]}" -D "$ROOT/usr/share/freeradius" -d "$RADDB" >> "$CACHE/server.log" 2>&1 &
 SERVER_PID=$!
@@ -188,10 +195,10 @@ if [ "$MODE" = fake ]; then
   scenario 4  ok      "$P1" "$P1"              SUCCESS 1 42
   scenario 5  ok      "$P2" "$P2"              SUCCESS 1 42
   scenario 6  ok      "$P2" "$P2"              SUCCESS 0 42
-  scenario 7  reject  "$P2" "$P2"              FAILURE 1 -  7
+  scenario 7  reject  "$P2" "$P2"              FAILURE 1 -  13
   scenario 8  reject  "$P2" "$P2"              FAILURE 1 -
   scenario 9  error   "$P2" "$P2"              FAILURE 1 -
-  scenario 10 novlan  "$P2" "$P2"              SUCCESS 1 -  7
+  scenario 10 novlan  "$P2" "$P2"              SUCCESS 1 -  13
   scenario 11 ok      "$P2" "$P2"              SUCCESS 0 -
   # VLAN 0 must reach the Access-Accept; a new password forces a cache miss
   P3='Vlan0Pass9012!z'
@@ -205,14 +212,15 @@ if [ "$MODE" = fake ]; then
   P4='SessionPass1!a'; session 14400 -
   scenario 13 ok      "$P4" "$P4"              SUCCESS 1 42; check_session 13 14400
   scenario 14 ok      "$P4" "$P4"              SUCCESS 0 42; check_session 14 14400
-  # A guest close to the end: the time left, also from the cache, whose entry ends with it (the ttl here is 6 s)
+  # A guest close to the end: the time left, also from the cache, whose entry ends with it (the ttl here is 12 s)
   P5='SessionPass2!b'; session 14400 5
   scenario 15 ok      "$P5" "$P5"              SUCCESS 1 42; check_session 15 3 5
   scenario 16 ok      "$P5" "$P5"              SUCCESS 0 42 2; check_session 16 1 3
   session 14400 -
   scenario 17 ok      "$P5" "$P5"              SUCCESS 1 42 4; check_session 17 14400
   # The end has passed (an answer that took too long): no accept, nothing stored
-  P6='SessionPass3!c'; session 14400 0
+  P6='SessionPass3!c'
+  now=$(date +%s); while [ "$(date +%s)" = "$now" ]; do sleep 0.02; done; session 14400 0 # early in a second: the end is now
   scenario 18 ok      "$P6" "$P6"              FAILURE 1 -
   scenario 19 ok      "$P6" "$P6"              FAILURE 1 -
   # An end further away than the session doesn't shorten it; one after 2106 is the largest 32-bit value
@@ -221,103 +229,158 @@ if [ "$MODE" = fake ]; then
   # After a password change the retry takes the new answer's limits, not the cached ones
   P8='SessionPass5!e'; rm -f "$CACHE/session"
   scenario 21 ok      "$P8" "$P8"              SUCCESS 1 42; check_session 21 -
+  # A guest with an end becomes permanent and gets a new password: the old end is gone, too
+  P9='SessionPass6!f'; session 14400 10
+  scenario 22 ok      "$P9" "$P9"              SUCCESS 1 42; check_session 22 8 10
+  P10='SessionPass7!g'; session 14400 -
+  scenario 23 ok      "$P10" "$P10"            SUCCESS 1 42; check_session 23 14400
 
   # Limits of failed logins. Each scenario has its own user (users/<name>/ for the fake), so they run in parallel.
   RIGHT='LimitPass1!f'; WRONG='LimitPass2!g'
-  user() { # $1 nr, $2 name, $3 mode
-    NR="$1"; NAME="$2"; DIR="$CACHE/users/$2"
-    mkdir -p "$DIR"; echo "$3" > "$DIR/mode"; printf '%s' "$RIGHT" > "$DIR/pw"; : > "$DIR/calls.log"
+  NR=0; NAME=""; DIR=""
+  user() { # $1 name, $2 mode; makes it the user of the next attempts
+    NAME="$1"; DIR="$CACHE/users/$1"
+    [ -d "$DIR" ] || { mkdir -p "$DIR"; printf '%s' "$RIGHT" > "$DIR/pw"; : > "$DIR/calls.log"; }
+    echo "$2" > "$DIR/mode"
   }
+  # The device ID $1 of this scenario
   mac() { printf '02:00:00:00:%02x:%02x' "$NR" "$1"; }
   calls() { wc -l < "$DIR/calls.log"; }
-  # $1 password, $2 SUCCESS|FAILURE, $3 expected ct-radius runs (or "any"), $4 name, more arguments for eapol_test
+  # $1 password, $2 SUCCESS|FAILURE, $3 expected ct-radius runs (or "any"), $4 device, $5 other spelling of the name
   attempt() {
-    local before got; before="$(calls)"
-    login "$4" "$1" "${@:5}"
+    local before got name="${5:-$NAME}"; before="$(calls)"
+    login "$name" "$1" -M "$4"
     got="$(grep -xE 'SUCCESS|FAILURE' <<<"$OUT" | tail -1)"
-    [ "$got" = "$2" ] || fail "$NR" "$4 ${*:5}: expected $2, got '${got:-none}'"
-    [ "$3" = any ] || [ "$(( $(calls) - before ))" -eq "$3" ] || fail "$NR" "$4 ${*:5}: expected $3 runs, got $(( $(calls) - before ))"
+    [ "$got" = "$2" ] || fail "$NR" "$name $4: expected $2, got '${got:-none}'"
+    [ "$2" = SUCCESS ] || grep -q 'RADIUS message: code=3 ' <<<"$OUT" || fail "$NR" "$name $4: no Access-Reject arrived"
+    [ "$3" = any ] || [ "$(( $(calls) - before ))" -eq "$3" ] || fail "$NR" "$name $4: expected $3 runs, got $(( $(calls) - before ))"
   }
   repeat() { local n="$1" i; shift; for ((i = 0; i < n; i++)); do "$@"; done; }
+  # $1 failed logins of the user, at most 4 for each device from number $2 on: no device reaches its own limit
+  fail_name() { local i; for ((i = 0; i < $1; i++)); do attempt "$WRONG" FAILURE 1 "$(mac $(($2 + i / 4)))"; done; }
+  wait_until() { while [ "$(date +%s%N)" -lt "$1" ]; do sleep 0.1; done; }
+  after() { echo $(( $(date +%s%N) + $1 * 1000000000 )); } # the time in $1 seconds
   passed() { printf 'OK   %2s  %s\n' "$NR" "$1"; }
 
   limit_device() {
-    user 22 bob ok
-    repeat 4 attempt "$WRONG" FAILURE 1 bob -M "$(mac 1)"
-    attempt "$RIGHT" SUCCESS 1 bob -M "$(mac 1)"
-    repeat 5 attempt "$WRONG" FAILURE 1 bob -M "$(mac 1)" # a success forgot the 4 before
-    attempt "$RIGHT" FAILURE 0 bob -M "$(mac 1)"
-    attempt "$RIGHT" FAILURE 0 BOB -M "$(mac 1)"
-    attempt "$RIGHT" SUCCESS 1 bob -M "$(mac 2)"
-    sleep $((PAUSE / 2)); attempt "$WRONG" FAILURE 0 bob -M "$(mac 1)" # doesn't extend the pause
-    sleep $((PAUSE / 2)); attempt "$RIGHT" SUCCESS any bob -M "$(mac 1)"
+    local half end
+    NR=24; user bob ok
+    repeat 4 attempt "$WRONG" FAILURE 1 "$(mac 1)"
+    attempt "$RIGHT" SUCCESS 1 "$(mac 1)"
+    repeat 5 attempt "$WRONG" FAILURE 1 "$(mac 1)" # a success forgot the 4 before
+    half="$(after $((PAUSE / 2)))"; end="$(after $((PAUSE + 2)))"
+    attempt "$RIGHT" FAILURE 0 "$(mac 1)"
+    attempt "$RIGHT" FAILURE 0 "$(mac 1)" BOB
+    attempt "$RIGHT" SUCCESS 1 "$(mac 2)"
+    wait_until "$half"; attempt "$WRONG" FAILURE 0 "$(mac 1)" # doesn't extend the pause
+    wait_until "$end"; attempt "$RIGHT" SUCCESS any "$(mac 1)"
     passed "5 failed logins of a device: pause, also for other spellings; another device and a later login get in"
   }
   limit_name() {
-    local d pids=()
-    user 23 carol ok
-    attempt "$RIGHT" SUCCESS 1 carol -M "$(mac 99)"
-    for d in 1 2 3 4 5; do repeat 5 attempt "$WRONG" FAILURE any carol -M "$(mac "$d")" & pids+=($!); done
-    for d in "${pids[@]}"; do wait "$d" || exit 1; done
-    attempt "$RIGHT" FAILURE 0 carol -M "$(mac 6)"
-    attempt "$RIGHT" SUCCESS 1 carol -M "$(mac 99)"
-    repeat 5 attempt "$WRONG" FAILURE any carol -M "$(mac 99)" # a known device still has its own limit
-    attempt "$RIGHT" FAILURE 0 carol -M "$(mac 99)"
-    sleep $((PAUSE + 1)); attempt "$RIGHT" SUCCESS any carol -M "$(mac 6)"
-    passed "20 failed logins of a name: pause for unknown devices, a known one gets in"
+    local half end
+    NR=25; user carol ok
+    attempt "$RIGHT" SUCCESS 1 "$(mac 99)"
+    fail_name 19 1
+    attempt "$RIGHT" SUCCESS any "$(mac 6)"
+    fail_name 1 5
+    half="$(after $((PAUSE / 2)))"; end="$(after $((PAUSE + 2)))"
+    attempt "$RIGHT" FAILURE 0 "$(mac 7)"
+    attempt "$RIGHT" SUCCESS any "$(mac 99)"
+    wait_until "$half"
+    repeat 5 attempt "$WRONG" FAILURE any "$(mac 99)" # a known device has its own limit and doesn't extend the pause of others
+    attempt "$RIGHT" FAILURE 0 "$(mac 99)"
+    wait_until "$end"; attempt "$RIGHT" SUCCESS any "$(mac 7)"
+    passed "20 failed logins of a name: pause for unknown devices, known ones get in"
   }
   limit_errors() {
-    user 24 dora error
-    repeat 6 attempt "$RIGHT" FAILURE 1 dora -M "$(mac 1)"
-    echo ok > "$DIR/mode"
-    attempt "$RIGHT" SUCCESS 1 dora -M "$(mac 1)"
+    NR=26; user dora error
+    repeat 6 attempt "$RIGHT" FAILURE 1 "$(mac 1)"
+    user dora ok; attempt "$RIGHT" SUCCESS 1 "$(mac 1)"
+    # The same with a cached answer: the wrong password makes ct-radius run again, which fails
+    for _ in 1 2 3 4 5 6; do
+      user dora ok; attempt "$RIGHT" SUCCESS any "$(mac 2)"
+      user dora error; attempt "$WRONG" FAILURE 1 "$(mac 1)"
+    done
+    user dora ok; attempt "$RIGHT" SUCCESS 1 "$(mac 1)"
     passed "technical failures don't count"
   }
   limit_rejected() {
-    user 25 erik rejected
-    repeat 5 attempt "$RIGHT" FAILURE 1 erik -M "$(mac 1)"
-    attempt "$RIGHT" FAILURE 0 erik -M "$(mac 1)"
+    NR=27; user erik rejected
+    repeat 5 attempt "$RIGHT" FAILURE 1 "$(mac 1)"
+    attempt "$RIGHT" FAILURE 0 "$(mac 1)"
+    # The same with a cached answer
+    user emma ok
+    for _ in 1 2 3 4 5; do
+      user emma ok; attempt "$RIGHT" SUCCESS any "$(mac 2)"
+      user emma rejected; attempt "$WRONG" FAILURE 1 "$(mac 1)"
+    done
+    user emma ok; attempt "$RIGHT" FAILURE 0 "$(mac 1)"
+    attempt "$RIGHT" SUCCESS any "$(mac 2)"
     passed "names ct-radius rejects count"
   }
   limit_spellings() {
-    local d pids=()
-    user 26 finn ok
+    local i
+    NR=28; user finn ok
     echo "Ct-Account := \"$(printf finn | sha256sum | cut -d' ' -f1)\"" > "$DIR/session"
-    for d in 1 2 3 4 5; do
-      (for i in 1 2 3 4 5; do attempt "$WRONG" FAILURE any "finn#$d$i" -M "$(mac "$d")"; done) & pids+=($!)
-    done
-    for d in "${pids[@]}"; do wait "$d" || exit 1; done
-    attempt "$RIGHT" FAILURE 1 'finn#99' -M "$(mac 6)"
-    attempt "$RIGHT" FAILURE 0 finn -M "$(mac 6)"
-    passed "all spellings ct-radius reads as one user count together"
+    for i in $(seq 1 19); do attempt "$WRONG" FAILURE 1 "$(mac $((i / 4)))" "finn#$i"; done
+    attempt "$RIGHT" SUCCESS any "$(mac 7)" 'finn#40'
+    attempt "$WRONG" FAILURE 1 "$(mac 5)" 'Finn#20'
+    attempt "$RIGHT" FAILURE 1 "$(mac 8)" 'finn#99'
+    attempt "$RIGHT" FAILURE 0 "$(mac 8)" 'finn#40' # from the answer cache
+    attempt "$RIGHT" FAILURE 0 "$(mac 8)"
+    attempt "$RIGHT" SUCCESS any "$(mac 7)"         # known by another spelling
+    passed "all spellings ct-radius reads as one user count together, also for cached answers"
   }
   limit_no_device() {
-    local d pids=()
-    user 27 gina ok
-    repeat 6 attempt "$WRONG" FAILURE 1 gina -M "$NO_ID"
-    attempt "$RIGHT" SUCCESS 1 gina -M "$NO_ID"
-    for d in 1 2 3 4 5; do repeat 4 attempt "$WRONG" FAILURE any gina -M "$NO_ID" & pids+=($!); done
-    for d in "${pids[@]}"; do wait "$d" || exit 1; done
-    attempt "$RIGHT" FAILURE 0 gina -M "$NO_ID"
+    NR=29; user gina ok
+    repeat 19 attempt "$WRONG" FAILURE 1 "$NO_ID"
+    attempt "$RIGHT" SUCCESS 1 "$NO_ID"
+    attempt "$WRONG" FAILURE 1 "$NO_ID"
+    attempt "$RIGHT" FAILURE 0 "$NO_ID"
     passed "without a Calling-Station-Id only the limit per name applies"
   }
-  limit_parallel() {
+  limit_other_names() {
+    NR=30; user ivan ok
+    repeat 5 attempt "$WRONG" FAILURE 1 "$(mac 1)"
+    attempt "$RIGHT" FAILURE 0 "$(mac 1)"
+    user judy ok
+    attempt "$RIGHT" SUCCESS 1 "$(mac 1)"
+    attempt "$RIGHT" SUCCESS 0 "$(mac 9)"
+    user ivan ok
+    fail_name 15 2
+    attempt "$RIGHT" FAILURE 0 "$(mac 9)"
+    passed "a device's failed and successful logins count only for that name"
+  }
+  # $1 number of logins at once, $2 password, $3 SUCCESS|FAILURE, $4 how many different devices, from number 1 on
+  at_once() {
     local i pids=()
-    user 28 hugo ok
-    for i in $(seq 12); do attempt "$WRONG" FAILURE any hugo -M "$(mac 1)" & pids+=($!); done
+    for ((i = 0; i < $1; i++)); do attempt "$2" "$3" any "$(mac $((1 + i % $4)))" & pids+=($!); done
     for i in "${pids[@]}"; do wait "$i" || exit 1; done
-    attempt "$RIGHT" FAILURE 0 hugo -M "$(mac 1)"
-    passed "12 failed logins at the same time are counted ($(calls) runs)"
+  }
+  limit_parallel() {
+    local most
+    NR=31; user hugo ok; echo 0.5 > "$DIR/delay"
+    at_once 8 "$WRONG" FAILURE 1
+    at_once 8 "$WRONG" FAILURE 1
+    attempt "$RIGHT" FAILURE 0 "$(mac 1)"
+    attempt "$RIGHT" SUCCESS any "$(mac 2)"
+    NR=32; user ida ok; echo 0.5 > "$DIR/delay"
+    at_once 16 "$WRONG" FAILURE 16
+    most="$(sort -n "$DIR/runs.log" | awk '{n += $2; if (n > m) m = n} END{print m}')"
+    [ "$most" -ge 3 ] && [ "$most" -le 8 ] || fail 32 "$most ct-radius runs at the same time, expected 3 to 8"
+    NR=31; passed "failed logins at the same time are counted"
+    NR=32; passed "at most 8 ct-radius runs at the same time (16 logins at once: $most)"
   }
   rm -rf "${CACHE:?}/users"
   PIDS=()
-  for s in limit_device limit_name limit_errors limit_rejected limit_spellings limit_no_device limit_parallel; do
+  for s in limit_device limit_name limit_errors limit_rejected limit_spellings limit_no_device limit_other_names; do
     (trap - EXIT; "$s") & PIDS+=($!)
   done
   failed=0
   for p in "${PIDS[@]}"; do wait "$p" || failed=1; done
   [ "$failed" -eq 0 ] || exit 1
-  echo "All 28 scenarios passed."
+  limit_parallel # alone: it needs all threads
+  echo "All 32 scenarios passed."
   exit 0
 fi
 
@@ -453,6 +516,16 @@ ctl POST /down '{"service":"ct","down":false}' > /dev/null
 grep -qF 'Refresh of module ct-guests failed' "$RUN/refresh.log" || fail 12 "refresh.log does not report the failed guest refresh"
 finish 12 1 "ChurchTools down: unknown guest rejected without trying it, refresh job fails"
 
+# 13: the limit of failed logins with the real answers: an unknown and a malformed name (exit code 0 for both)
+begin
+for name in "nobody-$RANDOM" 'a#b#c'; do
+  for _ in 1 2 3 4 5; do login "$name" 'Whatever1!' -M 02:00:00:00:0d:01; check_login 13 FAILURE -; done
+  runs="$(grep -c '^start ' "$RUN/exec-times.log")"
+  login "$name" 'Whatever1!' -M 02:00:00:00:0d:01; check_login 13 FAILURE -
+  [ "$(grep -c '^start ' "$RUN/exec-times.log")" -eq "$runs" ] || fail 13 "'$name' was not paused after 5 rejects"
+done
+finish 13 10 "5 rejects of a name: pause without a ct-radius run"
+
 # 6) Time limit: every ct-radius run under the limit
 starts="$(grep -c '^start ' "$RUN/exec-times.log")"; ends="$(grep -c '^end ' "$RUN/exec-times.log")"
 [ "$ends" -eq "$starts" ] || fail time "$((starts - ends)) ct-radius run(s) did not end"
@@ -489,4 +562,4 @@ for f in "$RUN"/cache/*.sqlite; do
 done
 [ "$hits" -eq 0 ] || exit 1
 echo "No secret found in $(find "$RUN" -type f | wc -l) run files and the FreeRADIUS log; the snapshots are owner-only."
-echo "All 12 real scenarios passed."
+echo "All 13 real scenarios passed."

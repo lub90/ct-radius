@@ -7,6 +7,10 @@ CACHE="$(dirname "$(readlink -f "$0")")/.cache"
 user="${!#}"; user="${user,,}"; user="${user%%#*}"
 [ -d "$CACHE/users/$user" ] && CACHE="$CACHE/users/$user"
 echo "call $(date +%s.%N)" >> "$CACHE/calls.log"
+# delay: this run takes so many seconds; runs.log gets a line at its start and its end
+if [ -f "$CACHE/delay" ]; then
+  echo "$(date +%s%N) 1" >> "$CACHE/runs.log"; sleep "$(cat "$CACHE/delay")"; echo "$(date +%s%N) -1" >> "$CACHE/runs.log"
+fi
 mode="$(cat "$CACHE/mode")"
 pw="$(cat "$CACHE/pw")"
 # mode ok: the session lines of the scenario, if any
