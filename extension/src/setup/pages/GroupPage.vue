@@ -110,7 +110,8 @@ const existingId = computed<number | null | undefined>(() => {
     return Number(choice.value.slice(2));
 });
 const valid = computed(() => !loadingStored.value && (existingId.value === null ? choice.name.trim() !== '' : existingId.value !== undefined));
-/** Another group than the stored one is chosen: that one keeps its rights (the wizard never revokes). */
+/** Another group than the stored one is chosen: that one keeps its rights (the wizard never revokes).
+ *  "Gruppe ändern" would move them, but the access page opens only once the installation is set up. */
 const previous = computed(() => (storedGroup.value && existingId.value !== storedGroup.value.id ? storedGroup.value : null));
 
 const running = ref(false);
@@ -257,7 +258,7 @@ async function submit(): Promise<void> {
         kind="info"
         data-test="previous-keeps"
     >
-        <p>{{ t('setup.group.previousKeeps', { name: isolate(previous.name) }) }}</p>
+        <p>{{ t(facts.settings === 'ok' ? 'setup.group.previousKeeps' : 'setup.group.previousMayKeep', { name: isolate(previous.name) }) }}</p>
     </Banner>
     <StatusLine
         v-if="running"

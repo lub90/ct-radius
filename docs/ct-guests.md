@@ -75,7 +75,7 @@ Einstellungen, then "Zugriff": both groups (name, member count, link to ChurchTo
 
 "Reparieren" asks per recipient first (name, ID, member count, rights), like the wizard's last step. If someone changed the groups or the API user meanwhile, nothing is granted.
 
-**After updating from 1.0.x:** admins no longer need the right to edit `access`, and earlier versions granted it. Let the operator open this page once: the rights check lists it as `ctradius:edit custom data` on `access` for the admin group. First check that both groups and the API user are the right ones, then click "Recht entziehen".
+**After updating from 1.0.x:** admins no longer need the right to edit `access`, and earlier versions granted it. Let the operator open this page once: the rights check lists it as `ctradius:edit custom data` on `access` for the admin group. First check that both groups and the API user are the right ones, then click "Recht entziehen". Do the same with `ctradius:view custom data` on `settings` or `guests` for anyone you don't expect there, e.g. a former API user.
 
 ![Access page](../extension/docs/images/access-desktop.png)
 

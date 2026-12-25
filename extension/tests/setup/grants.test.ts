@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Access } from '@/model/schemas';
 import type { RightsFinding } from '@/setup/check-rights';
 import { groupInfo, loadRecipients, missingRights, sameAccess, tableRights } from '@/setup/grants';
-import { ACCESS, ADMINS, API_USER, MANAGERS, NO_API_USER, OPERATOR, OTHER, auth, check, granted, instance } from './rights-fixture';
+import { repairChanges } from '@/setup/repair';
+import { ACCESS, ADMINS, API_USER, CATALOG, IDS, MANAGERS, NO_API_USER, OPERATOR, OTHER, auth, check, granted, instance } from './rights-fixture';
 
 const VIEW_GROUP = 'churchgroup:view group';
 const missing = (f: Partial<RightsFinding>): RightsFinding => ({ kind: 'missing', holder: 'admins', right: 'ctradius:view', ...f });
@@ -40,6 +41,25 @@ describe('missingRights', () => {
                 { right: VIEW_GROUP, categories: [], managersGroup: true },
             ],
         });
+    });
+
+    it('names exactly the recipients and rights a repair sends, with all three missing something', async () => {
+        const ct = instance();
+        await granted(ct, (c) => (c.authId === auth('ctradius:view custom data') || c.authId === auth(VIEW_GROUP) ? null : c));
+        const findings = await check(ct);
+        const categories = Object.entries(IDS.categories);
+        const sent = repairChanges(findings, IDS, ACCESS).flatMap((c) =>
+            (c.dataId ?? [undefined]).map((id) => [
+                c.domainType === 'person' ? 'apiUser' : c.domainId === 110 ? 'guestManagers' : 'admins',
+                [...CATALOG].find(([, authId]) => authId === c.authId)![0],
+                c.authId === auth(VIEW_GROUP) ? 'managersGroup' : categories.find(([, i]) => i === id)?.[0],
+            ].join(' ')),
+        );
+        const named = Object.entries(missingRights(findings, ACCESS)).flatMap(([holder, rights]) =>
+            rights.flatMap((r) => (r.managersGroup ? ['managersGroup'] : r.categories).map((on) => `${holder} ${r.right} ${on}`)),
+        );
+        expect([...new Set(sent)].sort()).toEqual([...named].sort());
+        expect(new Set(named.map((n) => n.split(' ')[0]))).toEqual(new Set(['admins', 'guestManagers', 'apiUser']));
     });
 
     it('the same right missing in two roles is named once', () => {

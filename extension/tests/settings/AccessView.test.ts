@@ -210,6 +210,62 @@ describe('AccessView', () => {
         expect(sent.flat().map((c) => c.domainType)).toEqual(['group_role']);
     });
 
+    describe('"Reparieren" with rights missing for all three', () => {
+        const start = async () => {
+            const view = auth('ctradius:view custom data');
+            const s = await setup({
+                operator: true,
+                prepare: (c) => c.applyPermissions([
+                    ...[100, 101, 110].map((domainId) => ({ domainType: 'group_role' as const, domainId, operation: 'delete' as const, authId: view, dataId: [3] })),
+                    { domainType: 'person', domainId: 9, operation: 'delete', authId: view, dataId: [3] },
+                ]),
+            });
+            const sent = spyApply(s.ct);
+            await button(s.wrapper, 'Reparieren')!.trigger('click');
+            await flushPromises();
+            return { ...s, sent };
+        };
+
+        it('asks about each and grants only after the last yes', async () => {
+            const { sent } = await start();
+            const asked: [string, string][] = [];
+            while (pendingConfirm.value) {
+                expect(sent).toEqual([]);
+                asked.push([pendingConfirm.value.title, pendingConfirm.value.subject!.name]);
+                answerConfirm({ confirmed: true });
+                await flushPromises();
+            }
+            expect(asked).toEqual([
+                ['Rechte vergeben? (1 von 3)', 'WLAN Admins'], ['Rechte vergeben? (2 von 3)', 'WLAN-Verwalter'], ['Rechte vergeben? (3 von 3)', 'P9 X'],
+            ]);
+            expect(sent.flat().map((c) => `${c.operation} ${c.domainType} ${c.domainId}`).sort()).toEqual(
+                ['save group_role 100', 'save group_role 101', 'save group_role 110', 'save person 9'],
+            );
+        });
+
+        it('a no to the second one grants nothing to anybody', async () => {
+            const { sent } = await start();
+            answerConfirm({ confirmed: true });
+            await flushPromises();
+            answerConfirm({ confirmed: false });
+            await flushPromises();
+            expect(pendingConfirm.value).toBeNull();
+            expect(sent).toEqual([]);
+        });
+    });
+
+    it('"Reparieren" grants nothing when access can no longer be used', async () => {
+        const { wrapper, ct, store } = await setup({ operator: true, prepare: withoutDelete });
+        const sent = spyApply(ct);
+        await button(wrapper, 'Reparieren')!.trigger('click');
+        await flushPromises();
+        vi.spyOn(store, 'readAccess').mockResolvedValue({ state: 'missing' });
+        answerConfirm({ confirmed: true });
+        await flushPromises();
+        expect(sent).toEqual([]);
+        expect(wrapper.text()).toContain('Der Zugriff konnte nicht gelesen werden.');
+    });
+
     it('leaving the page while "Reparieren" asks: a late yes grants nothing', async () => {
         const { wrapper, ct } = await setup({ operator: true, prepare: withoutDelete });
         const sent = spyApply(ct);

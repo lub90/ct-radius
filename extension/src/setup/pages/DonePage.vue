@@ -5,7 +5,7 @@
  * `settings` is written and are listed; other findings (rights outside the table, unreadable parts) are only counted,
  * the access page shows them. Afterwards the app reads ChurchTools again and leaves the setup.
  */
-import { ref, shallowRef } from 'vue';
+import { onBeforeUnmount, ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { CtForbiddenError } from 'ct-utils';
@@ -30,6 +30,10 @@ const app = useAppStateHandle();
 const router = useRouter();
 const confirmGrants = useGrantConfirm();
 
+let alive = true;
+onBeforeUnmount(() => {
+    alive = false;
+});
 const running = ref(false);
 const finished = ref(false);
 const error = ref<string | null>(null);
@@ -61,7 +65,7 @@ async function run(): Promise<void> {
             error.value = t('access.grant.unreadable');
             return;
         }
-        if (!(await confirmGrants(recipients))) return;
+        if (!(await confirmGrants(recipients)) || !alive) return;
         const result = await finishSetup(ct, store, props.context.moduleId, draft, access.value);
         others.value = result.findings.filter((f) => f.kind !== 'ok').length;
         finished.value = true;

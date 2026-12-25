@@ -14,7 +14,7 @@ operators are members right now.
 Steps 3 to 5 are always shown and confirmed once per run, prefilled with the stored groups and person. Confirming an
 unchanged value writes nothing. A group picked in step 3 counts from then on, also over the stored one. When another
 group is picked, the page says that the previous one keeps its rights and that "Gruppe ändern" on the access page
-moves them instead. Another API user: the previous one keeps the read rights, which the access page lists for revoking.
+moves them instead (before the installation is set up, that page can't be opened: then it says to check in ChurchTools). Another API user: the previous one keeps the read rights, which the access page lists for revoking.
 
 ## Confirming a grant
 

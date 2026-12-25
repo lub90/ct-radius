@@ -252,13 +252,17 @@ describe('SetupView: migrating an existing installation', () => {
         await toStep7(first.wrapper);
         await finish(first.wrapper);
         first.wrapper.unmount();
+        const before = await first.store.readAccess();
         const { wrapper, store } = await mountWizard(ct);
         await wrapper.find('[data-test=kind-new] input').setValue(true);
         expect(wrapper.find('[data-test=previous-keeps]').text()).toContain('Technik');
         await click(wrapper, '[data-test=group-submit]');
         expect(title(wrapper)).toBe('Schritt 4 von 7: WLAN-Verwalter-Gruppe');
         const access = await store.readAccess();
-        expect(access.state === 'ok' && access.value.groups.admins.groupId).not.toBe(TECHNIK);
+        if (access.state !== 'ok' || before.state !== 'ok') throw new Error(access.state);
+        expect(access.value.groups.admins.groupId).not.toBe(TECHNIK);
+        expect(access.value.groups.guestManagers).toEqual(before.value.groups.guestManagers);
+        expect(access.value.apiUser).toEqual({ personId: API_USER });
         wrapper.unmount();
     });
 
@@ -294,8 +298,9 @@ describe('SetupView: migrating an existing installation', () => {
         await click(wrapper, '[data-test=settings-submit]');
         const asked = await finish(wrapper);
         expect(asked.map((a) => a.subject!.name)).toEqual(['Technik', 'Neue Verwalter', 'Tina Technik']);
-        // The access page then lists what the former API user can still read.
-        expect(wrapper.find('[data-test=finished]').text()).toMatch(/\d/);
+        // What the former managers (3 write rights, 2 to read) and the former API user (2 to read) keep would be 7; the
+        // managers group of the first run has no members, so only the person is found.
+        expect(wrapper.find('[data-test=finished]').text()).toContain('Die Rechteprüfung hat außerdem 2 Abweichungen gefunden.');
         wrapper.unmount();
     });
 });
@@ -401,6 +406,21 @@ describe('SetupView: confirming the grants of step 7', () => {
         expect(sent).toEqual([]);
         expect(wrapper.text()).toContain('Jemand hat die Gruppen oder den API-Nutzer inzwischen geändert.');
         wrapper.unmount();
+    });
+
+    it('leaving the wizard while a dialog is open: a late yes grants nothing', async () => {
+        const ct = legacyInstance();
+        const { wrapper, store } = await mountWizard(ct);
+        await toStep7(wrapper);
+        const sent = sentChanges(ct);
+        await click(wrapper, '[data-test=finish]');
+        wrapper.unmount();
+        while (pendingConfirm.value) {
+            answerConfirm({ confirmed: true });
+            await settle();
+        }
+        expect(sent).toEqual([]);
+        expect((await store.readSettings()).state).toBe('legacy');
     });
 
     it('a recipient that can’t be read: no dialog, no grant', async () => {

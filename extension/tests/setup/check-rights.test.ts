@@ -50,13 +50,11 @@ describe('checkRights', () => {
         expect(notOk(await check(ct))).toEqual([expect.objectContaining({ kind: 'extra', category: 'access', holder: expect.objectContaining({ groupId: MANAGERS, roleId: 110 }) })]);
     });
 
-    it('a group outside the table with only the operator as member is not reported, with another member it is', async () => {
-        for (const [memberIds, extras] of [[[OPERATOR], 0], [[OPERATOR, 4], 1]] as const) {
-            const ct = instance({ groups: [{ id: ADMINS, name: 'WLAN Admins', memberIds: [2] }, { id: MANAGERS, name: 'WLAN-Verwalter', memberIds: [3] }, { id: OTHER, name: 'Technik', memberIds: [...memberIds] }] });
-            await granted(ct);
-            await ct.applyPermissions([{ domainType: 'group_role', domainId: 120, operation: 'save', authId: auth('ctradius:edit custom data'), dataId: [2] }]);
-            expect(notOk(await check(ct))).toHaveLength(extras);
-        }
+    it.each([['only the operator as member is not reported', [OPERATOR], 0], ['another member is reported', [OPERATOR, 4], 1]])('a group outside the table with %s', async (_, memberIds, extras) => {
+        const ct = instance({ groups: [{ id: ADMINS, name: 'WLAN Admins', memberIds: [2] }, { id: MANAGERS, name: 'WLAN-Verwalter', memberIds: [3] }, { id: OTHER, name: 'Technik', memberIds }] });
+        await granted(ct);
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 120, operation: 'save', authId: auth('ctradius:edit custom data'), dataId: [2] }]);
+        expect(notOk(await check(ct))).toHaveLength(extras);
     });
 
     it('a former API user still reading settings and guests: two extras, each with an exact revoke', async () => {

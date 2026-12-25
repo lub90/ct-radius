@@ -290,6 +290,7 @@ export default {
             name: 'Name der neuen Gruppe',
             current: 'bisher ausgewählt',
             previousKeeps: 'Die bisherige Gruppe „{name}“ behält ihre Rechte. Soll sie sie verlieren, wechsle die Gruppe nicht hier, sondern unter Einstellungen → Zugriff mit „Gruppe ändern“.',
+            previousMayKeep: 'Hat die bisherige Gruppe „{name}“ schon Rechte für ct-radius, behält sie die. Prüfe das danach in ChurchTools.',
             suggested: 'Vorhandene Gruppe verwenden: Diese Gruppen haben schon Rechte für ct-radius.',
             suggestionHelp: 'Mitglieder und Typ bleiben unverändert.',
             suggestionsFailed: 'Welche Gruppen schon Rechte für ct-radius haben, konnte nicht gelesen werden.',

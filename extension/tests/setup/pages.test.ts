@@ -75,6 +75,18 @@ describe('GroupPage on a re-run', () => {
         expect(checked(wrapper.findAll('input[type=radio]'))).toEqual([`s:${ADMINS}`]);
     });
 
+    it.each([
+        ['ok', 'mit „Gruppe ändern“'],
+        ['invalid', 'Prüfe das danach in ChurchTools.'],
+    ] as const)('replacing a group with settings %s: points to a place that can be reached', async (settings, hint) => {
+        const { wrapper } = await mountGroups('admins', instance({ viewAllGroups: true }));
+        await wrapper.setProps({ facts: facts({ settings }) });
+        await flushPromises();
+        await wrapper.find('[data-test=kind-new] input').setValue(true);
+        expect(wrapper.find('[data-test=previous-keeps]').text()).toContain('WLAN Admins');
+        expect(wrapper.find('[data-test=previous-keeps]').text()).toContain(hint);
+    });
+
     it('step 4 never offers the group just picked as the admin group, not even the stored managers group', async () => {
         const ct = instance({ viewAllGroups: true });
         await granted(ct);

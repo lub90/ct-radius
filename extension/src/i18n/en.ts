@@ -294,6 +294,7 @@ const en: Messages<typeof de> = {
             name: 'Name of the new group',
             current: 'current choice',
             previousKeeps: 'The previous group "{name}" keeps its rights. To take them away, don’t change the group here but under Settings → Access with "Change group".',
+            previousMayKeep: 'If the previous group "{name}" already has rights for ct-radius, it keeps them. Check that in ChurchTools afterwards.',
             suggested: 'Use an existing group: these groups have rights for ct-radius already.',
             suggestionHelp: 'Members and type stay as they are.',
             suggestionsFailed: 'Which groups have rights for ct-radius already couldn’t be read.',
