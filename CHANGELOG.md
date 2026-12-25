@@ -7,7 +7,9 @@ The ct-radius server. The ChurchTools extension has its own changelog: [extensio
 ### Changed
 
 - **The example config asks for a guest VLAN** (#53): `vlansRequired: true` with VLANs that members don't use. Your own
-  `config.json` keeps working as it is; see the table in
+  `config.json` keeps working as it is, but check it: unless your access points' default network is meant for guests, set
+  `vlansRequired: true`, and list only VLANs in `allowedVlans` that members don't use. Before that, give every guest
+  named in the refresh log a VLAN, or they are rejected. See
   [docs/ct-guests.md](docs/ct-guests.md#the-extension-form) for what each combination of settings means.
 - With `vlansRequired: false`, each refresh logs one line naming the guests without a VLAN (#53).
 

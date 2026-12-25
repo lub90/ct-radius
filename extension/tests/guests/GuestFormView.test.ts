@@ -191,8 +191,8 @@ describe('GuestFormView: VLAN and credentials', () => {
         expect((await stored(store)).guest!.assignedVlan).toBe(id);
     });
 
-    it('a stored VLAN can be cleared on purpose when the settings offer no VLANs', async () => {
-        const { wrapper, store } = await setup('/guests/1/edit', { settings: { allowedVlans: [] }, values: [json({ assignedVlan: 77 })] });
+    it.each([false, true])('a stored VLAN can be cleared on purpose when the settings offer no VLANs (vlanRequired: %s)', async (vlanRequired) => {
+        const { wrapper, store } = await setup('/guests/1/edit', { settings: { allowedVlans: [], vlanRequired }, values: [json({ assignedVlan: 77 })] });
         await wrapper.find('select').setValue('');
         expect(hasVlan(wrapper)).toBe(true);
         await wrapper.find('form').trigger('submit');

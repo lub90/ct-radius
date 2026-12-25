@@ -144,6 +144,15 @@ describe("committed config files", () => {
     expect(guests.allowedVlans.filter((v) => members.includes(v))).toEqual([]);
   });
 
+  it("the example in docs/ct-guests.md has the same guest VLAN rules", () => {
+    const doc = read(path.join(setupDir, "..", "docs", "ct-guests.md"));
+    const block = [...doc.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]!).find((b) => b.includes('"ct-guests"'))!;
+    const example = CtGuestsConfigSchema.parse((parseJsonc(block.replace(/^\s*\.\.\.$/m, "")) as any)["ct-guests"]);
+    const reference = CtGuestsConfigSchema.parse((parseJsonc(read(path.join(setupDir, "config-reference.jsonc"))) as any)["ct-guests"]);
+    expect(example.vlansRequired).toBe(true);
+    expect(example.allowedVlans).toEqual(reference.allowedVlans);
+  });
+
   it("setup/env.example holds only placeholders", () => {
     const placeholders: Record<string, string> = {
       CT_RADIUS_PRIVATE_SERVER_KEY_PWD: "KEY_TO_YOUR_SERVER.PEM_FILE",

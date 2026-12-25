@@ -49,7 +49,7 @@ The operator opens the extension and the wizard starts by itself (later: Einstel
 3. **Admin-Gruppe**: a new group (you become the first member) or an existing one. Groups that already hold `edit custom data` on `settings` (hand-granted rights of an earlier version) are offered.
 4. **WLAN-Verwalter-Gruppe**: a new group or an existing one (offered: groups with `create custom data` on `guests`).
 5. **ct-radius-API-Nutzer**: pick the person whose token the ct-radius server uses.
-6. **Gäste & VLANs & Zettel**: the settings; with settings from an earlier version they are prefilled.
+6. **Gäste & VLANs & Zettel**: the settings; with settings from an earlier version they are prefilled. With the example `config.json`, enter VLANs 40 and 50 here and turn "VLAN ist Pflicht" on: both places have to match (see [the extension form](#the-extension-form)).
 7. **Fertig**: grants the rights below (only grants, nothing is ever revoked), runs the rights check and writes the settings with the new schema last.
 
 ![Wizard, step 2](../extension/docs/images/setup-categories-desktop.png)
@@ -146,7 +146,7 @@ Below is a complete example configuration for the `ct-guests` module:
 
 -  **vlansRequired**: Determines whether every guest must have a VLAN assigned. If set to `true`: every guest needs a VLAN ID out of the list of `allowedVlans`; a guest without a VLAN is **rejected**. This is useful in environments where VLAN separation is mandatory for security. If set to `false`: VLAN assignment is optional. A guest may have a VLAN from the list of `allowedVlans` or none at all. Setting `true` together with an empty `allowedVlans` is a configuration error (see below).
 
--  **allowedVlans**: A list of VLAN IDs that guest users are permitted to use. **Any VLAN assigned to a guest must be included in this list**, otherwise the guest is rejected. This restricts guests to a safe subset of your network (e.g., only VLAN 30 and 40). **An empty list means that no VLAN is allowed**: guests must then have no VLAN. It does not mean "no restriction". VLAN `0` is a valid VLAN and works like any other ID.
+-  **allowedVlans**: A list of VLAN IDs that guest users are permitted to use. **Any VLAN assigned to a guest must be included in this list**, otherwise the guest is rejected. This restricts guests to a safe subset of your network (e.g. only VLAN 40 and 50); members should not use the same VLANs. **An empty list means that no VLAN is allowed**: guests must then have no VLAN. It does not mean "no restriction". VLAN `0` is a valid VLAN and works like any other ID.
 
 ## VLAN rules and checks
 

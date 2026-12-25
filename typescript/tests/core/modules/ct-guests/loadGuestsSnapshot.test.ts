@@ -148,6 +148,15 @@ describe("loadGuestsSnapshot guests without a VLAN", () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [[guest("anna")], ["1 guest without a VLAN (vlansRequired is false): anna"]],
+    [[guest("expired", { valid: { from: "2025-01-01T00:00:00Z", to: "2025-01-02T00:00:00Z" } })], []]
+  ])("one guest, and only expired ones (%#)", async (values, expected) => {
+    const logger = makeLogger();
+    await loadGuestsSnapshot(makeClient({ values }), logger, optional);
+    expect(lines(logger)).toEqual(expected);
+  });
+
   it("logs nothing when every guest has a VLAN, VLAN 0 included", async () => {
     const logger = makeLogger();
     const values = [guest("zero", { assignedVlan: 0 }), guest("a", { assignedVlan: 40 })];
