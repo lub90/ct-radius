@@ -14,14 +14,11 @@ on:
       - 'typescript/**'
       - 'freeradius-configs/**'
       - '.github/workflows/docker.yml'
+      - 'scripts/ci-needed.mjs'
+  # Every pull request: the job "changes" decides whether the checks are needed (the paths above). "edited" because the
+  # answer depends on the base branch, which can be changed later.
   pull_request:
-    paths:
-      - 'docker/**'
-      - 'setup/**'
-      - '.dockerignore'
-      - 'typescript/**'
-      - 'freeradius-configs/**'
-      - '.github/workflows/docker.yml'
+    types: [opened, synchronize, reopened, edited]
 
 # Read only, explicitly.
 permissions:
@@ -32,7 +29,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: docker changes
+    runs-on: ubuntu-latest
+    outputs:
+      needed: ${{ steps.needed.outputs.needed }}
+    steps:
+      # A pull request's merge commit with its parents, for the comparison with the base branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Are the checks needed?
+        id: needed
+        run: node scripts/ci-needed.mjs .github/workflows/docker.yml >> "$GITHUB_OUTPUT"
+
   image:
+    needs: changes
+    if: needs.changes.outputs.needed == 'true'
     name: image (amd64, arm64)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -63,6 +82,8 @@ jobs:
         run: docker/smoke-test.sh ct-radius-server:arm64 linux/arm64
 
   compose-login:
+    needs: changes
+    if: needs.changes.outputs.needed == 'true'
     name: login against the compose setup (amd64)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -90,3 +111,24 @@ jobs:
       # Builds the image itself; set-permissions.sh and docker compose run with sudo, as in docs/setup.md
       - name: Log in against the compose setup
         run: docker/compose-login-test.sh
+
+  # The required status check of this workflow: reports on every pull request, also when the checks weren't needed.
+  # Its name is part of the ruleset on GitHub.
+  docker-ok:
+    name: docker ok
+    needs: [changes, image, compose-login]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checks passed or not needed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.needed }}
+          IMAGE: ${{ needs.image.result }}
+          COMPOSE_LOGIN: ${{ needs.compose-login.result }}
+        run: |
+          echo "changes: $CHANGES, needed: $NEEDED, image: $IMAGE, compose-login: $COMPOSE_LOGIN"
+          case "$CHANGES/$NEEDED/$IMAGE/$COMPOSE_LOGIN" in
+            success/true/success/success | success/false/skipped/skipped) ;;
+            *) exit 1 ;;
+          esac
