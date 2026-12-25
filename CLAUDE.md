@@ -20,3 +20,9 @@ guest access (`extension/`).
 - `typescript/` and `extension/` are separate npm packages: run the tests, the type check and `npm run lint` in
   each. The extension imports code from `typescript/`, so it needs `npm ci` in both.
 - Commits need the hook from `bash scripts/install-hooks.sh` (gitleaks and the private-terms check).
+- `main` and `develop` take pull requests only (GitHub ruleset, merge commits), also with `Pushing: always allowed`:
+  that setting covers issue branches only. Required checks: `docs/testing.md`, "Required checks".
+- Release: a pull request from `develop` into `main`, merged as a merge commit, then the tag on that commit. Tags:
+  `v*` for the server, `extension-v*` for the extension. A pushed release tag can't be moved or deleted.
+- Hotfix: branch `fix/<n>-<slug>` off `main`, two pull requests (into `main` and into `develop`), then the tag on
+  `main`. Merges, releases and tags only when the owner says so.
