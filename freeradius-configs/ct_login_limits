@@ -1,0 +1,104 @@
+# CtRADIUS: limits of failed logins, called from inner-tunnel. Fixed values:
+#   one device with one name: 5 failed logins, then a pause of 5 minutes
+#   one name over all devices: 20 failed logins, then a pause of 5 minutes, except for devices that logged in with this
+#   name in the last 24 hours (so nobody can lock out a member's own devices)
+# A login during a pause is rejected without running ct-radius and doesn't extend the pause. Counted are wrong
+# passwords and names ct-radius rejects (Ct-Rejected), never technical failures. Without a Calling-Station-Id only the
+# limit per name applies. The counters are the caches in ct_login_counters.
+
+# Reads the counters of Ct-Fail-Key
+ct_login_read_counters {
+    update control {
+        &Ct-Fail-Device !* ANY
+        &Ct-Fail-Name !* ANY
+        &Ct-Known-Device !* ANY
+        &Cache-Read-Only := yes
+    }
+    ct_fail_name
+    if ("%{outer.request:Calling-Station-Id}" != "") {
+        update control {
+            &Cache-Read-Only := yes
+        }
+        ct_fail_device
+        update control {
+            &Cache-Read-Only := yes
+        }
+        ct_known_device
+    }
+    update control {
+        &Cache-Read-Only !* ANY
+    }
+}
+
+# Rejects during a pause
+ct_login_check_limits {
+    ct_login_read_counters
+    if (&control:Ct-Fail-Device && &control:Ct-Fail-Device >= 5) {
+        reject
+    }
+    if (!&control:Ct-Known-Device && &control:Ct-Fail-Name && &control:Ct-Fail-Name >= 20) {
+        reject
+    }
+}
+
+# Before ct-radius runs: the name as sent, in lower case
+ct_login_limits {
+    update control {
+        &Ct-Fail-Key := "%{sha256:%{tolower:%{User-Name}}}"
+    }
+    ct_login_check_limits
+}
+
+# With an answer: ct-radius reads several spellings as one user (e.g. a VLAN after the name), they count together
+ct_login_limits_account {
+    if (&control:Ct-Account && &control:Ct-Account != &control:Ct-Fail-Key) {
+        update control {
+            &Ct-Fail-Key := &control:Ct-Account
+        }
+        ct_login_check_limits
+    }
+}
+
+# A failed login. The counters are read again right before: other logins may have failed since. A negative Cache-TTL
+# replaces the entry, so the pause counts from the last failed login.
+ct_login_failed {
+    if (&control:Ct-Account) {
+        update control {
+            &Ct-Fail-Key := &control:Ct-Account
+        }
+    }
+    ct_login_read_counters
+    update control {
+        &Ct-Fail-Device := "%{expr:%{%{control:Ct-Fail-Device}:-0} + 1}"
+        &Ct-Fail-Name := "%{expr:%{%{control:Ct-Fail-Name}:-0} + 1}"
+        &Cache-TTL := -300
+    }
+    ct_fail_name
+    if ("%{outer.request:Calling-Station-Id}" != "") {
+        update control {
+            &Cache-TTL := -300
+        }
+        ct_fail_device
+    }
+    update control {
+        &Cache-TTL !* ANY
+    }
+}
+
+# A successful login: the device is known for 24 hours, its failed logins are forgotten
+ct_login_succeeded {
+    if ("%{outer.request:Calling-Station-Id}" != "") {
+        update control {
+            &Ct-Known-Device := 1
+            &Cache-TTL := -86400
+        }
+        ct_known_device
+        update control {
+            &Cache-TTL := 0
+        }
+        ct_fail_device
+        update control {
+            &Cache-TTL !* ANY
+        }
+    }
+}

@@ -13,5 +13,6 @@ cache ct_answer_cache {
         &control:Ct-Tunnel-Private-Group-Id := &control:Ct-Tunnel-Private-Group-Id
         &control:Ct-Valid-Until := &control:Ct-Valid-Until
         &control:Ct-Session-Timeout := &control:Ct-Session-Timeout
+        &control:Ct-Account := &control:Ct-Account
     }
 }

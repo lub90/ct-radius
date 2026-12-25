@@ -129,7 +129,7 @@ ct-radius runs once per login. To make handovers between access points fast, Fre
 
 - A person removed from the WiFi groups or from ChurchTools, can still connect for some time after their last successful login (plus the delay of the refresh job, see [How long changes take](#how-long-changes-take)).
 - After a password change (e.g. after a leak or an admin reset) the old password keeps working for a while (see [How long changes take](#how-long-changes-take)), unless someone logs in with the new one. Restart the container (FreeRADIUS) to drop all cached answers immediately.
-- A wrong password clears that user's cache entry and costs one ct-radius run. Anyone who knows a username can force such runs (each reject still waits for the `reject_delay`).
+- A wrong password clears that user's cache entry and costs one ct-radius run, up to the [limits of failed logins](./setup.md#limits-of-failed-logins).
 - The cache is empty after a restart of FreeRADIUS (the container).
 - The cleartext password stays in FreeRADIUS' memory for up to 15 minutes (FreeRADIUS already holds it during each login).
 - If a user changed their password while cached, the first login with the new password fails the cached check, the entry is cleared and ct-radius is run again, so the new password works right away.

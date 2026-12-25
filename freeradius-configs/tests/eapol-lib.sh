@@ -6,8 +6,8 @@
 # and define fail <scenario> <message> (it must exit). login sets OUT; OUT holds the password, never write it to a file.
 
 OUT=""
-login() { # $1 = identity, $2 = client password
-  local conf="$EAP_WORK/peap.conf"
+login() { # $1 = identity, $2 = client password, more arguments go to eapol_test (e.g. -M <device>)
+  local conf="$EAP_WORK/peap.$BASHPID.conf"
   (umask 077 && cat > "$conf" <<EOC
 network={
     ssid="test"
@@ -21,7 +21,7 @@ network={
 }
 EOC
   )
-  OUT="$(eapol_test -c "$conf" -s "$EAP_SECRET" -a 127.0.0.1 2>&1)"
+  OUT="$(eapol_test -c "$conf" -s "$EAP_SECRET" -a 127.0.0.1 "${@:3}" 2>&1)"
   rm -f "$conf"
 }
 

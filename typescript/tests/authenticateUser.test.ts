@@ -121,8 +121,8 @@ describe('authenticateUser', () => {
       const exitCode = await authenticateUser(mockArgs.config, mockArgs.env, mockArgs.username, mockLogger);
 
       expect(CtAuthProviderMock).toHaveBeenCalledWith(mockArgs.config, mockArgs.env, mockLogger);
-      expect(exitCode).toBe(1);
-      expect(console.log).toHaveBeenCalledWith('Auth-Type := Reject');
+      expect(exitCode).toBe(0); // FreeRADIUS reads the marker line only with exit code 0
+      expect(console.log).toHaveBeenCalledWith('Auth-Type := Reject\nCt-Rejected := 1');
       expect(console.log).toHaveBeenCalledTimes(1);
       expect(mockLogger.logs).toEqual([{ level: 'warn', msg: 'Authentication Error: auth error' }]);
     });
@@ -153,8 +153,8 @@ describe('authenticateUser', () => {
 
       expect(CtAuthProviderMock).toHaveBeenCalledWith(mockArgs.config, mockArgs.env, mockLogger);
       expect(mockCt.authorize).toHaveBeenCalledWith(mockArgs.username);
-      expect(exitCode).toBe(1);
-      expect(console.log).toHaveBeenCalledWith('Auth-Type := Reject');
+      expect(exitCode).toBe(0); // FreeRADIUS reads the marker line only with exit code 0
+      expect(console.log).toHaveBeenCalledWith('Auth-Type := Reject\nCt-Rejected := 1');
       expect(console.log).toHaveBeenCalledTimes(1);
       expect(mockLogger.logs).toEqual([{ level: 'warn', msg: 'Authentication Error: auth error' }]);
     });

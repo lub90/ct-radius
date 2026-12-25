@@ -27,6 +27,10 @@ services:
       # Shared cache (snapshots written by ct-radius-refresh)
       - 'ct-radius-cache:/ct-radius/cache'
 
+    # Upper limits, so that many logins at once can't take the whole host. Measured with 8 logins at a time (FreeRADIUS
+    # runs no more): 380 MB and about 100 processes and threads.
+    mem_limit: 1g
+    pids_limit: 300
     restart: unless-stopped
 
   # Loads the ChurchTools snapshots every 15 minutes so that logins find a fresh list

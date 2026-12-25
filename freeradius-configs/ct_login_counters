@@ -1,0 +1,35 @@
+# CtRADIUS: counters of failed logins, in memory only (empty after a restart). The policies in ct_login_limits use
+# them; "%{control:Ct-Fail-Key}" is the name, as a hash.
+
+# Failed logins of one device with one name
+cache ct_fail_device {
+    driver = "rlm_cache_rbtree"
+    key = "%{outer.request:Calling-Station-Id}|%{control:Ct-Fail-Key}"
+    ttl = 300
+    add_stats = no
+    update {
+        &control:Ct-Fail-Device := &control:Ct-Fail-Device
+    }
+}
+
+# Failed logins of one name over all devices
+cache ct_fail_name {
+    driver = "rlm_cache_rbtree"
+    key = "%{control:Ct-Fail-Key}"
+    ttl = 300
+    add_stats = no
+    update {
+        &control:Ct-Fail-Name := &control:Ct-Fail-Name
+    }
+}
+
+# Devices that logged in with this name in the last 24 hours
+cache ct_known_device {
+    driver = "rlm_cache_rbtree"
+    key = "%{outer.request:Calling-Station-Id}|%{control:Ct-Fail-Key}"
+    ttl = 86400
+    add_stats = no
+    update {
+        &control:Ct-Known-Device := &control:Ct-Known-Device
+    }
+}

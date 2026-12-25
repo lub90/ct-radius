@@ -27,6 +27,8 @@ unexpected="$(printf '%s\n' "$files" | grep -v -F -x \
   -e './freeradius-configs/dictionary' \
   -e './freeradius-configs/eap' \
   -e './freeradius-configs/ct_answer_cache' \
+  -e './freeradius-configs/ct_login_counters' \
+  -e './freeradius-configs/ct_login_limits' \
   -e './freeradius-configs/inner-tunnel' \
   | while IFS= read -r f; do case "$f" in ./typescript/src/*) ;; *) printf '%s\n' "$f" ;; esac; done || true)"
 
