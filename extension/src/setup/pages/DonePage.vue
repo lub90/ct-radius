@@ -65,7 +65,7 @@ async function run(): Promise<void> {
             error.value = t('access.grant.unreadable');
             return;
         }
-        if (!(await confirmGrants(recipients)) || !alive) return;
+        if (!alive || !(await confirmGrants(recipients)) || !alive) return;
         const result = await finishSetup(ct, store, props.context.moduleId, draft, access.value);
         others.value = result.findings.filter((f) => f.kind !== 'ok').length;
         finished.value = true;
