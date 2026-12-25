@@ -25,8 +25,23 @@ describe('checkRights', () => {
 
     it('a missing category of a merged right is one finding for that category only', async () => {
         const ct = instance();
-        await granted(ct, (c) => (c.domainId === 101 && c.authId === auth('ctradius:edit custom data') ? { ...c, dataId: [1, 3] } : c));
-        expect(notOk(await check(ct))).toEqual([{ kind: 'missing', holder: 'admins', roleId: 101, right: 'ctradius:edit custom data', category: 'access' }]);
+        await granted(ct, (c) => (c.domainId === 101 && c.authId === auth('ctradius:edit custom data') ? { ...c, dataId: [3] } : c));
+        expect(notOk(await check(ct))).toEqual([{ kind: 'missing', holder: 'admins', roleId: 101, right: 'ctradius:edit custom data', category: 'settings' }]);
+    });
+
+    it('reports the admins\' former right to edit access as an extra to revoke, also while only the operator is a member', async () => {
+        for (const memberIds of [[OPERATOR, 2], [OPERATOR], []]) {
+            const ct = instance({ groups: [{ id: ADMINS, name: 'WLAN Admins', memberIds }, { id: 11, name: 'WLAN-Verwalter', memberIds: [3] }, { id: OTHER, name: 'Technik', memberIds: [4] }] });
+            await granted(ct);
+            const edit = auth('ctradius:edit custom data');
+            await ct.applyPermissions([{ domainType: 'group_role', domainId: 100, operation: 'save', authId: edit, dataId: [2] }]);
+            expect(notOk(await check(ct))).toEqual([
+                expect.objectContaining({
+                    kind: 'extra', right: 'ctradius:edit custom data', category: 'access', holder: expect.objectContaining({ groupId: ADMINS, roleId: 100 }),
+                    revoke: { domainType: 'group_role', domainId: 100, operation: 'delete', authId: edit, dataId: [2] },
+                }),
+            ]);
+        }
     });
 
     it('reports a hand-granted edit custom data on settings for another group as one extra with an exact delete', async () => {

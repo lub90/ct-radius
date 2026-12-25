@@ -1,8 +1,9 @@
 // Adapted from ct-pass-store extension/src/setup/provision/groups.ts
-import { CtForbiddenError, type CtApi } from 'ct-utils';
+import type { CtApi } from 'ct-utils';
 import { EXTENSION_KEY } from '@/config';
 import type { Access } from '@/model/schemas';
 import type { RadiusStore } from '@/store/repository';
+import { groupInfo } from '../grants';
 import { authIdOf, type CategoryName, type RightIds } from '../rights';
 import { withRightsRetry } from './retry';
 
@@ -76,13 +77,7 @@ export async function suggestGroups(ct: CtApi, ids: RightIds, role: 'admins' | '
     for (const h of holders) for (const s of h.sources ?? []) if (s.domainType === 'group_role') groupIds.add(s.groupId);
     const out: GroupOption[] = [];
     for (const id of [...groupIds].sort((a, b) => a - b)) {
-        try {
-            const g = await ct.group(id);
-            out.push({ id, name: g.name, memberCount: g.memberCount });
-        } catch (error) {
-            if (!(error instanceof CtForbiddenError)) throw error;
-            out.push({ id, name: (await ct.groupDetails(id)).name, memberCount: null });
-        }
+        out.push(await groupInfo(ct, id));
     }
     return out;
 }

@@ -253,10 +253,12 @@ function extraFindings(input: RightsInput): RightsFinding[] {
                 continue;
             }
             if (entitled(input, d, key, category)) continue;
-            // The operator's own rights (O1) aren't reported: neither their person grant nor a role only they hold.
+            // The operator's own rights (O1) aren't reported: neither their person grant nor a role only they hold,
+            // except on the table's groups: whoever joins those later would get the right too.
             if (d.domainType === 'person' && operators.has(d.domainId)) continue;
             const persons = via.get(k)?.persons;
-            if (persons && persons.size > 0 && [...persons].every((p) => operators.has(p))) continue;
+            const tableGroup = [input.groups.admins.groupId, input.groups.guestManagers.groupId].includes(d.groupId ?? -1);
+            if (!tableGroup && persons && persons.size > 0 && [...persons].every((p) => operators.has(p))) continue;
             const revoke = revokeOf(input, d, key, authId, categoryId);
             // A revoke of "all categories" (-1) is one finding for all of them (no category): one button, one change.
             if (revoke?.dataId?.[0] === -1) {

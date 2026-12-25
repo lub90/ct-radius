@@ -1,17 +1,19 @@
 <script setup lang="ts">
 /**
  * Step 5 „ct-radius-API-Nutzer“ (spec 8.5): the existing person whose token the ct-radius server uses, picked with the
- * person search (`ct.searchPersons`) and stored in `access.apiUser` at once. The person is never created or changed;
+ * person search (`ct.searchPersons`) and stored in `access.apiUser` at once; a re-run starts with the stored one. The person is never created or changed;
  * its read rights (R0, R1) are granted in step 7.
  */
-import { ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { CtForbiddenError } from 'ct-utils';
 import { Banner, PersonPicker, StatusLine, type PersonOption } from 'ct-extension-utils';
 import { useServices } from '@/app/services';
+import { personName } from '../grants';
+import type { SetupFacts } from '../plan';
 import { saveApiUser } from '../provision/api-user';
 
-const props = defineProps<{ recheck: () => Promise<boolean> }>();
+const props = defineProps<{ facts: SetupFacts; recheck: () => Promise<boolean> }>();
 const emit = defineEmits<{ done: [] }>();
 const { t } = useI18n();
 const { ct, store } = useServices();
@@ -19,6 +21,19 @@ const { ct, store } = useServices();
 const selected = ref<PersonOption | null>(null);
 const running = ref(false);
 const error = ref<string | null>(null);
+
+/** A re-run starts with the stored person. */
+onMounted(async () => {
+    const id = props.facts.apiUserExists ? props.facts.access?.apiUser?.personId : undefined;
+    if (id === undefined) return;
+    let name = '';
+    try {
+        name = await personName(ct, id);
+    } catch {
+        // shown by ID; step 7 reads the name again before anything is granted
+    }
+    selected.value ??= { id, name: name || `ID ${id}` };
+});
 const search = (query: string): Promise<PersonOption[]> => ct.searchPersons(query);
 
 async function submit(): Promise<void> {
@@ -28,7 +43,7 @@ async function submit(): Promise<void> {
     error.value = null;
     try {
         if (!(await props.recheck())) return;
-        await saveApiUser(store, person.id);
+        if (person.id !== props.facts.access?.apiUser?.personId) await saveApiUser(store, person.id);
         emit('done');
     } catch (e) {
         error.value = e instanceof CtForbiddenError ? t('setup.forbidden') : t('setup.failed');

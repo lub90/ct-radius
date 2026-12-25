@@ -112,9 +112,46 @@ describe('AccessView', () => {
         const sent = spyApply(ct);
         await button(wrapper, 'Reparieren')!.trigger('click');
         await flushPromises();
+        answerConfirm({ confirmed: true });
+        await flushPromises();
         expect(sent).toHaveLength(1);
         expect(sent[0]!.every((c) => c.operation === 'save')).toBe(true);
         expect(wrapper.find('[data-test=rights-check]').text()).toContain('Alles wie vorgesehen');
+    });
+
+    it('"Reparieren" names the recipient and the missing rights first; declining grants nothing', async () => {
+        const { wrapper, ct } = await setup({
+            operator: true,
+            prepare: (c) => c.applyPermissions([{ domainType: 'group_role', domainId: 110, operation: 'delete', authId: auth('ctradius:delete custom data'), dataId: [3] }]),
+        });
+        const sent = spyApply(ct);
+        await button(wrapper, 'Reparieren')!.trigger('click');
+        await flushPromises();
+        expect(pendingConfirm.value?.subject).toEqual({ name: 'WLAN-Verwalter', detail: 'ID 11 · 1 Mitglied' });
+        expect(plain(pendingConfirm.value?.text)).toContain('ctradius:delete custom data auf „guests“');
+        expect(plain(pendingConfirm.value?.text)).not.toContain('create custom data');
+        answerConfirm({ confirmed: false });
+        await flushPromises();
+        expect(pendingConfirm.value).toBeNull();
+        expect(sent).toEqual([]);
+        expect(button(wrapper, 'Reparieren')!.attributes('disabled')).toBeUndefined();
+    });
+
+    it('"Reparieren" grants nothing when access changed since the check', async () => {
+        const { wrapper, ct, store } = await setup({
+            operator: true,
+            prepare: (c) => c.applyPermissions([{ domainType: 'group_role', domainId: 110, operation: 'delete', authId: auth('ctradius:delete custom data'), dataId: [3] }]),
+        });
+        const sent = spyApply(ct);
+        await button(wrapper, 'Reparieren')!.trigger('click');
+        await flushPromises();
+        const { groups, revision } = await readAccess(store);
+        await store.saveAccess({ groups: { ...groups, guestManagers: { groupId: OTHER } } }, revision);
+        answerConfirm({ confirmed: true });
+        await flushPromises();
+        expect(sent).toEqual([]);
+        expect(wrapper.find('[data-test=notice]').text()).toContain('inzwischen geändert');
+        expect(wrapper.find('[data-test=group-guestManagers]').text()).toContain('Technik');
     });
 
     it('"Recht entziehen" asks first, naming holder and right; only a confirm revokes, then the check runs again', async () => {

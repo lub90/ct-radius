@@ -1,7 +1,8 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { ChurchToolsKv, type CtValue, type PermissionChange, type Permissions } from 'ct-utils';
+import { answerConfirm, pendingConfirm } from 'ct-extension-utils';
 import { createFakeChurchTools, type FakeCtSeed } from 'ct-utils/fake';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 import { createMemoryHistory } from 'vue-router';
 import { SERVICES_KEY, type Services } from '@/app/services';
@@ -86,6 +87,35 @@ const click = async (w: VueWrapper, selector: string) => {
     await w.find(selector).trigger('click');
     await settle();
 };
+/** Step 7: clicks, answers one dialog per recipient with yes and returns what they said. */
+const finish = async (w: VueWrapper) => {
+    await click(w, '[data-test=finish]');
+    const asked = [];
+    while (pendingConfirm.value) {
+        const { title: heading, text, subject } = pendingConfirm.value;
+        asked.push({ heading, text: text.replace(/[\u2068\u2069]/g, ''), subject });
+        answerConfirm({ confirmed: true });
+        await settle();
+    }
+    return asked;
+};
+/** Steps 2 to 6 of a first run: Technik as admins, a new managers group, the API user. */
+const toStep7 = async (w: VueWrapper) => {
+    await click(w, '[data-test=categories-run]');
+    await w.find(`[data-test=suggestion-${TECHNIK}] input`).setValue(true);
+    await click(w, '[data-test=group-submit]');
+    await w.find('[data-test=kind-new] input').setValue(true);
+    await click(w, '[data-test=group-submit]');
+    await w.find('input[role=combobox]').setValue('Radius');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await settle();
+    await w.find('[role=option]').trigger('click');
+    await click(w, '[data-test=api-user-submit]');
+    await click(w, '[data-test=settings-submit]');
+};
+beforeEach(() => {
+    pendingConfirm.value = null;
+});
 const sentChanges = (ct: ReturnType<typeof legacyInstance>) => {
     const sent: PermissionChange[] = [];
     const apply = ct.applyPermissions.bind(ct);
@@ -145,7 +175,7 @@ describe('SetupView: migrating an existing installation', () => {
 
         // Step 7: grant, check, settings last.
         expect(title(wrapper)).toBe('Schritt 7 von 7: Fertig');
-        await click(wrapper, '[data-test=finish]');
+        await finish(wrapper);
         expect(wrapper.find('[data-test=finished]').exists()).toBe(true);
 
         // Guests: byte-for-byte the same values, same IDs, nothing else in the category.
@@ -171,32 +201,134 @@ describe('SetupView: migrating an existing installation', () => {
         wrapper.unmount();
     });
 
-    it('a re-run on a set-up install starts at step 6, prefilled, and finishes with the loaded revision', async () => {
+    it('a re-run shows every step prefilled, writes nothing for unchanged ones, and finishes with the loaded revision', async () => {
         const ct = legacyInstance();
         const first = await mountWizard(ct);
-        await click(first.wrapper, '[data-test=categories-run]');
-        await first.wrapper.find(`[data-test=suggestion-${TECHNIK}] input`).setValue(true);
-        await click(first.wrapper, '[data-test=group-submit]');
-        await first.wrapper.find('[data-test=kind-new] input').setValue(true);
-        await click(first.wrapper, '[data-test=group-submit]');
-        await first.wrapper.find('input[role=combobox]').setValue('Radius');
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        await settle();
-        await first.wrapper.find('[role=option]').trigger('click');
-        await click(first.wrapper, '[data-test=api-user-submit]');
-        await click(first.wrapper, '[data-test=settings-submit]');
-        await click(first.wrapper, '[data-test=finish]');
+        await toStep7(first.wrapper);
+        await finish(first.wrapper);
         first.wrapper.unmount();
+        const before = await first.store.readAccess();
 
-        const { wrapper } = await mountWizard(ct);
+        const { wrapper, store } = await mountWizard(ct);
+        expect(title(wrapper)).toBe('Schritt 3 von 7: Admin-Gruppe');
+        const current = wrapper.find(`[data-test=suggestion-${TECHNIK}]`);
+        expect(current.text()).toContain('Technik');
+        expect(current.text()).toContain('bisher');
+        expect((current.find('input').element as HTMLInputElement).checked).toBe(true);
+        expect(wrapper.find('[data-test=previous-keeps]').exists()).toBe(false);
+        await click(wrapper, '[data-test=group-submit]');
+        expect(title(wrapper)).toBe('Schritt 4 von 7: WLAN-Verwalter-Gruppe');
+        expect(wrapper.findAll('input[type=radio]').find((r) => (r.element as HTMLInputElement).checked)!.element.closest('[data-test]')!.textContent).toContain('WLAN-Verwalter');
+        await click(wrapper, '[data-test=group-submit]');
+        expect(title(wrapper)).toBe('Schritt 5 von 7: ct-radius-API-Nutzer');
+        expect((wrapper.find('input[role=combobox]').element as HTMLInputElement).value).toBe('Radius Server');
+        await click(wrapper, '[data-test=api-user-submit]');
+        expect(await store.readAccess()).toEqual(before);
+
         expect(title(wrapper)).toBe('Schritt 6 von 7: Gäste & VLANs & Zettel');
         expect((wrapper.find('[data-test=prefix]').element as HTMLInputElement).value).toBe('gast-');
         await wrapper.find('[data-test=heading]').setValue('Willkommen');
         await click(wrapper, '[data-test=settings-submit]');
-        await click(wrapper, '[data-test=finish]');
+        await finish(wrapper);
         expect(wrapper.find('[data-test=finished]').exists()).toBe(true);
         const settings = JSON.parse(ct.dumpValues().find((v) => v.dataCategoryId === 1)!.value);
         expect(settings).toMatchObject({ schema: 1, revision: 2, usernamePrefix: 'gast-', slip: { heading: 'Willkommen' } });
+        wrapper.unmount();
+    });
+
+    it('a re-run can swap the admin group: the old one is said to keep its rights', async () => {
+        const ct = legacyInstance();
+        const first = await mountWizard(ct);
+        await toStep7(first.wrapper);
+        await finish(first.wrapper);
+        first.wrapper.unmount();
+        const { wrapper, store } = await mountWizard(ct);
+        await wrapper.find('[data-test=kind-new] input').setValue(true);
+        expect(wrapper.find('[data-test=previous-keeps]').text()).toContain('Technik');
+        await click(wrapper, '[data-test=group-submit]');
+        expect(title(wrapper)).toBe('Schritt 4 von 7: WLAN-Verwalter-Gruppe');
+        const access = await store.readAccess();
+        expect(access.state === 'ok' && access.value.groups.admins.groupId).not.toBe(TECHNIK);
+        wrapper.unmount();
+    });
+});
+
+describe('SetupView: confirming the grants of step 7', () => {
+    it('names every recipient with ID, members, role and rights before anything is granted', async () => {
+        const ct = legacyInstance();
+        const { wrapper, store } = await mountWizard(ct);
+        await toStep7(wrapper);
+        const sent = sentChanges(ct);
+        await click(wrapper, '[data-test=finish]');
+        expect(sent).toEqual([]);
+        const asked = await finish(wrapper);
+        // `finish` clicks again while the first dialog is open: that must not start a second run.
+        expect(asked).toHaveLength(3);
+        const access = await store.readAccess();
+        if (access.state !== 'ok') throw new Error(access.state);
+        const [admins, managers, apiUser] = asked;
+        expect(admins!.subject!.name).toBe('Technik');
+        expect(admins!.subject!.detail).toContain(`ID ${TECHNIK}`);
+        expect(admins!.text).toContain('Admins');
+        expect(admins!.text).toContain('ctradius:edit custom data auf „settings“, „guests“');
+        expect(admins!.text).not.toMatch(/edit custom data auf [^;]*access/);
+        expect(admins!.text).toContain('churchgroup:view group auf die WLAN-Verwalter-Gruppe');
+        expect(managers!.subject).toEqual({ name: 'WLAN-Verwalter', detail: expect.stringContaining(`ID ${access.value.groups.guestManagers.groupId}`) });
+        expect(managers!.text).not.toContain('access');
+        expect(apiUser!.subject).toEqual({ name: 'Radius Server', detail: `ID ${API_USER}` });
+        expect(apiUser!.text).not.toMatch(/edit|create|delete/);
+        expect(sent.length).toBeGreaterThan(0);
+        wrapper.unmount();
+    });
+
+    it.each([0, 1, 2])('declining dialog %i grants and saves nothing', async (declined) => {
+        const ct = legacyInstance();
+        const { wrapper, store } = await mountWizard(ct);
+        await toStep7(wrapper);
+        const sent = sentChanges(ct);
+        await click(wrapper, '[data-test=finish]');
+        for (let i = 0; i <= declined; i++) {
+            answerConfirm({ confirmed: i < declined });
+            await settle();
+        }
+        expect(pendingConfirm.value).toBeNull();
+        expect(sent).toEqual([]);
+        expect((await store.readSettings()).state).toBe('legacy');
+        expect(wrapper.find('[data-test=finish]').attributes('disabled')).toBeUndefined();
+        wrapper.unmount();
+    });
+
+    it('access changed while a dialog is open: grants nothing, and the next try asks about the new group', async () => {
+        const ct = legacyInstance();
+        const { wrapper, store } = await mountWizard(ct);
+        await toStep7(wrapper);
+        const sent = sentChanges(ct);
+        await click(wrapper, '[data-test=finish]');
+        const read = await store.readAccess();
+        if (read.state !== 'ok') throw new Error(read.state);
+        const { groups, apiUser, revision } = read.value;
+        await store.saveAccess({ groups: { admins: groups.guestManagers, guestManagers: groups.admins }, ...(apiUser ? { apiUser } : {}) }, revision);
+        while (pendingConfirm.value) {
+            answerConfirm({ confirmed: true });
+            await settle();
+        }
+        expect(sent).toEqual([]);
+        expect(wrapper.text()).toContain('Jemand hat die Gruppen oder den API-Nutzer inzwischen geändert.');
+        const asked = await finish(wrapper);
+        expect(asked[0]!.subject!.name).toBe('WLAN-Verwalter');
+        expect(wrapper.find('[data-test=finished]').exists()).toBe(true);
+        wrapper.unmount();
+    });
+
+    it('a recipient that can’t be read: no dialog, no grant', async () => {
+        const ct = legacyInstance();
+        const { wrapper } = await mountWizard(ct);
+        await toStep7(wrapper);
+        const sent = sentChanges(ct);
+        vi.spyOn(ct, 'personLogin').mockRejectedValue(new Error('offline'));
+        expect(await finish(wrapper)).toEqual([]);
+        expect(sent).toEqual([]);
+        expect(wrapper.text()).toContain('konnte nicht gelesen werden');
         wrapper.unmount();
     });
 });
@@ -223,7 +355,7 @@ describe('SetupView: settings changed between steps 6 and 7', () => {
         if (read.state !== 'legacy') throw new Error(read.state);
         await store.saveSettings({ ...read.value, guestSSID: 'Anderer Tab', slip: {} }, null);
 
-        await click(wrapper, '[data-test=finish]');
+        await finish(wrapper);
         expect(wrapper.find('[data-test=finished]').exists()).toBe(false);
         expect(wrapper.text()).toContain('Jemand hat die Einstellungen geändert, seit du Schritt 6 geöffnet hast. Es wurde nichts überschrieben.');
         const after = await store.readSettings();
@@ -233,7 +365,7 @@ describe('SetupView: settings changed between steps 6 and 7', () => {
         expect(title(wrapper)).toBe('Schritt 6 von 7: Gäste & VLANs & Zettel');
         expect((wrapper.find('[data-test=ssid]').element as HTMLInputElement).value).toBe('Anderer Tab');
         await click(wrapper, '[data-test=settings-submit]');
-        await click(wrapper, '[data-test=finish]');
+        await finish(wrapper);
         expect(wrapper.find('[data-test=finished]').exists()).toBe(true);
         const final = await store.readSettings();
         expect(final.state === 'ok' && final.value.revision).toBe(2);
@@ -258,6 +390,8 @@ describe('SetupView: resuming', () => {
         const { wrapper, store } = await mountWizard(ct);
         expect(title(wrapper)).toBe('Schritt 3 von 7: Admin-Gruppe');
         await wrapper.find('[data-test=kind-new] input').setValue(true);
+        await click(wrapper, '[data-test=group-submit]');
+        expect(title(wrapper)).toBe('Schritt 4 von 7: WLAN-Verwalter-Gruppe');
         await click(wrapper, '[data-test=group-submit]');
         expect(title(wrapper)).toBe('Schritt 5 von 7: ct-radius-API-Nutzer');
         const after = await store.readAccess();

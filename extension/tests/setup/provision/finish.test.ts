@@ -3,9 +3,10 @@ import { ChurchToolsKv, type PermissionChange } from 'ct-utils';
 import { saveApiUser } from '@/setup/provision/api-user';
 import { grantOperator } from '@/setup/provision/categories';
 import { finishSetup, RightsMissingError, type SettingsInput } from '@/setup/provision/finish';
+import { AccessChangedError } from '@/setup/group-change';
 import { writeAccess } from '@/setup/provision/groups';
 import { ConflictError, RadiusStore } from '@/store/repository';
-import { ADMINS, API_USER, IDS, MANAGERS, OPERATOR, instance, notOk } from '../rights-fixture';
+import { ADMINS, API_USER, IDS, MANAGERS, OPERATOR, OTHER, instance, notOk } from '../rights-fixture';
 
 const MODULE = 7;
 /** A settings value as ct-radius wrote it before the rework (fields of f055c96). */
@@ -37,12 +38,17 @@ async function setup(opts: { apiUser?: boolean } = {}) {
     return { ct, store, legacy, log, sent };
 }
 
+const revision = async (store: RadiusStore) => {
+    const r = await store.readAccess();
+    return r.state === 'ok' ? r.value.revision : -1;
+};
+
 afterEach(() => vi.useRealTimers());
 
 describe('finishSetup', () => {
     it('grants the whole table (save only), the check is clean, then writes settings with schema last, in place', async () => {
         const { ct, store, legacy, log, sent } = await setup();
-        const result = await finishSetup(ct, store, MODULE, DRAFT);
+        const result = await finishSetup(ct, store, MODULE, DRAFT, await revision(store));
         expect(sent.length).toBeGreaterThan(0);
         expect(sent.every((c) => c.operation === 'save')).toBe(true);
         expect(notOk(result.findings)).toEqual([]);
@@ -58,8 +64,8 @@ describe('finishSetup', () => {
 
     it('a second run grants again (idempotent) and saves with the loaded revision', async () => {
         const { ct, store } = await setup();
-        await finishSetup(ct, store, MODULE, DRAFT);
-        const again = await finishSetup(ct, store, MODULE, { values: { ...INPUT, guestSSID: 'neu' }, expected: 1 });
+        await finishSetup(ct, store, MODULE, DRAFT, await revision(store));
+        const again = await finishSetup(ct, store, MODULE, { values: { ...INPUT, guestSSID: 'neu' }, expected: 1 }, await revision(store));
         expect(again.settings).toMatchObject({ revision: 2, guestSSID: 'neu' });
         expect(notOk(again.findings)).toEqual([]);
     });
@@ -67,7 +73,7 @@ describe('finishSetup', () => {
     it('settings changed between steps 6 and 7 (a second tab finished): ConflictError before any grant, nothing overwritten', async () => {
         const { ct, store, log } = await setup();
         await store.saveSettings({ ...INPUT, guestSSID: 'anderer Tab' }, null); // the other tab writes revision 1
-        await expect(finishSetup(ct, store, MODULE, DRAFT)).rejects.toBeInstanceOf(ConflictError);
+        await expect(finishSetup(ct, store, MODULE, DRAFT, await revision(store))).rejects.toBeInstanceOf(ConflictError);
         expect(log).toEqual(['write:1']); // only the other tab's write
         const read = await store.readSettings();
         expect(read.state === 'ok' && read.value.guestSSID).toBe('anderer Tab');
@@ -75,10 +81,10 @@ describe('finishSetup', () => {
 
     it('an admin saving the settings between steps 6 and 7 (revision moved on): ConflictError, nothing overwritten', async () => {
         const { ct, store } = await setup();
-        await finishSetup(ct, store, MODULE, DRAFT); // revision 1, step 6 of a re-run loads it
+        await finishSetup(ct, store, MODULE, DRAFT, await revision(store)); // revision 1, step 6 of a re-run loads it
         await store.saveSettings({ ...INPUT, guestSSID: 'Admin' }, 1); // revision 2
         const save = vi.spyOn(store, 'saveSettings');
-        await expect(finishSetup(ct, store, MODULE, { values: { ...INPUT, guestSSID: 'Wizard' }, expected: 1 })).rejects.toBeInstanceOf(ConflictError);
+        await expect(finishSetup(ct, store, MODULE, { values: { ...INPUT, guestSSID: 'Wizard' }, expected: 1 }, await revision(store))).rejects.toBeInstanceOf(ConflictError);
         expect(save).not.toHaveBeenCalled();
         const read = await store.readSettings();
         expect(read.state === 'ok' && read.value.guestSSID).toBe('Admin');
@@ -96,7 +102,7 @@ describe('finishSetup', () => {
             }
             return check(...args);
         });
-        await expect(finishSetup(ct, store, MODULE, DRAFT)).rejects.toBeInstanceOf(ConflictError);
+        await expect(finishSetup(ct, store, MODULE, DRAFT, await revision(store))).rejects.toBeInstanceOf(ConflictError);
         const read = await store.readSettings();
         expect(read.state === 'ok' && read.value.guestSSID).toBe('Rennen');
     });
@@ -105,7 +111,7 @@ describe('finishSetup', () => {
         vi.useFakeTimers();
         const { ct, store, log } = await setup();
         vi.mocked(ct.applyPermissions).mockImplementation(async () => void log.push('grant')); // 204, ignored
-        const done = finishSetup(ct, store, MODULE, DRAFT).catch((e: unknown) => e);
+        const done = finishSetup(ct, store, MODULE, DRAFT, await revision(store)).catch((e: unknown) => e);
         await vi.advanceTimersByTimeAsync(7000);
         const error = await done;
         expect(error).toBeInstanceOf(RightsMissingError);
@@ -114,9 +120,18 @@ describe('finishSetup', () => {
         expect((await store.readSettings()).state).toBe('legacy');
     });
 
+    it('access changed since the grants were confirmed: nothing is granted or written', async () => {
+        const { ct, store, log } = await setup();
+        const confirmed = await revision(store);
+        await writeAccess(store, { groups: { admins: { groupId: OTHER }, guestManagers: { groupId: MANAGERS } } });
+        log.length = 0;
+        await expect(finishSetup(ct, store, MODULE, DRAFT, confirmed)).rejects.toBeInstanceOf(AccessChangedError);
+        expect(log).toEqual([]);
+    });
+
     it('without an API user in access nothing is granted or written', async () => {
         const { ct, store, log } = await setup({ apiUser: false });
-        await expect(finishSetup(ct, store, MODULE, DRAFT)).rejects.toThrow('API user');
+        await expect(finishSetup(ct, store, MODULE, DRAFT, await revision(store))).rejects.toThrow('API user');
         expect(log).toEqual([]);
     });
 });

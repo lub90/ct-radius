@@ -25,13 +25,13 @@ export interface SetupFacts {
     settings: Read<Settings>['state'];
 }
 
-/** The admin group to use: the stored one while ChurchTools has it, else this session's choice of step 3. */
+/** The admin group to use: this session's choice of step 3 while ChurchTools has it, else the stored one. */
 export function adminsGroupId(facts: SetupFacts, session: SetupSession): number | undefined {
     const has = (id: number) => facts.existingGroupIds.includes(id);
-    const stored = facts.access?.groups.admins.groupId;
-    if (stored !== undefined && has(stored)) return stored;
     const chosen = session.admins?.groupId;
-    return chosen !== undefined && has(chosen) ? chosen : undefined;
+    if (chosen !== undefined && has(chosen)) return chosen;
+    const stored = facts.access?.groups.admins.groupId;
+    return stored !== undefined && has(stored) ? stored : undefined;
 }
 
 export function nextStep(facts: SetupFacts, session: SetupSession): StepId {
@@ -39,8 +39,10 @@ export function nextStep(facts: SetupFacts, session: SetupSession): StepId {
     if (Object.values(facts.categories).some((ready) => !ready)) return 'categories';
     const groups = facts.access?.groups;
     const bothStored = groups !== undefined && [groups.admins.groupId, groups.guestManagers.groupId].every((id) => facts.existingGroupIds.includes(id));
-    if (!bothStored) return adminsGroupId(facts, session) === undefined ? 'admins' : 'managers';
-    if (!facts.access?.apiUser || !facts.apiUserExists) return 'apiUser';
+    // Steps 3 to 5 are shown once per run, prefilled, so that a re-run confirms who gets the rights in step 7.
+    if (adminsGroupId(facts, session) === undefined || !session.confirmed.admins) return 'admins';
+    if (!bothStored || !session.confirmed.managers) return 'managers';
+    if (!facts.access?.apiUser || !facts.apiUserExists || !session.confirmed.apiUser) return 'apiUser';
     // Step 6 is always shown once per run (prefilled): its values are written only by step 7.
     return session.settings === undefined ? 'settings' : 'done';
 }

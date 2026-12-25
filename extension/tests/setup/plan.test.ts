@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SCHEMA_VERSION, type Access } from '@/model/schemas';
-import { nextStep, STEPS, type SetupFacts } from '@/setup/plan';
+import { adminsGroupId, nextStep, STEPS, type SetupFacts } from '@/setup/plan';
 import { findCreated, newSession, type SetupSession } from '@/setup/session';
 
 const ACCESS: Access = { schema: SCHEMA_VERSION, revision: 1, groups: { admins: { groupId: 10 }, guestManagers: { groupId: 11 } }, apiUser: { personId: 9 } };
@@ -22,7 +22,8 @@ const facts = (over: Partial<SetupFacts> = {}): SetupFacts => ({
     settings: 'ok',
     ...over,
 });
-const session = (over: Partial<SetupSession> = {}): SetupSession => ({ ...newSession(), ...over });
+/** A session that has confirmed steps 3 to 5; `newSession()` has confirmed none. */
+const session = (over: Partial<SetupSession> = {}): SetupSession => ({ ...newSession(), confirmed: { admins: true, managers: true, apiUser: true }, ...over });
 
 describe('nextStep', () => {
     it('has the seven steps in order', () => {
@@ -75,6 +76,26 @@ describe('nextStep', () => {
             expect(nextStep(facts({ settings: state }), session())).toBe('settings');
             expect(nextStep(facts({ settings: state }), session({ settings: SETTINGS }))).toBe('done');
         }
+    });
+
+    it('a set-up install shows every step again until it is confirmed in this run', () => {
+        const confirmed: SetupSession['confirmed'] = {};
+        const next = () => nextStep(facts(), session({ confirmed, settings: SETTINGS }));
+        expect(next()).toBe('admins');
+        confirmed.admins = true;
+        expect(next()).toBe('managers');
+        confirmed.managers = true;
+        expect(next()).toBe('apiUser');
+        confirmed.apiUser = true;
+        expect(next()).toBe('done');
+        expect(newSession().confirmed).toEqual({});
+    });
+
+    it('the admin group picked in this run counts over the stored one', () => {
+        const f = facts({ existingGroupIds: [10, 11, 12] });
+        expect(adminsGroupId(f, session({ admins: { groupId: 12 } }))).toBe(12);
+        expect(adminsGroupId(f, session())).toBe(10);
+        expect(adminsGroupId(facts(), session({ admins: { groupId: 12 } }))).toBe(10); // gone meanwhile
     });
 
     it('a set-up install (settings ok) runs again: settings prefilled, then done', () => {
