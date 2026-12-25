@@ -189,7 +189,7 @@ describe('saveGuest', () => {
 
         describe('undoing', () => {
             /** A namesake appears after the save; the undo's request runs `act` (with the real undo) and then fails. */
-            async function undoing(act: (undo: () => Promise<unknown>, store: RadiusStore, id: number, namesake: number) => Promise<unknown>) {
+            async function undoing(act: (undo: () => Promise<unknown>, store: RadiusStore, id: number, namesake: number) => Promise<unknown>, error: Error = new Error('timeout')) {
                 const { store, opened, method } = await prepare();
                 let ids: [number, number] = [0, 0];
                 afterWrite(store, method, async (id) => (ids = [id, (await store.createGuest(guest('GUEST-b'))).valueId]));
@@ -197,7 +197,7 @@ describe('saveGuest', () => {
                 const real = store[undo].bind(store) as (...a: unknown[]) => Promise<unknown>;
                 vi.spyOn(store, undo).mockImplementationOnce((async (...a: unknown[]) => {
                     await act(() => real(...a), store, ...ids);
-                    throw new Error('timeout');
+                    throw error;
                 }) as never);
                 return { store, opened, id: () => ids[0], result: await saveGuest(store, guest('guest-b'), opened) };
             }
@@ -208,9 +208,14 @@ describe('saveGuest', () => {
                 expect(await names(store)).toEqual(['guest-a', 'GUEST-b']);
             });
 
-            it('failed, but the namesake is gone by now: the save stands', async () => {
-                const { id, result } = await undoing((_undo, store, _id, namesake) => store.deleteGuest(namesake));
+            it('refused, but the namesake is gone by now: the save stands', async () => {
+                const { id, result } = await undoing((_undo, store, _id, namesake) => store.deleteGuest(namesake), new CtHttpError(400));
                 expect(result).toEqual({ state: 'saved', valueId: id() });
+            });
+
+            it('timed out, and the namesake is gone by now: unverified, since the undo may still arrive', async () => {
+                const { result } = await undoing((_undo, store, _id, namesake) => store.deleteGuest(namesake));
+                expect(result).toEqual({ state: 'unverified', name: 'guest-b' });
             });
 
             it('failed, and somebody else changed the guest: says so', async () => {

@@ -100,12 +100,14 @@ async function undo(store: Store, after: readonly GuestEntry[], name: string, cl
         if (opened) await store.restoreGuest(written.valueId, opened.raw);
         else await store.deleteGuest(written.valueId);
         return { state: 'taken', name: clash };
-    } catch {
+    } catch (error) {
         // It may have worked all the same: see what is stored now
         return store.listGuests().then((now): SaveGuestResult => {
             if (ownState(now, opened ?? written) === (opened ? 'same' : 'deleted')) return { state: 'taken', name: clash };
             if (ownState(now, written) !== 'same') return { state: 'changedAfterSave' };
-            return takenUsername(now, name, written.valueId) === null ? { state: 'saved', valueId: written.valueId } : { state: 'undoFailed', name };
+            if (takenUsername(now, name, written.valueId) !== null) return { state: 'undoFailed', name };
+            // The namesake is gone. After a timeout the undo may still arrive, so only a refused one leaves the save for sure
+            return refused(error) ? { state: 'saved', valueId: written.valueId } : { state: 'unverified', name };
         }, () => ({ state: 'unverified', name }));
     }
 }
