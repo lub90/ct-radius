@@ -1,7 +1,7 @@
 # Testing
 
-ct-radius has several test layers. Every layer that needs no credentials runs in CI on each push; the rest is run by
-hand.
+ct-radius has several test layers. Most layers that need no credentials run in CI when files they depend on
+change ([Required checks](#required-checks)); the rest is run by hand.
 
 ## The layers
 
@@ -12,10 +12,12 @@ hand.
 | FreeRADIUS exec contract | FreeRADIUS calls ct-radius once per cache miss, caches answers, sets the VLAN attributes | `bash freeradius-configs/tests/run-eap-tests.sh` | CI |
 | FreeRADIUS end to end | the login path with the real build of ct-radius against local fakes (12 scenarios, every ct-radius run under 8 s, no secret in any log, snapshot files owner-only) | `bash freeradius-configs/tests/run-eap-tests.sh --real` | CI |
 | Extension | typecheck, rule tests, view tests under jsdom, build and build check | `cd extension && npm run typecheck && npm test && npm run build` (`vue-tsc --noEmit`; CI first runs `npm ci` in `extension/` and `typescript/`) | CI |
+| Extension lint and browser tests | ESLint finds nothing; the views in real browsers | `cd extension && npm run lint`, `npm run test:browser` | by hand only |
 | Docker image | the image builds for amd64 and arm64, has the pinned Node, FreeRADIUS 3.2, uid 65998, a working `keygen`; the build context holds only the allowlisted files | `docker/check-build-context.sh`, `setup/build-docker.sh`, `docker/smoke-test.sh ct-radius-server:latest` | CI (`docker.yml`) |
 | Compose setup | the shipped setup as `docs/setup.md` builds it (`generate-necessary-files.sh`, `keygen` in the image, `set-permissions.sh`, `docker compose up`): a member with VLAN and a guest log in, a wrong password and an unknown user are rejected, an accounting request gets an Accounting-Response and leaves no `radacct` files, `ct-radius-refresh` writes both snapshots (uid 65998, owner-only) and has no key, no `.env` and no passphrase (only `CT_SERVER_URL` and `CT_API_TOKEN`), its healthcheck turns healthy, unhealthy when the lists age with ChurchTools down (a manual refresh fails), healthy again after `refresh-now.sh`; no secret in `radius.log`, `authorize.log`, the container logs or the healthcheck and refresh output; the start check of `ct-radius-server` logged its OK line | `docker/compose-login-test.sh` | CI (`docker.yml`, amd64) |
 | Secret scan | gitleaks over the whole history | `gitleaks git --config .gitleaks.toml --redact` | CI, and the pre-commit hook |
 | Privacy check | no private host or test person's name in a commit | `node scripts/check-private.mjs --staged` | the pre-commit hook; CI runs only its built-in pattern |
+| Tests of `scripts/` | the lockfile check, the privacy check, the contract config reader, and which checks a pull request needs (also the workflow files themselves) | `node --test scripts/*.test.mjs` | CI (`secrets.yml`) |
 | Contract run | the same client code against a real ChurchTools instance with a local ct-pass-store backend | `cd typescript && npm run test:contract` | by hand only |
 
 The guards in `typescript/tests/guards/` (run with the unit tests) pin the results of the leak sweep: which secret can
@@ -24,7 +26,30 @@ reach which log, error, output or file, and why it doesn't. The extension has it
 [docs/security/leak-sweep.md](./security/leak-sweep.md).
 
 The workflows are `.github/workflows/ct-radius.yml` (typescript, freeradius-configs, setup, the guest part of the
-extension), `extension.yml` (extension), `docker.yml` (image build for amd64 and arm64 plus `docker/smoke-test.sh`, and the compose setup on amd64; the FreeRADIUS tests above replace the exec command, the compose setup only adds the CA variable to it) and `secrets.yml` (every push).
+extension), `extension.yml` (extension), `docker.yml` (image build for amd64 and arm64 plus `docker/smoke-test.sh`, and the compose setup on amd64; the FreeRADIUS tests above replace the exec command, the compose setup only adds the CA variable to it) and `secrets.yml` (every push and pull request).
+
+## Required checks
+
+The ruleset on `main` and `develop` lets a pull request merge only when its required checks are green:
+
+| Check | Job |
+| --- | --- |
+| `secret scan (gitleaks)`, `privacy check` | the two jobs of `secrets.yml` |
+| `ct-radius ok`, `docker ok`, `extension ok` | the closing job of `ct-radius.yml`, `docker.yml` and `extension.yml` |
+
+A required check that never starts blocks the pull request, so these three workflows start on every pull request and
+decide themselves whether their checks are needed. The job `changes` runs `scripts/ci-needed.mjs`, which compares the
+files the pull request changes with the `paths:` list under `push:` in the same workflow: one match, and the checks
+run. Anything unclear is an error, never "not needed". The closing job is green when all checks passed, or when they
+weren't needed and all were skipped; otherwise it is red.
+
+- **The list must be complete.** A test or build step that reads a file outside its workflow's list needs the list
+  extended, or a pull request that breaks it is not tested. Only literal paths and `folder/**` are allowed.
+- **A new job** in one of the three workflows goes into the closing job too (`needs`, `env` and the `case` line);
+  `scripts/ci-needed.test.mjs` fails otherwise.
+- **Renaming a required check** means renaming it in the ruleset too, or every pull request waits for the old name.
+- Don't make the check jobs themselves (`image (amd64, arm64)`, …) required: make only the closing jobs required.
+- In the ruleset, each check has GitHub Actions as its source, so no other app and no status set by hand can report it.
 
 ## The pre-commit hook
 

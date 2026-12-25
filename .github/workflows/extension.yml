@@ -8,15 +8,22 @@ on:
       - 'extension/**'
       - 'typescript/src/types/**'
       - 'typescript/src/core/modules/ct-guests/**'
+      # Installed and read for the code imported from typescript/.
+      - 'typescript/package.json'
       - 'typescript/package-lock.json'
+      - 'typescript/tsconfig.json'
+      # Imported by scripts/check-dist.mjs of the extension.
+      - 'scripts/check-private.mjs'
+      # Imported by the contract test, which the typecheck covers.
+      - 'scripts/contract-config.mjs'
+      - 'scripts/contract-config.d.mts'
+      - 'scripts/check-lockfiles.mjs'
       - '.github/workflows/extension.yml'
+      - 'scripts/ci-needed.mjs'
+  # Every pull request: the job "changes" decides whether the checks are needed (the paths above). "edited" because the
+  # answer depends on the base branch, which can be changed later.
   pull_request:
-    paths:
-      - 'extension/**'
-      - 'typescript/src/types/**'
-      - 'typescript/src/core/modules/ct-guests/**'
-      - 'typescript/package-lock.json'
-      - '.github/workflows/extension.yml'
+    types: [opened, synchronize, reopened, edited]
 
 # Read only, explicitly.
 permissions:
@@ -27,7 +34,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: extension changes
+    runs-on: ubuntu-latest
+    outputs:
+      needed: ${{ steps.needed.outputs.needed }}
+    steps:
+      # A pull request's merge commit with its parents, for the comparison with the base branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Are the checks needed?
+        id: needed
+        run: node scripts/ci-needed.mjs .github/workflows/extension.yml >> "$GITHUB_OUTPUT"
+
   extension:
+    needs: changes
+    if: needs.changes.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -74,3 +103,23 @@ jobs:
 
       - name: Security audit
         run: npm audit --audit-level=high
+
+  # The required status check of this workflow: reports on every pull request, also when the checks weren't needed.
+  # Its name is part of the ruleset on GitHub.
+  extension-ok:
+    name: extension ok
+    needs: [changes, extension]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checks passed or not needed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.needed }}
+          CHECKS: ${{ needs.extension.result }}
+        run: |
+          echo "changes: $CHANGES, needed: $NEEDED, checks: $CHECKS"
+          case "$CHANGES/$NEEDED/$CHECKS" in
+            success/true/success | success/false/skipped) ;;
+            *) exit 1 ;;
+          esac
