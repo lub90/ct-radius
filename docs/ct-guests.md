@@ -126,6 +126,7 @@ Below is a complete example configuration for the `ct-guests` module:
   "ct-guests": {
     "cachePath": "/ct-radius/cache/guest-cache.sqlite",
     "maxSnapshotAgeSeconds": 3600,
+    "rejectAfterSnapshotAgeSeconds": 86400,
     "vlansRequired": false,
     "allowedVlans": [
       30,
@@ -142,6 +143,8 @@ Below is a complete example configuration for the `ct-guests` module:
 
 -  **maxSnapshotAgeSeconds**: A guest list older than this triggers a reload on the next login; if the reload fails, the old list is kept and an `error` is logged. Optional, default `3600` (60 minutes).
 
+-  **rejectAfterSnapshotAgeSeconds**: The oldest list a login may still use. If the list is older and can't be refreshed, the login is rejected and an `error` names the age and the limit. Optional, default `86400` (24 hours), or `maxSnapshotAgeSeconds` if you set that higher. Must not be below `maxSnapshotAgeSeconds`.
+
 -  **cacheTimeout**, **unknownNameSeconds** (removed after v1.1.0): No longer used. Up to v1.1.0 they were accepted with a warning; since then ct-radius refuses a config that still has them (`- cacheTimeout: removed after v1.1.0 (no longer used); delete it from config.json`). Delete them.
 
 -  **vlansRequired**: Determines whether every guest must have a VLAN assigned. If set to `true`: every guest needs a VLAN ID out of the list of `allowedVlans`; a guest without a VLAN is **rejected**. This is useful in environments where VLAN separation is mandatory for security. If set to `false`: VLAN assignment is optional. A guest may have a VLAN from the list of `allowedVlans` or none at all. Setting `true` together with an empty `allowedVlans` is a configuration error (see below).
@@ -154,7 +157,7 @@ Below is a complete example configuration for the `ct-guests` module:
 - **Rejects:** a guest whose VLAN breaks a rule (no VLAN while `vlansRequired`, or a VLAN that is not in `allowedVlans`) gets a normal reject, like an expired guest. An `info` line in the log names the guest and the rule.
 - **`null` means no VLAN:** a guest saved with `assignedVlan: null` is treated like a guest without a VLAN.
 - **Warnings at refresh:** whenever the guest list is loaded, ct-radius logs a `warning` for each guest it would reject because of the VLAN rules (e.g. `Guest 'guest-anna' has VLAN 50, which is not in allowedVlans: this guest will be denied`). Expired guests are not warned about. A guest whose password contains characters ct-radius does not accept also gets a warning (naming the guest, never the password), since that guest could not log in.
-- **Faulty records:** a guest record that is invalid is skipped and logged as an `error` (naming the username, or the value ID if there is none); the other guests still load. The refresh fails (the old list is kept) only if the answer is not a list, or if the list has entries but none of them is usable. An empty list is valid.
+- **Faulty records:** a guest record that is invalid is skipped and logged as an `error` (naming the username, or the value ID if there is none); the other guests still load. The refresh fails (the old list is kept) only if the answer is not a list, or if the list has entries but none of them is usable. An empty list is valid. When none of the entries is usable, guests whose record no longer exists in ChurchTools are still removed from the old list (`removed 2 entries that no longer exist from the old list`).
 
 ## The extension form
 

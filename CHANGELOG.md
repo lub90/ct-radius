@@ -2,6 +2,15 @@
 
 The ct-radius server. The ChurchTools extension has its own changelog: [extension/CHANGELOG.md](extension/CHANGELOG.md).
 
+## Unreleased
+
+### Changed
+
+- **A list older than 24 hours is no longer used** (#55): when ChurchTools can't be reached for that long, logins are
+  rejected and the log says why. The limit is the new setting `rejectAfterSnapshotAgeSeconds` in `ct-groups` and
+  `ct-guests`; a config without it keeps loading.
+- When no guest record in ChurchTools is usable, deleted guests still leave the old list (#55).
+
 ## 1.1.1 (2026-12-25)
 
 **Check your `config.json` before the update**: a config with unknown or removed keys is now refused, and then no WiFi

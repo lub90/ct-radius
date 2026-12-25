@@ -480,4 +480,101 @@ describe("SnapshotCache", () => {
     expect(out).toContain("ECONNRESET");
     expect(out).not.toContain("token-that-must-not-be-logged");
   });
+
+  describe("maximum age", () => {
+    const DAY = 86_400 * SEC;
+    const failing = () => {
+      let fail = false;
+      const load = vi.fn(async (): Promise<SnapshotLoad<number>> => {
+        if (fail) throw new Error("ChurchTools is down");
+        return { entries: { anna: 1 } };
+      });
+      return { load, down: (on: boolean) => { fail = on; } };
+    };
+
+    it("a list at the limit is still used, one past it is refused, naming age and limit", async () => {
+      const ct = failing();
+      const cache = make(ct.load, { rejectAfterMs: DAY });
+      await cache.refresh();
+      ct.down(true);
+      t += DAY;
+      expect(await cache.lookup("anna")).toBe(1);
+      t += 1;
+      const refused = /is 24 h old, more than the allowed 24 h.*rejectAfterSnapshotAgeSeconds/s;
+      await expect(cache.lookup("anna")).rejects.toThrow(refused); // within the backoff of the first failure
+      await expect(cache.lookup("nobody")).rejects.toThrow(refused);
+      t += 301 * SEC;
+      await expect(cache.lookup("anna")).rejects.toThrow(/ChurchTools is down/); // names the failed attempt
+      expect(ct.load).toHaveBeenCalledTimes(3);
+    });
+
+    it("a login that can refresh a list past the limit works", async () => {
+      const ct = failing();
+      const cache = make(ct.load, { rejectAfterMs: DAY });
+      await cache.refresh();
+      t += 3 * DAY;
+      expect(await cache.lookup("anna")).toBe(1);
+      expect(ct.load).toHaveBeenCalledTimes(2);
+    });
+
+    it("refuses it too while another refresh is still running", async () => {
+      const cache = make(anna(), { rejectAfterMs: DAY, lockWaitMs: 50 });
+      await cache.refresh();
+      t += DAY + 1;
+      writeFileSync(`${cachePath}.lock`, String(process.pid));
+      await expect(cache.lookup("anna")).rejects.toThrow(/still running/);
+    });
+
+    it("without a limit an old list stays in use", async () => {
+      const ct = failing();
+      const cache = make(ct.load);
+      await cache.refresh();
+      ct.down(true);
+      t += 30 * DAY;
+      expect(await cache.lookup("anna")).toBe(1);
+    });
+  });
+
+  describe("keepAfterFailure", () => {
+    const setup = async (keep: SnapshotCacheOptions<number>["keepAfterFailure"]) => {
+      let fail = false;
+      const cache = make(async () => {
+        if (fail) throw new Error("nothing usable");
+        return { entries: { anna: 1, ben: 2 }, meta: { a: 1 } };
+      }, { keepAfterFailure: keep });
+      await cache.refresh();
+      fail = true;
+      return { cache, createdAt: t };
+    };
+
+    it("the job still fails, but the list keeps only the returned entries and its date", async () => {
+      const { cache, createdAt } = await setup((error, old) => {
+        expect(error).toEqual(new Error("nothing usable"));
+        return { ben: old.entries.ben! };
+      });
+      t += 60 * SEC;
+      await expect(cache.refresh()).rejects.toThrow("nothing usable");
+      expect(await cache.readSnapshot()).toEqual({ createdAt, entries: { ben: 2 }, meta: { a: 1 } });
+    });
+
+    it("the login whose refresh failed already sees the shorter list", async () => {
+      const { cache } = await setup(() => ({ ben: 2 }));
+      t += 3601 * SEC;
+      expect(await cache.lookup("anna")).toBeUndefined();
+      expect(await cache.lookup("ben")).toBe(2);
+    });
+
+    it("undefined leaves the list alone", async () => {
+      const { cache } = await setup(() => undefined);
+      await expect(cache.refresh()).rejects.toThrow("nothing usable");
+      expect((await cache.readSnapshot())!.entries).toEqual({ anna: 1, ben: 2 });
+    });
+
+    it("is not asked when there is no list yet", async () => {
+      const keep = vi.fn();
+      const cache = make(async () => { throw new Error("down"); }, { keepAfterFailure: keep });
+      await expect(cache.refresh()).rejects.toThrow("down");
+      expect(keep).not.toHaveBeenCalled();
+    });
+  });
 });
