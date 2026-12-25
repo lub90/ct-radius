@@ -41,5 +41,10 @@
         "vue-i18n": "^11.4.19",
         "vue-router": "^4.6.4",
         "zod": "^4.3.5"
+    },
+    "overrides": {
+        "minimatch": "^11.0.10",
+        "glob": "^15.0.12",
+        "editorconfig": "^4.0.3"
     }
 }
