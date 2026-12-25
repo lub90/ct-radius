@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync, unlinkSync, existsSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import pino from "pino";
+import Keyv from "keyv";
+import KeyvSqlite from "@keyv/sqlite";
 import { SnapshotCache, type SnapshotCacheOptions, type SnapshotLoad } from "../../../src/core/cache/SnapshotCache.js";
 import { createChurchToolsClient } from "../../../src/core/churchtoolsSetup.js";
 import { FakeChurchTools } from "../../fakes/FakeChurchTools.js";
@@ -81,11 +83,13 @@ describe("SnapshotCache", () => {
       expect(await cache.status()).toEqual({ state: "otherConfig", ageMs: 30 * SEC });
     });
 
-    it("a createdAt in the future counts as age 0", async () => {
+    it("a createdAt slightly in the future counts as age 0, further away it is no age", async () => {
       const cache = make(anna());
       await cache.refresh();
-      t -= 60 * SEC;
+      t -= 300 * SEC;
       expect(await cache.status()).toEqual({ state: "present", ageMs: 0 });
+      t -= 1;
+      expect(await cache.status()).toEqual({ state: "future" });
     });
   });
 
@@ -525,6 +529,45 @@ describe("SnapshotCache", () => {
       await expect(cache.lookup("anna")).rejects.toThrow(/still running/);
     });
 
+    it("a list dated in the future is refreshed, and refused when that fails", async () => {
+      const ct = failing();
+      const cache = make(ct.load, { rejectAfterMs: DAY });
+      await cache.refresh();
+      ct.down(true);
+      t -= 300 * SEC; // a small clock correction changes nothing
+      expect(await cache.lookup("anna")).toBe(1);
+      expect(ct.load).toHaveBeenCalledTimes(1);
+      t -= 365 * DAY;
+      await expect(cache.lookup("anna")).rejects.toThrow(/dated in the future.*ChurchTools is down/);
+      ct.down(false);
+      t += 301 * SEC;
+      expect(await cache.lookup("anna")).toBe(1);
+      expect(await cache.status()).toEqual({ state: "present", ageMs: 0 });
+    });
+
+    it("a list without a usable date is refused, too", async () => {
+      const cache = make(async () => { throw new Error("down"); }, { rejectAfterMs: DAY });
+      const store = new Keyv({ store: new KeyvSqlite({ uri: "sqlite://" + cachePath }) });
+      await store.set("snapshot", { entries: { anna: 1 }, meta: {} });
+      await expect(cache.lookup("anna")).rejects.toThrow(/dated in the future/);
+      await store.disconnect();
+    });
+
+    it("a list another process refreshed meanwhile is used", async () => {
+      let fail = false;
+      const cache = make(async () => {
+        if (!fail) return { entries: { anna: 1 } };
+        const store = new Keyv({ store: new KeyvSqlite({ uri: "sqlite://" + cachePath }) });
+        await store.set("snapshot", { createdAt: t, entries: { ben: 2 }, meta: {} });
+        await store.disconnect();
+        throw new Error("down");
+      }, { rejectAfterMs: DAY });
+      await cache.refresh();
+      fail = true;
+      t += DAY + 1;
+      expect(await cache.lookup("ben")).toBe(2);
+    });
+
     it("without a limit an old list stays in use", async () => {
       const ct = failing();
       const cache = make(ct.load);
@@ -562,6 +605,19 @@ describe("SnapshotCache", () => {
       t += 3601 * SEC;
       expect(await cache.lookup("anna")).toBeUndefined();
       expect(await cache.lookup("ben")).toBe(2);
+    });
+
+    it("says how many entries it removed", async () => {
+      const { cache } = await setup(() => ({ ben: 2 }));
+      await expect(cache.refresh()).rejects.toThrow("nothing usable");
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("removed 1 entries that no longer exist"));
+    });
+
+    it("a failure while shortening keeps the list and the refresh's own error", async () => {
+      const { cache } = await setup(() => { throw new Error("disk full"); });
+      await expect(cache.refresh()).rejects.toThrow("nothing usable");
+      expect((await cache.readSnapshot())!.entries).toEqual({ anna: 1, ben: 2 });
+      expect(logger.warn).toHaveBeenCalledWith(expect.anything(), expect.stringContaining("Could not shorten"));
     });
 
     it("undefined leaves the list alone", async () => {

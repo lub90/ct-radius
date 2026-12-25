@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, it, expect, vi } 
 import { createChurchToolsClient } from "../../../../src/core/churchtoolsSetup.js";
 import { FakeChurchTools } from "../../../fakes/FakeChurchTools.js";
 import { makeTestCa, trustTestCa } from "../../../fakes/testCa.js";
-import { loadGuestsSnapshot } from "../../../../src/core/modules/ct-guests/loadGuestsSnapshot.js";
+import { guestsStillPresent, loadGuestsSnapshot, NoUsableGuestError } from "../../../../src/core/modules/ct-guests/loadGuestsSnapshot.js";
 
 const guest = (username: string, extra: object = {}) => ({
   id: 1,
@@ -12,6 +12,27 @@ const guest = (username: string, extra: object = {}) => ({
     valid: { from: "2025-01-01T00:00:00Z", to: "2099-12-31T00:00:00Z" },
     ...extra
   })
+});
+
+describe("guestsStillPresent", () => {
+  const entries = { alice: { username: "alice" } } as any;
+  const old = (meta: object) => ({ createdAt: 0, entries, meta }) as any;
+
+  it("keeps everything after another failure and for a list without IDs", () => {
+    expect(guestsStillPresent(new Error("x"), old({ valueIds: { alice: 1 } }))).toBeUndefined();
+    expect(guestsStillPresent(new NoUsableGuestError(1, new Set([9])), old({}))).toBeUndefined();
+  });
+
+  it("keeps the guests whose record still exists", () => {
+    expect(guestsStillPresent(new NoUsableGuestError(1, new Set([1])), old({ valueIds: { alice: 1 } }))).toEqual(entries);
+    expect(guestsStillPresent(new NoUsableGuestError(1, new Set([9])), old({ valueIds: { alice: 1 } }))).toEqual({});
+  });
+});
+
+it("meta.valueIds uses the names as logins look them up", async () => {
+  const client = makeClient({ values: [{ ...guest(" Alice "), id: 5 }] });
+  const loaded = await loadGuestsSnapshot(client as any, { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as any, { vlansRequired: false } as any);
+  expect(loaded.meta).toEqual({ valueIds: { alice: 5 } });
 });
 
 interface Routes {

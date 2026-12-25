@@ -269,7 +269,7 @@ As shown above, the core ct-radius configuration only requires a few essential s
 - **allowRequestedVlan**: Enables users to request a specific VLAN by appending it to their username.
 - **vlanSeparator**: Defines the character used to separate the username from the requested VLAN. For example, `username#110` requests VLAN `110` for user `username`. This setting is only relevant when `allowRequestedVlan` is `true`.
 - **modules**: A list of active modules. Each module is responsible for validating a username, optionally assigning a VLAN ID, and providing the cleartext password required for the MSCHAPv2 challenge–response mechanism.  
-  If a module does not recognize a username, the request is passed to the next module in the list. If no module can handle the username, the authentication request is rejected. Modules are evaluated in the order they appear in this array.
+  If a module does not recognize a username, the request is passed to the next module in the list. If no module can handle the username, the authentication request is rejected. Modules are evaluated in the order they appear in this array. Keep `ct-groups` before `ct-guests`: a list that is missing or too old stops all modules after it.
 
 ### Modules section
 

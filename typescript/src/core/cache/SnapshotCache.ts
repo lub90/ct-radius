@@ -13,11 +13,16 @@ export interface Snapshot<T> {
   meta: Record<string, unknown>;
 }
 
-/** What is stored, for the health command: no snapshot, one made for another config, or one of this config. */
+/** What is stored, for the health command: no snapshot, one made for another config, one dated in the
+ * future (the clock was wrong), or one of this config. */
 export type SnapshotStatus =
   | { state: "missing" }
   | { state: "otherConfig"; ageMs: number }
+  | { state: "future" }
   | { state: "present"; ageMs: number };
+
+/** A list dated further in the future than this has no usable age: the clock was wrong when it was written, or is now. */
+const CLOCK_TOLERANCE_MS = 300_000;
 
 export interface SnapshotLoad<T> {
   entries: Record<string, T>;
@@ -151,7 +156,7 @@ export class SnapshotCache<T> {
   /**
    * The login path. Resolves `undefined` for "not found". Refreshes only when there is no snapshot or it
    * is stale (too old, or built for another config), never because a name is missing. Throws when a snapshot older
-   * than `rejectAfterMs` can't be refreshed.
+   * than `rejectAfterMs`, or dated in the future, can't be refreshed.
    */
   async lookup(rawName: string): Promise<T | undefined> {
     const name = normalize(rawName);
@@ -198,11 +203,12 @@ export class SnapshotCache<T> {
     throw new Error(`Refreshes of ${this.cachePath} by other processes kept ending without a newer snapshot`);
   }
 
-  /** The stored snapshot's state and age (a createdAt in the future counts as 0). Never loads or locks; like every
+  /** The stored snapshot's state and age (slightly in the future counts as 0). Never loads or locks; like every
    * SnapshotCache it opens the cache file, creating an empty one (mode 600) if it is missing. */
   async status(): Promise<SnapshotStatus> {
     const snapshot = await this.readSnapshot();
     if (!snapshot) return { state: "missing" };
+    if (this.isFuture(snapshot)) return { state: "future" };
     const ageMs = Math.max(0, this.now() - snapshot.createdAt);
     if (this.isCurrent !== undefined && !this.isCurrent(snapshot)) return { state: "otherConfig", ageMs };
     return { state: "present", ageMs };
@@ -218,7 +224,12 @@ export class SnapshotCache<T> {
   }
 
   private isStale(snapshot: Snapshot<T>): boolean {
-    return this.now() - snapshot.createdAt > this.maxAgeMs || (this.isCurrent !== undefined && !this.isCurrent(snapshot));
+    return this.isFuture(snapshot) || this.now() - snapshot.createdAt > this.maxAgeMs || (this.isCurrent !== undefined && !this.isCurrent(snapshot));
+  }
+
+  /** Dated in the future, or without a usable date. */
+  private isFuture(snapshot: Snapshot<T>): boolean {
+    return !(this.now() - snapshot.createdAt >= -CLOCK_TOLERANCE_MS);
   }
 
   private isNewer(after: Snapshot<T> | undefined, before: Snapshot<T> | undefined): after is Snapshot<T> {
@@ -299,6 +310,11 @@ export class SnapshotCache<T> {
   }
 
   private refuseTooOld(snapshot: Snapshot<T>, cause: Error): void {
+    if (this.isFuture(snapshot)) {
+      throw new Error(
+        `The list in ${this.cachePath} is dated in the future (wrong clock?) and can't be refreshed: ${cause.message}`
+      );
+    }
     const ageMs = this.now() - snapshot.createdAt;
     if (ageMs <= this.rejectAfterMs) return;
     const hours = (ms: number) => `${Math.round((ms / 3_600_000) * 10) / 10} h`;

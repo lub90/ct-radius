@@ -11,6 +11,8 @@
 - A value below `maxSnapshotAgeSeconds` is a configuration error.
 - With `ct-groups` before `ct-guests` in `modules`, a member list that is too old stops guests as well, exactly as a
   missing one does today: without it nobody can tell whether a name belongs to a member.
+- A list dated more than 5 minutes in the future has no usable age: the next login reloads it, it is refused if that fails,
+  and the healthcheck reports it.
 - An answer FreeRADIUS already holds stays valid for up to 15 minutes.
 
 ## A guest list without any usable record

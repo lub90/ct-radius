@@ -155,6 +155,15 @@ describe("CtGuestsModule with the snapshot cache", () => {
       expect(String(await mod.authorize({ username: "bob" } as any))).toBe('Cleartext-Password := "pw-bob"');
     });
 
+    it("all old guests are deleted: none of them stays", async () => {
+      const { client, state } = makeClient([withId(1, "alice"), withId(2, "bob")]);
+      const mod = new CtGuestsModule(client, cfg(), logger());
+      await mod.refresh();
+      state.values = [broken(9)];
+      await expect(mod.refresh()).rejects.toThrow(/no valid guest record/);
+      for (const username of ["alice", "bob"]) expect(await mod.authorize({ username } as any)).toBeNull();
+    });
+
     it("any other failure keeps the whole list", async () => {
       const { client, state } = makeClient([withId(1, "alice")]);
       const mod = new CtGuestsModule(client, cfg(), logger());
