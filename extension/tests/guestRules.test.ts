@@ -36,6 +36,13 @@ describe("vlanField", () => {
         expect(vlanField(settings({ vlanRequired: false }))).toEqual({ visible: true, required: false });
         expect(vlanField(settings({ vlanRequired: true }))).toEqual({ visible: true, required: true });
     });
+
+    it.each([false, true])("a stored VLAN keeps the field, optional, when none are offered (vlanRequired: %s)", (vlanRequired) => {
+        const none = settings({ allowedVlans: [], vlanRequired });
+        expect(vlanField(none, 77)).toEqual({ visible: true, required: false });
+        expect(vlanField(none, 0)).toEqual({ visible: true, required: false });
+        expect(vlanField(none, null)).toEqual({ visible: false, required: false });
+    });
 });
 
 describe("allowedSpecialChars", () => {

@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import dotenv from "dotenv";
 import { loadMachineKey } from "../../src/core/modules/ct-groups/MachineToken.ts";
 import { CtPasswordService } from "../../src/core/modules/ct-groups/CtPasswordService.ts";
+import { CtGuestsConfigSchema } from "../../src/core/modules/ct-guests/CtGuestsConfigSchema.ts";
 import { CtGroupsModule } from "../../src/core/modules/ct-groups/CtGroupsModule.ts";
 
 const tsDir = path.resolve(__dirname, "..", "..");
@@ -131,6 +132,25 @@ describe("committed config files", () => {
         }
       });
     }
+  });
+
+  it.each(["config.json", "config-reference.jsonc"])("setup/%s requires a guest VLAN and keeps guests out of the members' VLANs", (file) => {
+    const config = parseJsonc(read(path.join(setupDir, file))) as Record<string, any>;
+    const guests = CtGuestsConfigSchema.parse(config["ct-guests"]);
+    expect(guests.vlansRequired).toBe(true);
+    const mapping = config["ct-groups"].vlanMapping;
+    const members = [mapping.defaultVlan, ...[...mapping.assignments, ...mapping.assignmentsIfRequested].map((a: { vlan: number }) => a.vlan)];
+    expect(members.length).toBeGreaterThan(1);
+    expect(guests.allowedVlans.filter((v) => members.includes(v))).toEqual([]);
+  });
+
+  it("the example in docs/ct-guests.md has the same guest VLAN rules", () => {
+    const doc = read(path.join(setupDir, "..", "docs", "ct-guests.md"));
+    const block = [...doc.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]!).find((b) => b.includes('"ct-guests"'))!;
+    const example = CtGuestsConfigSchema.parse((parseJsonc(block.replace(/^\s*\.\.\.$/m, "")) as any)["ct-guests"]);
+    const reference = CtGuestsConfigSchema.parse((parseJsonc(read(path.join(setupDir, "config-reference.jsonc"))) as any)["ct-guests"]);
+    expect(example.vlansRequired).toBe(true);
+    expect(example.allowedVlans).toEqual(reference.allowedVlans);
   });
 
   it("setup/env.example holds only placeholders", () => {

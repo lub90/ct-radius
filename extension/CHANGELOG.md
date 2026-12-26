@@ -5,6 +5,7 @@
 - Saving a guest that somebody else changed or deleted meanwhile saves nothing, says so and offers to reload (#56).
 - Two guests can't get the same username any more, not even when two people save at the same moment. Existing duplicates
   are marked in the guest list (#57).
+- The guest form always shows a guest's stored VLAN and keeps it, also when the settings offer no VLANs (#53).
 
 ## 1.0.1 (2026-12-25)
 

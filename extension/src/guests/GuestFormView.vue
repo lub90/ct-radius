@@ -41,6 +41,7 @@ const username = ref('');
 const password = ref('');
 const prefixed = ref(true); // an old entry without the prefix keeps its name as it is
 const vlan = ref<number | null>(null);
+const storedVlan = ref<number | null>(null);
 const comment = ref('');
 const permanent = ref(false);
 const wasPermanent = ref(false);
@@ -105,6 +106,7 @@ async function load(): Promise<void> {
         username.value = prefixed.value ? g.username.slice(prefix.length) : g.username;
         password.value = g.password;
         vlan.value = g.assignedVlan ?? null;
+        storedVlan.value = vlan.value;
         comment.value = g.comment ?? '';
         fromText.value = toLocalInput(g.valid.from);
         origFrom.value = { text: fromText.value, date: g.valid.from };
@@ -119,7 +121,7 @@ async function load(): Promise<void> {
 }
 onMounted(load);
 
-const vlanState = computed(() => (settings.value ? vlanField(settings.value) : { visible: false, required: false }));
+const vlanState = computed(() => (settings.value ? vlanField(settings.value, storedVlan.value) : { visible: false, required: false }));
 const specialChars = computed(() => (settings.value ? [...allowedSpecialChars(settings.value)].join(' ') : ''));
 const problems = computed(() => (settings.value ? passwordProblems(password.value, settings.value) : []));
 
@@ -181,7 +183,7 @@ async function save(): Promise<void> {
             username: (prefixed.value ? s.usernamePrefix : '') + username.value,
             password: password.value,
             valid: { from: from.value, to: permanent.value ? null : to.value },
-            assignedVlan: vlanState.value.visible ? vlan.value : null,
+            assignedVlan: vlan.value,
             comment: comment.value,
         });
         const guest: GuestUser = GuestUserSchema.parse(record);
