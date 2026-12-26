@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { containsUnsafeChars } from "./isAllowedString.js";
 
 export interface VlanAttributes {
@@ -11,6 +12,25 @@ export interface VlanAttributes {
  */
 export abstract class RadiusResponse {
   abstract toString(): string;
+
+  /** The cleaned-up username this answer decides about; undefined: not set, null: the name is malformed. */
+  protected decidedName: string | null | undefined;
+
+  /**
+   * Marks this as a decision about a name, not a technical failure: FreeRADIUS counts failed logins with it
+   * (freeradius-configs/ct_login_limits). `username`: as cleaned up by CtAuthProvider, so that all spellings of a name
+   * count together; null for a malformed one.
+   */
+  decidedFor(username: string | null): this {
+    this.decidedName = username;
+    return this;
+  }
+
+  /** The name as a hash: it needs no escaping, and FreeRADIUS builds the same one (`%{sha256:...}`). */
+  protected formatAccount(): string[] {
+    if (typeof this.decidedName !== "string") return [];
+    return [`Ct-Account := "${createHash("sha256").update(this.decidedName, "utf8").digest("hex")}"`];
+  }
 
   protected formatVlan(vlan?: VlanAttributes): string {
     if (!vlan) return "";
@@ -36,7 +56,8 @@ export abstract class RadiusResponse {
  */
 export class RejectResponse extends RadiusResponse {
   toString(): string {
-    return "Auth-Type := Reject";
+    const marker = this.decidedName === undefined ? [] : ["Ct-Rejected := 1"];
+    return ["Auth-Type := Reject", ...marker, ...this.formatAccount()].join("\n");
   }
 }
 
@@ -88,7 +109,7 @@ export class ChallengeResponse extends RadiusResponse {
 
     const vlanStr = this.formatVlan(this.vlan);
     if (vlanStr) lines.push(vlanStr);
-    lines.push(...this.formatSession());
+    lines.push(...this.formatSession(), ...this.formatAccount());
 
     return lines.join("\n");
   }

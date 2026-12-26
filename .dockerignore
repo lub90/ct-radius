@@ -9,4 +9,6 @@
 !freeradius-configs/dictionary
 !freeradius-configs/eap
 !freeradius-configs/ct_answer_cache
+!freeradius-configs/ct_login_counters
+!freeradius-configs/ct_login_limits
 !freeradius-configs/inner-tunnel

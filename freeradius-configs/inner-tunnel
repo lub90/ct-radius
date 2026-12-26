@@ -54,6 +54,9 @@ server inner-tunnel {
         # CtRADIUS: EAP-MSCHAPv2 runs this section once per login (the MSCHAPv2 answer), not
         # Auth-Type MS-CHAP and not for the identity or the success ack. ct-radius runs here only.
         Auth-Type mschap {
+            # 0) Too many failed logins: reject without running ct-radius (policies in ct_login_limits)
+            ct_login_limits
+
             # 1) Look up a cached answer (read only). Check "notfound" right after the module:
             #    unlang tests the result of the last statement.
             update control {
@@ -70,6 +73,9 @@ server inner-tunnel {
                     &control: += `/usr/bin/node /ct-radius/dist/index.js --log /ct-radius/authorize.log --config /ct-radius/config.json --env /ct-radius/.env --username '%{User-Name}'`
                 }
                 if (&control:Auth-Type == Reject || !&control:Cleartext-Password) {
+                    if (&control:Ct-Rejected) {
+                        ct_login_failed
+                    }
                     reject
                 }
             }
@@ -79,6 +85,8 @@ server inner-tunnel {
                 }
             }
 
+            ct_login_limits_account
+
             # 3) Check the password; on reject keep going so we can retry once
             mschap {
                 reject = 1
@@ -86,6 +94,7 @@ server inner-tunnel {
             if (reject) {
                 # A fresh answer failed: the password really is wrong
                 if (&control:Tmp-String-0 == "fresh") {
+                    ct_login_failed
                     reject
                 }
                 # 4) A cached answer failed: the password may have changed. Expire the entry and ask
@@ -104,6 +113,7 @@ server inner-tunnel {
                     &Ct-Tunnel-Private-Group-Id !* ANY
                     &Ct-Valid-Until !* ANY
                     &Ct-Session-Timeout !* ANY
+                    &Ct-Account !* ANY
                     &Tmp-String-0 := "fresh"
                 }
                 update reply {
@@ -113,9 +123,26 @@ server inner-tunnel {
                     &control: += `/usr/bin/node /ct-radius/dist/index.js --log /ct-radius/authorize.log --config /ct-radius/config.json --env /ct-radius/.env --username '%{User-Name}'`
                 }
                 if (&control:Auth-Type == Reject || !&control:Cleartext-Password) {
+                    if (&control:Ct-Rejected) {
+                        ct_login_failed
+                    }
                     reject
                 }
-                mschap
+                mschap {
+                    reject = 1
+                }
+                if (reject) {
+                    ct_login_failed
+                    reject
+                }
+                elsif (!ok) {
+                    reject
+                }
+            }
+            elsif (!ok) {
+                # No verdict about the password: no login, and not counted. A safeguard: no input is known
+                # that makes mschap answer anything but ok or reject here, so no scenario covers it.
+                reject
             }
 
             # 5) Success: store a fresh answer, hand the VLAN to the final accept. Set in "reply" here
@@ -127,6 +154,9 @@ server inner-tunnel {
                 if (&control:Ct-Valid-Until <= "%l") {
                     reject
                 }
+            }
+            ct_login_succeeded
+            if (&control:Ct-Valid-Until) {
                 update control {
                     &Tmp-Integer-0 := "%{expr:%{control:Ct-Valid-Until} - %l}"
                 }

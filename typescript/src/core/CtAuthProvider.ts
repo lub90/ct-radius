@@ -88,11 +88,11 @@ export class CtAuthProvider {
             }
 
             if (result instanceof ChallengeResponse) result.limitSession(this.config.sessionTimeoutSeconds);
-            return result;
+            return result.decidedFor(cleaned.username);
         }
 
         this.logger.info(`User ${username} not known by any module - reject request.`);
-        return new RejectResponse();
+        return new RejectResponse().decidedFor(cleaned.username);
     }
 
     /** The cache file of every module that has one. */

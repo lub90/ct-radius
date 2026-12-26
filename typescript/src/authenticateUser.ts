@@ -38,21 +38,18 @@ export async function authenticateUser(config: string, env: string, username: st
 
     } catch (err: unknown) {
 
-        // Error → Reject
-        const reject = new RejectResponse();
-        console.log(reject.toString());
-
         if (err instanceof AuthenticationError) {
-            // Authentication error
+            // A malformed username: a decision, not a failure. Exit code 0, or FreeRADIUS ignores the marker line.
+            console.log(new RejectResponse().decidedFor(null).toString());
             const message = err.message;
             bestEffort(() => logger.warn(`Authentication Error: ${message}`));
-        } else {
-            // Some internal error
-            const message = err instanceof Error ? err.message : String(err);
-            bestEffort(() => logger.error(`Internal Error: ${message}`));
+            return 0;
         }
 
-        // Something went wrong - return with exit code 1
+        // Some internal error → Reject without the marker, exit code 1
+        console.log(new RejectResponse().toString());
+        const message = err instanceof Error ? err.message : String(err);
+        bestEffort(() => logger.error(`Internal Error: ${message}`));
         return 1;
 
     }

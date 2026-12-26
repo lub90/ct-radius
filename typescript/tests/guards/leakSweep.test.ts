@@ -408,7 +408,12 @@ describe("shipped FreeRADIUS configs, Docker files and scripts", () => {
     fs.readdirSync(path.join(repoDir, dir), { withFileTypes: true }).flatMap((e) =>
       e.isDirectory() ? tracked(path.join(dir, e.name)) : [path.join(dir, e.name)]
     );
-  const radiusConfigs = ["default", "inner-tunnel", "eap", "ct_answer_cache"].map((f) => `freeradius-configs/${f}`);
+  // The one change of the package's radiusd.conf: the number of threads
+  const THREAD_LIMIT_LINES = [
+    String.raw`RUN sed -i -E 's/^(\s*max_servers = )[0-9]+$/\18/' /etc/freeradius/3.0/radiusd.conf` + " \\",
+    String.raw`    && grep -qE '^\s*max_servers = 8$' /etc/freeradius/3.0/radiusd.conf`
+  ];
+  const radiusConfigs = ["default", "inner-tunnel", "eap", "ct_answer_cache", "ct_login_counters", "ct_login_limits"].map((f) => `freeradius-configs/${f}`);
   const scripts = [...tracked("setup"), ...tracked("docker"), ...tracked("scripts")].filter((f) => f.endsWith(".sh"));
   const dockerfiles = tracked("docker").filter((f) => path.basename(f) === "Dockerfile");
   const code = (text: string) => text.split("\n").map((l) => l.replace(/#.*$/, ""));
@@ -430,7 +435,7 @@ describe("shipped FreeRADIUS configs, Docker files and scripts", () => {
         }
       });
     }
-    // Docker: FreeRADIUS runs without debug output and with the package's radiusd.conf (log settings untouched)
+    // Docker: FreeRADIUS runs without debug output and with the package's radiusd.conf (only max_servers changed)
     const compose = read("setup/docker-compose.yml");
     for (const f of [...dockerfiles, "setup/docker-compose.yml"]) {
       code(read(f)).forEach((line, i) => {
@@ -439,7 +444,7 @@ describe("shipped FreeRADIUS configs, Docker files and scripts", () => {
           // -X / -x (debug) or any combined short flag with x, e.g. "-fX"
           expect(line, where).not.toMatch(/(^|["'\s,[])-[a-wyzA-WYZ]*[xX][a-zA-Z]*(?=["'\s,\]]|$)/);
         }
-        expect(line, where).not.toMatch(/radiusd\.conf/);
+        if (!THREAD_LIMIT_LINES.includes(line)) expect(line, where).not.toMatch(/radiusd\.conf/);
       });
     }
     expect(compose).not.toMatch(/\bset -x\b/);

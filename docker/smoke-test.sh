@@ -43,6 +43,8 @@ done
 
 check_contains "freeradius is 3.2" "FreeRADIUS Version 3.2." "$(in_image freeradius -v)"
 
+check_contains "at most 8 requests at a time" "max_servers = 8" "$(in_image grep -E '^\s*max_servers = ' /etc/freeradius/3.0/radiusd.conf)"
+
 check_equals "freerad uid" "${svc%%:*}" "$(in_image id -u freerad)"
 check_equals "freerad gid" "${svc##*:}" "$(in_image id -g freerad)"
 check_equals "/ct-radius and cache owned by $svc" "$svc

@@ -10,6 +10,12 @@ The ct-radius server. The ChurchTools extension has its own changelog: [extensio
   changes in ChurchTools also reach devices that stay connected. The new optional setting `sessionTimeoutSeconds`
   changes the time (`0`: no limit). A guest's session and cached answer end with the end date. Check that your access
   points follow the attribute: [Session length](docs/setup.md#session-length).
+- **Limits of failed logins** (#51): after 5 failed logins of a device with a username, or 20 of a username over all
+  devices, FreeRADIUS pauses it for 5 minutes; devices that logged in within the last 24 hours aren't affected by the
+  second limit. See [Limits of failed logins](docs/setup.md#limits-of-failed-logins).
+- FreeRADIUS handles at most 8 requests at a time, and `docker-compose.yml` limits the memory and the processes of
+  `ct-radius-server` (#51). Copy `mem_limit` and `pids_limit` if you keep your own file.
+- A malformed username is answered with exit code 0 instead of 1 (#51).
 - **A list older than 24 hours is no longer used** (#55): when ChurchTools can't be reached for that long, logins are
   rejected and the log says why. The limit is the new setting `rejectAfterSnapshotAgeSeconds` in `ct-groups` and
   `ct-guests`; a config without it keeps loading.

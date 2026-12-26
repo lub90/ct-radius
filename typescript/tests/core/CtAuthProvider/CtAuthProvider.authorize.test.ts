@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { createHash } from "node:crypto";
 import pino from "pino";
 import { CtAuthProvider } from "../../../src/core/CtAuthProvider.js";
 import { Config } from "../../../src/core/Config.js";
@@ -140,7 +141,7 @@ describe("CtAuthProvider.authorize", () => {
 
         expect(result).toBeInstanceOf(RejectResponse);
 
-        expect(String(result)).toBe("Auth-Type := Reject");
+        expect(String(result)).toMatch(/^Auth-Type := Reject\nCt-Rejected := 1\nCt-Account := "[0-9a-f]{64}"$/);
         expect(modA.authorize).toHaveBeenCalledTimes(1);
         expect(modB.authorize).toHaveBeenCalledTimes(1);
     });
@@ -195,7 +196,7 @@ describe("CtAuthProvider.authorize", () => {
 
         expect(result).toBeInstanceOf(RejectResponse);
 
-        expect(String(result)).toBe("Auth-Type := Reject");
+        expect(String(result)).toMatch(/^Auth-Type := Reject\nCt-Rejected := 1\nCt-Account := "[0-9a-f]{64}"$/);
         mods.forEach(mod => {
             expect(mod.authorize).toHaveBeenCalledTimes(1);
         });
@@ -260,7 +261,7 @@ describe("CtAuthProvider.authorize", () => {
 
         expect(result).toBeInstanceOf(RejectResponse);
 
-        expect(String(result)).toBe("Auth-Type := Reject");
+        expect(String(result)).toMatch(/^Auth-Type := Reject\nCt-Rejected := 1\nCt-Account := "[0-9a-f]{64}"$/);
     });
 
 
@@ -330,7 +331,28 @@ describe("CtAuthProvider.authorize", () => {
     it.each([[14400, ["Ct-Session-Timeout := 14400"]], [0, []]])("limits an accepted session to sessionTimeoutSeconds (%i)", async (sessionTimeoutSeconds, lines) => {
         const mod = { authorize: vi.fn(async () => new ChallengeResponse("GoodPass123!")) };
         const provider = createProviderWithModules({ A: () => mod }, { sessionTimeoutSeconds });
-        expect(String(await provider.authorize("john")).split("\n").slice(1)).toEqual(lines);
+        expect(String(await provider.authorize("john")).split("\n").slice(1, -1)).toEqual(lines);
+    });
+
+    // FreeRADIUS counts failed logins per Ct-Account: every spelling ct-radius reads as one user has to give one value,
+    // and for a plain name the one FreeRADIUS computes itself (%{sha256:%{tolower:%{User-Name}}}).
+    it("names the account the same for every spelling of a username", async () => {
+        const provider = createProviderWithModules(
+            { A: () => ({ authorize: vi.fn(async () => new ChallengeResponse("GoodPass123!")) }) },
+            { allowRequestedVlan: true }
+        );
+        const account = async (name: string) => String(await provider.authorize(name)).split("\n").at(-1);
+        const expected = `Ct-Account := "${createHash("sha256").update("john").digest("hex")}"`;
+        for (const name of ["john", "John", "JOHN", "\tjohn", "john#40", "john#040", "john#0x28", "john#4e1", "john\t#40"]) {
+            expect(await account(name), JSON.stringify(name)).toBe(expected);
+        }
+        expect(await account("johnny")).not.toBe(expected);
+    });
+
+    it("marks a module's reject as a decision about the name", async () => {
+        const provider = createProviderWithModules({ A: () => ({ authorize: vi.fn(async () => new RejectResponse()) }) });
+        const account = createHash("sha256").update("john").digest("hex");
+        expect(String(await provider.authorize("john"))).toBe(`Auth-Type := Reject\nCt-Rejected := 1\nCt-Account := "${account}"`);
     });
 
     it("sessionTimeoutSeconds isn't taken for an unlisted module block", () => {

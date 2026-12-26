@@ -5,3 +5,11 @@ ATTRIBUTE	Ct-Tunnel-Private-Group-Id		3163	integer
 # A guest's end (epoch seconds) and the session limit (seconds) from ct-radius' answer
 ATTRIBUTE	Ct-Valid-Until		3164	integer
 ATTRIBUTE	Ct-Session-Timeout		3165	integer
+# Limits of failed logins (ct_login_limits). Ct-Rejected: ct-radius rejected the name itself (no technical failure).
+# Ct-Account: SHA-256 of the cleaned-up username, from ct-radius' answer
+ATTRIBUTE	Ct-Rejected		3166	integer
+ATTRIBUTE	Ct-Account		3167	string
+ATTRIBUTE	Ct-Fail-Key		3168	string
+ATTRIBUTE	Ct-Fail-Device		3169	integer
+ATTRIBUTE	Ct-Fail-Name		3170	integer
+ATTRIBUTE	Ct-Known-Device		3171	integer
