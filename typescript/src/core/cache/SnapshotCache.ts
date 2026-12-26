@@ -13,11 +13,16 @@ export interface Snapshot<T> {
   meta: Record<string, unknown>;
 }
 
-/** What is stored, for the health command: no snapshot, one made for another config, or one of this config. */
+/** What is stored, for the health command: no snapshot, one made for another config, one dated in the
+ * future (the clock was wrong), or one of this config. */
 export type SnapshotStatus =
   | { state: "missing" }
   | { state: "otherConfig"; ageMs: number }
+  | { state: "future" }
   | { state: "present"; ageMs: number };
+
+/** A list dated further in the future than this has no usable age: the clock was wrong when it was written, or is now. */
+const CLOCK_TOLERANCE_MS = 300_000;
 
 export interface SnapshotLoad<T> {
   entries: Record<string, T>;
@@ -28,6 +33,12 @@ export interface SnapshotCacheOptions<T> {
   cachePath: string; // *.sqlite
   load: () => Promise<SnapshotLoad<T>>; // throws on any failure
   maxAgeMs: number;
+  /** A login that can't refresh a snapshot older than this throws instead of using it. Default: no limit. */
+  rejectAfterMs?: number;
+  /**
+   * Asked after a failed load: the entries of the old snapshot to keep (it keeps its createdAt), or undefined for all.
+   */
+  keepAfterFailure?: (error: unknown, old: Snapshot<T>) => Record<string, T> | undefined;
   logger: pino.Logger;
   lockWaitMs?: number; // a login's wait for another refresh, default 5000
   jobLockWaitMs?: number; // the refresh job's wait for another refresh, default 120000
@@ -110,6 +121,8 @@ export class SnapshotCache<T> {
   private readonly lockPath: string;
   private readonly load: () => Promise<SnapshotLoad<T>>;
   private readonly maxAgeMs: number;
+  private readonly rejectAfterMs: number;
+  private readonly keepAfterFailure: SnapshotCacheOptions<T>["keepAfterFailure"];
   private readonly logger: pino.Logger;
   private readonly lockWaitMs: number;
   private readonly jobLockWaitMs: number;
@@ -129,6 +142,8 @@ export class SnapshotCache<T> {
     this.lockPath = `${opts.cachePath}.lock`;
     this.load = opts.load;
     this.maxAgeMs = opts.maxAgeMs;
+    this.rejectAfterMs = opts.rejectAfterMs ?? Infinity;
+    this.keepAfterFailure = opts.keepAfterFailure;
     this.logger = opts.logger;
     this.lockWaitMs = opts.lockWaitMs ?? 5000;
     this.jobLockWaitMs = opts.jobLockWaitMs ?? 120_000;
@@ -140,7 +155,8 @@ export class SnapshotCache<T> {
 
   /**
    * The login path. Resolves `undefined` for "not found". Refreshes only when there is no snapshot or it
-   * is stale (too old, or built for another config), never because a name is missing.
+   * is stale (too old, or built for another config), never because a name is missing. Throws when a snapshot older
+   * than `rejectAfterMs`, or dated in the future, can't be refreshed.
    */
   async lookup(rawName: string): Promise<T | undefined> {
     const name = normalize(rawName);
@@ -152,10 +168,12 @@ export class SnapshotCache<T> {
         snapshot = result.snapshot;
       } else if (!snapshot) {
         throw result.error;
-      } else if (result.reason === "busy") {
-        this.logger.warn(`${result.error.message}; using the existing snapshot`);
       } else {
-        this.logStaleUse(snapshot, result.error);
+        // The failed refresh may have shortened it, or another process replaced it meanwhile.
+        snapshot = (await this.readSnapshot()) ?? snapshot;
+        this.refuseTooOld(snapshot, result.error);
+        if (result.reason === "busy") this.logger.warn(`${result.error.message}; using the existing snapshot`);
+        else this.logStaleUse(snapshot, result.error);
       }
     }
 
@@ -185,11 +203,12 @@ export class SnapshotCache<T> {
     throw new Error(`Refreshes of ${this.cachePath} by other processes kept ending without a newer snapshot`);
   }
 
-  /** The stored snapshot's state and age (a createdAt in the future counts as 0). Never loads or locks; like every
+  /** The stored snapshot's state and age (slightly in the future counts as 0). Never loads or locks; like every
    * SnapshotCache it opens the cache file, creating an empty one (mode 600) if it is missing. */
   async status(): Promise<SnapshotStatus> {
     const snapshot = await this.readSnapshot();
     if (!snapshot) return { state: "missing" };
+    if (this.isFuture(snapshot)) return { state: "future" };
     const ageMs = Math.max(0, this.now() - snapshot.createdAt);
     if (this.isCurrent !== undefined && !this.isCurrent(snapshot)) return { state: "otherConfig", ageMs };
     return { state: "present", ageMs };
@@ -205,7 +224,12 @@ export class SnapshotCache<T> {
   }
 
   private isStale(snapshot: Snapshot<T>): boolean {
-    return this.now() - snapshot.createdAt > this.maxAgeMs || (this.isCurrent !== undefined && !this.isCurrent(snapshot));
+    return this.isFuture(snapshot) || this.now() - snapshot.createdAt > this.maxAgeMs || (this.isCurrent !== undefined && !this.isCurrent(snapshot));
+  }
+
+  /** Dated in the future, or without a usable date. */
+  private isFuture(snapshot: Snapshot<T>): boolean {
+    return !(this.now() - snapshot.createdAt >= -CLOCK_TOLERANCE_MS);
   }
 
   private isNewer(after: Snapshot<T> | undefined, before: Snapshot<T> | undefined): after is Snapshot<T> {
@@ -260,12 +284,44 @@ export class SnapshotCache<T> {
         await this.store.set(SNAPSHOT_KEY, snapshot);
       } catch (error) {
         await this.failures.record(this.now());
+        await this.shortenAfterFailure(error);
         throw error;
       }
       await this.failures.clear();
     });
     if (outcome.ran) return "loaded";
     return outcome.timedOut ? "timedOut" : "other";
+  }
+
+  /** Best effort under the refresh lock: drops what `keepAfterFailure` doesn't keep; the refresh's own error counts. */
+  private async shortenAfterFailure(error: unknown): Promise<void> {
+    if (this.keepAfterFailure === undefined) return;
+    try {
+      const old = await this.readSnapshot();
+      const entries = old && this.keepAfterFailure(error, old);
+      if (!entries) return;
+      const removed = Object.keys(old.entries).length - Object.keys(entries).length;
+      if (removed === 0) return;
+      await this.store.set(SNAPSHOT_KEY, { ...old, entries });
+      this.logger.warn(`Refresh of ${this.cachePath} failed; removed ${removed} entries that no longer exist from the old list`);
+    } catch (e) {
+      this.logger.warn({ err: loggableError(e) }, `Could not shorten the old list in ${this.cachePath}`);
+    }
+  }
+
+  private refuseTooOld(snapshot: Snapshot<T>, cause: Error): void {
+    if (this.isFuture(snapshot)) {
+      throw new Error(
+        `The list in ${this.cachePath} is dated in the future (wrong clock?) and can't be refreshed: ${cause.message}`
+      );
+    }
+    const ageMs = this.now() - snapshot.createdAt;
+    if (ageMs <= this.rejectAfterMs) return;
+    const hours = (ms: number) => `${Math.round((ms / 3_600_000) * 10) / 10} h`;
+    throw new Error(
+      `The list in ${this.cachePath} is ${hours(ageMs)} old, more than the allowed ${hours(this.rejectAfterMs)} ` +
+        `(rejectAfterSnapshotAgeSeconds), and can't be refreshed: ${cause.message}`
+    );
   }
 
   private logStaleUse(snapshot: Snapshot<T>, error: unknown): void {

@@ -2,6 +2,21 @@
 
 The ct-radius server. The ChurchTools extension has its own changelog: [extension/CHANGELOG.md](extension/CHANGELOG.md).
 
+## Unreleased
+
+### Changed
+
+- **A list older than 24 hours is no longer used** (#55): when ChurchTools can't be reached for that long, logins are
+  rejected and the log says why. The limit is the new setting `rejectAfterSnapshotAgeSeconds` in `ct-groups` and
+  `ct-guests`; a config without it keeps loading.
+- When no guest record in ChurchTools is usable, deleted guests still leave the old list (#55).
+- **The example config asks for a guest VLAN** (#53): `vlansRequired: true` with VLANs that members don't use. Your own
+  `config.json` keeps working as it is, but check it: unless your access points' default network is meant for guests, set
+  `vlansRequired: true`, and list only VLANs in `allowedVlans` that members don't use. Before that, give every guest
+  named in the refresh log a VLAN, or they are rejected. See
+  [docs/ct-guests.md](docs/ct-guests.md#the-extension-form) for what each combination of settings means.
+- With `vlansRequired: false`, each refresh logs one line naming the guests without a VLAN (#53).
+
 ## 1.1.1 (2026-12-25)
 
 **Check your `config.json` before the update**: a config with unknown or removed keys is now refused, and then no WiFi

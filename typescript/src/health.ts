@@ -19,6 +19,8 @@ function describe(module: string, status: SnapshotStatus, maxAgeMinutes: number)
       return { ok: false, line: `${module}: no snapshot yet` };
     case "otherConfig":
       return { ok: false, line: `${module}: snapshot made for another config (e.g. changed groups)` };
+    case "future":
+      return { ok: false, line: `${module}: snapshot dated in the future (wrong clock?)` };
     case "present": {
       const minutes = Math.floor(status.ageMs / MINUTE_MS);
       if (status.ageMs > maxAgeMinutes * MINUTE_MS) {

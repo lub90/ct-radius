@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, it, expect, vi } 
 import { createChurchToolsClient } from "../../../../src/core/churchtoolsSetup.js";
 import { FakeChurchTools } from "../../../fakes/FakeChurchTools.js";
 import { makeTestCa, trustTestCa } from "../../../fakes/testCa.js";
-import { loadGuestsSnapshot } from "../../../../src/core/modules/ct-guests/loadGuestsSnapshot.js";
+import { guestsStillPresent, loadGuestsSnapshot, NoUsableGuestError } from "../../../../src/core/modules/ct-guests/loadGuestsSnapshot.js";
 
 const guest = (username: string, extra: object = {}) => ({
   id: 1,
@@ -12,6 +12,27 @@ const guest = (username: string, extra: object = {}) => ({
     valid: { from: "2025-01-01T00:00:00Z", to: "2099-12-31T00:00:00Z" },
     ...extra
   })
+});
+
+describe("guestsStillPresent", () => {
+  const entries = { alice: { username: "alice" } } as any;
+  const old = (meta: object) => ({ createdAt: 0, entries, meta }) as any;
+
+  it("keeps everything after another failure and for a list without IDs", () => {
+    expect(guestsStillPresent(new Error("x"), old({ valueIds: { alice: 1 } }))).toBeUndefined();
+    expect(guestsStillPresent(new NoUsableGuestError(1, new Set([9])), old({}))).toBeUndefined();
+  });
+
+  it("keeps the guests whose record still exists", () => {
+    expect(guestsStillPresent(new NoUsableGuestError(1, new Set([1])), old({ valueIds: { alice: 1 } }))).toEqual(entries);
+    expect(guestsStillPresent(new NoUsableGuestError(1, new Set([9])), old({ valueIds: { alice: 1 } }))).toEqual({});
+  });
+});
+
+it("meta.valueIds uses the names as logins look them up", async () => {
+  const client = makeClient({ values: [{ ...guest(" Alice "), id: 5 }] });
+  const loaded = await loadGuestsSnapshot(client as any, { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as any, { vlansRequired: false } as any);
+  expect(loaded.meta).toEqual({ valueIds: { alice: 5 } });
 });
 
 interface Routes {
@@ -127,6 +148,48 @@ describe("loadGuestsSnapshot VLAN rule warnings", () => {
     expect(msgs.filter((m: string) => m.includes("badvlan") && m.includes("99"))).toHaveLength(1);
     expect(msgs.some((m: string) => m.includes("okvlan"))).toBe(false);
     expect(msgs.some((m: string) => m.includes("secret-pw"))).toBe(false);
+  });
+});
+
+describe("loadGuestsSnapshot guests without a VLAN", () => {
+  const optional = { allowedVlans: [40], vlansRequired: false };
+  const lines = (logger: any) => logger.info.mock.calls.map((c: any[]) => c.join(" ")).filter((m: string) => m.includes("without a VLAN"));
+
+  it("names them in one line when VLANs are optional", async () => {
+    const logger = makeLogger();
+    const values = [
+      guest("anna"),
+      guest("nullvlan", { assignedVlan: null }),
+      guest("forever", { valid: { from: "2025-01-01T00:00:00Z", to: null } }),
+      guest("vlan40", { assignedVlan: 40 }),
+      guest("expired", { valid: { from: "2025-01-01T00:00:00Z", to: "2025-01-02T00:00:00Z" } })
+    ];
+    await loadGuestsSnapshot(makeClient({ values }), logger, optional);
+    expect(lines(logger)).toEqual(["3 guests without a VLAN (vlansRequired is false): anna, nullvlan, forever"]);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [[guest("anna")], ["1 guest without a VLAN (vlansRequired is false): anna"]],
+    [[guest("expired", { valid: { from: "2025-01-01T00:00:00Z", to: "2025-01-02T00:00:00Z" } })], []]
+  ])("one guest, and only expired ones (%#)", async (values, expected) => {
+    const logger = makeLogger();
+    await loadGuestsSnapshot(makeClient({ values }), logger, optional);
+    expect(lines(logger)).toEqual(expected);
+  });
+
+  it("logs nothing when every guest has a VLAN, VLAN 0 included", async () => {
+    const logger = makeLogger();
+    const values = [guest("zero", { assignedVlan: 0 }), guest("a", { assignedVlan: 40 })];
+    await loadGuestsSnapshot(makeClient({ values }), logger, { allowedVlans: [0, 40], vlansRequired: false });
+    expect(lines(logger)).toEqual([]);
+  });
+
+  it("leaves it to the warning per guest when VLANs are required", async () => {
+    const logger = makeLogger();
+    await loadGuestsSnapshot(makeClient({ values: [guest("anna")] }), logger, { allowedVlans: [40], vlansRequired: true });
+    expect(lines(logger)).toEqual([]);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
   });
 });
 

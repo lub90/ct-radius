@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+    duplicateIds,
     allowedSpecialChars,
     fromLocalInput,
     generatePassword,
@@ -34,6 +35,13 @@ describe("vlanField", () => {
         expect(vlanField(settings({ allowedVlans: [], vlanRequired: true }))).toEqual({ visible: false, required: false });
         expect(vlanField(settings({ vlanRequired: false }))).toEqual({ visible: true, required: false });
         expect(vlanField(settings({ vlanRequired: true }))).toEqual({ visible: true, required: true });
+    });
+
+    it.each([false, true])("a stored VLAN keeps the field, optional, when none are offered (vlanRequired: %s)", (vlanRequired) => {
+        const none = settings({ allowedVlans: [], vlanRequired });
+        expect(vlanField(none, 77)).toEqual({ visible: true, required: false });
+        expect(vlanField(none, 0)).toEqual({ visible: true, required: false });
+        expect(vlanField(none, null)).toEqual({ visible: false, required: false });
     });
 });
 
@@ -139,6 +147,21 @@ describe("takenUsername", () => {
         expect(takenUsername([entry(2, null, JSON.stringify({ username: "GAST-ABC" }))], "gast-abc", 1)).toBe("GAST-ABC");
         expect(takenUsername([entry(3, null, "{not json")], "gast-abc", null)).toBeNull();
         expect(takenUsername([entry(4, null, JSON.stringify({ username: 5 }))], "5", null)).toBeNull();
+    });
+});
+
+describe("duplicateIds", () => {
+    const entry = (valueId: number, username: unknown) => ({ valueId, guest: null, raw: JSON.stringify({ username }) });
+
+    it("returns every entry of every name used more than once", () => {
+        const entries = [entry(1, "a"), entry(2, "b"), entry(3, " A "), entry(4, "c"), entry(5, "a"), entry(6, "C")];
+        expect([...duplicateIds(entries)].sort()).toEqual([1, 3, 4, 5, 6]);
+    });
+
+    it("ignores unique and unreadable names", () => {
+        expect(duplicateIds([])).toEqual(new Set());
+        const broken = { valueId: 9, guest: null, raw: "{" };
+        expect(duplicateIds([entry(1, "a"), entry(2, 5), entry(3, 5), broken, { ...broken, valueId: 10 }])).toEqual(new Set());
     });
 });
 

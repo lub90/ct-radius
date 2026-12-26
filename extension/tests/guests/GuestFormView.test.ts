@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { MemoryKv } from 'ct-utils';
-import { describe, expect, it } from 'vitest';
+import { CtHttpError, MemoryKv } from 'ct-utils';
+import { describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 import { createMemoryHistory } from 'vue-router';
 import { SERVICES_KEY, type Services } from '@/app/services';
@@ -38,6 +38,8 @@ const save = (w: W) => w.find('[data-test=save]');
 const disabled = (w: W) => save(w).attributes('disabled') !== undefined;
 const stored = async (store: RadiusStore) => (await store.listGuests())[0]!;
 const textInput = (w: W, value: string) => w.findAll('input').find((i) => i.element.value === value)!;
+
+const usernameInput = (w: W) => w.findAll('input[type=text]')[0]!;
 
 describe('GuestFormView: permanent access', () => {
     it('checking it disables "Gültig bis", shows the banner and requires the confirmation and the note', async () => {
@@ -182,6 +184,24 @@ describe('GuestFormView: VLAN and credentials', () => {
         expect((await stored(store)).guest!.assignedVlan).toBe(77);
     });
 
+    it.each([0, 77])('a stored VLAN %i is shown and kept when the settings offer no VLANs', async (id) => {
+        const { wrapper, store } = await setup('/guests/1/edit', { settings: { allowedVlans: [] }, values: [json({ assignedVlan: id })] });
+        const select = wrapper.find('select').element as HTMLSelectElement;
+        expect(select.selectedOptions[0]!.textContent!.trim()).toBe(`VLAN ${id} (nicht mehr erlaubt)`);
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect((await stored(store)).guest!.assignedVlan).toBe(id);
+    });
+
+    it.each([false, true])('a stored VLAN can be cleared on purpose when the settings offer no VLANs (vlanRequired: %s)', async (vlanRequired) => {
+        const { wrapper, store } = await setup('/guests/1/edit', { settings: { allowedVlans: [], vlanRequired }, values: [json({ assignedVlan: 77 })] });
+        await wrapper.find('select').setValue('');
+        expect(hasVlan(wrapper)).toBe(true);
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect('assignedVlan' in (await stored(store)).guest!).toBe(false);
+    });
+
     it('an allowed stored VLAN gets no extra option', async () => {
         const { wrapper } = await setup('/guests/1/edit', { values: [json({ assignedVlan: 30 })] });
         expect(wrapper.text()).not.toContain('nicht mehr erlaubt');
@@ -222,7 +242,6 @@ describe('GuestFormView: VLAN and credentials', () => {
 
 describe('GuestFormView: username taken', () => {
     const TAKEN = 'Diesen Benutzernamen hat schon ein anderer Gast';
-    const usernameInput = (w: W) => w.findAll('input[type=text]')[0]!;
 
     it('create: a name an expired guest has (case and spaces aside) is refused with a field error naming it', async () => {
         const expired = json({ username: 'guest-abcdef', valid: { from: '2025-01-01T09:00:00.000Z', to: '2025-01-02T09:00:00.000Z' } });
@@ -267,6 +286,162 @@ describe('GuestFormView: username taken', () => {
         expect(b.wrapper.text()).toContain(TAKEN);
         expect(b.wrapper.text()).toContain('guest-bbbbbb');
         expect((await b.store.listGuests()).find((e) => e.valueId === 1)!.guest!.username).toBe('guest-aaaaaa');
+    });
+});
+
+describe('GuestFormView: somebody else saved meanwhile', () => {
+    const alert = (w: W) => w.find('[data-test=conflict]');
+    const submit = async (w: W) => {
+        await w.find('form').trigger('submit');
+        await flushPromises();
+    };
+
+    it('changed: saves nothing, and reloading shows the stored guest, which then saves', async () => {
+        const { wrapper, store, router } = await setup('/guests/1/edit', { values: [json({ comment: 'old' })] });
+        const theirs = (await stored(store)).guest!;
+        await store.updateGuest(1, { ...theirs, comment: 'theirs', valid: { ...theirs.valid, to: null } });
+        await wrapper.find('textarea').setValue('mine');
+        await submit(wrapper);
+        expect(alert(wrapper).text()).toContain('Jemand anderes hat diesen Gast geändert');
+        expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('mine');
+        expect(disabled(wrapper)).toBe(true);
+        expect((await stored(store)).guest!.comment).toBe('theirs');
+
+        await wrapper.find('[data-test=reload]').trigger('click');
+        await flushPromises();
+        expect(alert(wrapper).exists()).toBe(false);
+        expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('theirs');
+        expect((wrapper.find('[data-test=permanent]').element as HTMLInputElement).checked).toBe(true);
+        // The old end date must not come back with "permanent" off
+        await wrapper.find('[data-test=permanent]').setValue(false);
+        expect(wrapper.findAll('input[type=datetime-local]').map((i) => (i.element as HTMLInputElement).value)[1]).toBe('');
+        expect(disabled(wrapper)).toBe(true);
+        await wrapper.find('[data-test=permanent]').setValue(true);
+        await wrapper.find('textarea').setValue('mine now');
+        await submit(wrapper);
+        expect((await stored(store)).guest!.comment).toBe('mine now');
+        expect(router.currentRoute.value.path).toBe('/guests');
+    });
+
+    it('deleted: saves nothing, and reloading says the guest is gone', async () => {
+        const { wrapper, store } = await setup('/guests/1/edit', { values: [json({})] });
+        await store.deleteGuest(1);
+        await submit(wrapper);
+        expect(alert(wrapper).text()).toContain('Jemand anderes hat diesen Gast gelöscht');
+        expect(await store.listGuests()).toHaveLength(0);
+        await wrapper.find('[data-test=reload]').trigger('click');
+        await flushPromises();
+        expect(wrapper.text()).toContain('Dieser Gast wurde nicht gefunden.');
+        expect(wrapper.find('form').exists()).toBe(false);
+    });
+
+    it('reloading a guest that is no longer permanent clears the permanent state', async () => {
+        const { wrapper, store } = await setup('/guests/1/edit', { values: [json({ valid: { from: '2026-11-01T09:00:00.000Z', to: null }, comment: 'x' })] });
+        const theirs = (await stored(store)).guest!;
+        await store.updateGuest(1, { ...theirs, valid: { ...theirs.valid, to: new Date('2026-12-01T09:00:00.000Z') } });
+        await submit(wrapper);
+        await wrapper.find('[data-test=reload]').trigger('click');
+        await flushPromises();
+        await wrapper.find('[data-test=permanent]').setValue(true);
+        expect(wrapper.find('[data-test=confirm]').exists()).toBe(true);
+    });
+
+    it('same name saved at the same moment: the new guest is taken back and the form asks for another name', async () => {
+        const { wrapper, store, router } = await setup('/guests/new');
+        const create = store.createGuest.bind(store);
+        vi.spyOn(store, 'createGuest').mockImplementationOnce(async (g) => {
+            const own = await create(g);
+            await create(g);
+            return own;
+        });
+        await submit(wrapper);
+        expect(wrapper.text()).toContain('Diesen Benutzernamen hat schon ein anderer Gast');
+        expect(await store.listGuests()).toHaveLength(1);
+        expect(router.currentRoute.value.path).toBe('/guests/new');
+    });
+
+    it('a duplicate that could not be taken back is named and blocks saving again', async () => {
+        const { wrapper, store } = await setup('/guests/new');
+        const create = store.createGuest.bind(store);
+        vi.spyOn(store, 'createGuest').mockImplementationOnce(async (g) => {
+            const own = await create(g);
+            await create(g);
+            return own;
+        });
+        vi.spyOn(store, 'deleteGuest').mockRejectedValue(new Error('offline'));
+        await submit(wrapper);
+        const name = (await stored(store)).guest!.username;
+        expect(alert(wrapper).text()).toContain(name);
+        expect(alert(wrapper).text()).toContain('gibt es jetzt doppelt');
+        expect(alert(wrapper).text()).toContain('Öffne die Gästeliste');
+        expect(wrapper.find('[data-test=reload]').exists()).toBe(false);
+        expect(disabled(wrapper)).toBe(true);
+        const reads = vi.spyOn(store, 'listGuests');
+        await submit(wrapper); // Enter in a field submits, too
+        expect(reads).not.toHaveBeenCalled();
+    });
+
+    it('a guest changed right after the save: says it was saved, offers no reload', async () => {
+        const { wrapper, store } = await setup('/guests/new');
+        const create = store.createGuest.bind(store);
+        vi.spyOn(store, 'createGuest').mockImplementationOnce(async (g) => {
+            const own = await create(g);
+            await store.updateGuest(own.valueId, { ...g, comment: 'theirs' });
+            return own;
+        });
+        await submit(wrapper);
+        expect(alert(wrapper).text()).toContain('Dein Speichern hat geklappt');
+        expect(wrapper.find('[data-test=reload]').exists()).toBe(false);
+        expect(disabled(wrapper)).toBe(true);
+    });
+
+    it('a save that could not be checked names the guest and sends the user to the list', async () => {
+        const { wrapper, store } = await setup('/guests/new');
+        const list = store.listGuests.bind(store);
+        vi.spyOn(store, 'listGuests').mockImplementationOnce(list).mockRejectedValue(new Error('offline'));
+        await submit(wrapper);
+        expect(alert(wrapper).text().replace(/[\u2068\u2069]/g, '')).toContain(
+            `Ob der Gast guest-${(usernameInput(wrapper).element as HTMLInputElement).value} gespeichert wurde, ließ sich nicht prüfen. Öffne die Gästeliste`,
+        );
+        expect(wrapper.find('[data-test=reload]').exists()).toBe(false);
+        expect(disabled(wrapper)).toBe(true);
+    });
+
+    it('a rename taken back keeps the input, and another name saves', async () => {
+        const { wrapper, store, router } = await setup('/guests/1/edit', { values: [json({ username: 'guest-aaaaaa' })] });
+        const update = store.updateGuest.bind(store);
+        vi.spyOn(store, 'updateGuest').mockImplementationOnce(async (id, g) => {
+            const own = await update(id, g);
+            await store.createGuest(g);
+            return own;
+        });
+        await usernameInput(wrapper).setValue('bbbbbb');
+        await submit(wrapper);
+        expect(wrapper.text()).toContain('Diesen Benutzernamen hat schon ein anderer Gast');
+        expect((usernameInput(wrapper).element as HTMLInputElement).value).toBe('bbbbbb');
+        expect((await stored(store)).guest!.username).toBe('guest-aaaaaa');
+        await usernameInput(wrapper).setValue('cccccc');
+        await submit(wrapper);
+        expect((await stored(store)).guest!.username).toBe('guest-cccccc');
+        expect(router.currentRoute.value.path).toBe('/guests');
+    });
+
+    it('reloading forgets the confirmation of a permanent access and an earlier save error', async () => {
+        const { wrapper, store } = await setup('/guests/1/edit', { values: [json({ comment: 'x' })] });
+        vi.spyOn(store, 'updateGuest').mockRejectedValueOnce(new CtHttpError(400));
+        await wrapper.find('textarea').setValue('y');
+        await submit(wrapper);
+        expect(wrapper.text()).toContain('konnte nicht gespeichert werden');
+        await wrapper.find('[data-test=permanent]').setValue(true);
+        await wrapper.find('[data-test=confirm]').setValue(true);
+        await store.updateGuest(1, { ...(await stored(store)).guest!, comment: 'theirs' });
+        await submit(wrapper);
+        await wrapper.find('[data-test=reload]').trigger('click');
+        await flushPromises();
+        expect(wrapper.text()).not.toContain('konnte nicht gespeichert werden');
+        await wrapper.find('[data-test=permanent]').setValue(true);
+        expect((wrapper.find('[data-test=confirm]').element as HTMLInputElement).checked).toBe(false);
+        expect(disabled(wrapper)).toBe(true);
     });
 });
 
