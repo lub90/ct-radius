@@ -148,4 +148,28 @@ describe('GuestListView', () => {
         await flushPromises();
         expect(wrapper.text()).toContain('Die Gäste konnten nicht gelesen werden.');
     });
+
+    it('marks every guest whose name is used more than once, until only one is left', async () => {
+        const at = ['2026-11-01T00:00:00+01:00', '2026-11-18T22:00:00+01:00'] as const;
+        const { wrapper } = await mountList([
+            json('guest-a', ...at),
+            json('Guest-A ', '2025-01-01T00:00:00+01:00', '2025-01-02T00:00:00+01:00'),
+            json('guest-b', ...at),
+            '{"username": "guest-c"}',
+            json('guest-c', ...at),
+        ]);
+        const marked = () => wrapper.findAll('[data-test=guest-card]').filter((c) => c.find('[data-test=duplicate]').exists()).map((c) => c.find('.rg-name').text());
+        const pills = wrapper.findAll('[data-test=guest-card]').filter((c) => c.text().includes('Name doppelt'));
+        expect(pills.map((c) => c.find('.rg-name').text())).toEqual(['guest-a', 'guest-c']);
+        expect(marked()).toEqual(['guest-a', 'guest-c', 'Fehlerhafter Eintrag (ID 4)']);
+        expect(wrapper.find('[data-test=duplicate]').text()).toContain('kann sich keiner von ihnen anmelden');
+        await filterButton(wrapper, 'Alle').trigger('click');
+        expect(marked()).toHaveLength(4);
+
+        const faulty = wrapper.findAll('[data-test=guest-card]').at(-1)!;
+        await faulty.findAll('button').at(-1)!.trigger('click');
+        answerConfirm({ confirmed: true });
+        await flushPromises();
+        expect(marked().map((n) => n.trim().toLowerCase())).toEqual(['guest-a', 'guest-a']);
+    });
 });

@@ -151,6 +151,48 @@ describe("loadGuestsSnapshot VLAN rule warnings", () => {
   });
 });
 
+describe("loadGuestsSnapshot guests without a VLAN", () => {
+  const optional = { allowedVlans: [40], vlansRequired: false };
+  const lines = (logger: any) => logger.info.mock.calls.map((c: any[]) => c.join(" ")).filter((m: string) => m.includes("without a VLAN"));
+
+  it("names them in one line when VLANs are optional", async () => {
+    const logger = makeLogger();
+    const values = [
+      guest("anna"),
+      guest("nullvlan", { assignedVlan: null }),
+      guest("forever", { valid: { from: "2025-01-01T00:00:00Z", to: null } }),
+      guest("vlan40", { assignedVlan: 40 }),
+      guest("expired", { valid: { from: "2025-01-01T00:00:00Z", to: "2025-01-02T00:00:00Z" } })
+    ];
+    await loadGuestsSnapshot(makeClient({ values }), logger, optional);
+    expect(lines(logger)).toEqual(["3 guests without a VLAN (vlansRequired is false): anna, nullvlan, forever"]);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [[guest("anna")], ["1 guest without a VLAN (vlansRequired is false): anna"]],
+    [[guest("expired", { valid: { from: "2025-01-01T00:00:00Z", to: "2025-01-02T00:00:00Z" } })], []]
+  ])("one guest, and only expired ones (%#)", async (values, expected) => {
+    const logger = makeLogger();
+    await loadGuestsSnapshot(makeClient({ values }), logger, optional);
+    expect(lines(logger)).toEqual(expected);
+  });
+
+  it("logs nothing when every guest has a VLAN, VLAN 0 included", async () => {
+    const logger = makeLogger();
+    const values = [guest("zero", { assignedVlan: 0 }), guest("a", { assignedVlan: 40 })];
+    await loadGuestsSnapshot(makeClient({ values }), logger, { allowedVlans: [0, 40], vlansRequired: false });
+    expect(lines(logger)).toEqual([]);
+  });
+
+  it("leaves it to the warning per guest when VLANs are required", async () => {
+    const logger = makeLogger();
+    await loadGuestsSnapshot(makeClient({ values: [guest("anna")] }), logger, { allowedVlans: [40], vlansRequired: true });
+    expect(lines(logger)).toEqual([]);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("loadGuestsSnapshot refresh warnings, extra cases", () => {
   const rec = (id: number, username: string, extra: object = {}) => ({
     id,
