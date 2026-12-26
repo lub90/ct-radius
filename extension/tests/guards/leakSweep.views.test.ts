@@ -64,10 +64,13 @@ function pageLeaks(wrapper: { html(): string }, router: { currentRoute: { value:
     return leaksIn([wrapper.html(), document.body.innerHTML, router.currentRoute.value.fullPath, location.href, document.title, ...storage], SECRETS);
 }
 
-const FAILURES: Failure[] = ['500', 'drop'];
+/** What the form says: ChurchTools refused the write, or nobody knows whether it is stored. */
+const REFUSED = 'Der Gast konnte nicht gespeichert werden.';
+const UNCLEAR = 'ließ sich nicht prüfen';
+const FAILURES: [Failure, string][] = [['403', REFUSED], ['404', REFUSED], ['500', UNCLEAR], ['drop', UNCLEAR]];
 
 describe('the guest form after a failed ChurchTools write', () => {
-    for (const failure of FAILURES) {
+    for (const [failure, message] of FAILURES) {
         it(`a failed save shows no password in the error message (${failure})`, async () => {
             const { wrapper, router } = await mountView(GuestFormView, '/guests/new', failure);
             const password = wrapper.findAll('input').find((i) => i.element.type === 'text' && i.element.value.length >= 8 && !i.element.value.startsWith('guest-') && i.attributes('data-test') === undefined);
@@ -75,7 +78,7 @@ describe('the guest form after a failed ChurchTools write', () => {
             await password!.setValue(SENTINEL_PASSWORD);
             await wrapper.find('form').trigger('submit');
             await flushPromises();
-            await vi.waitFor(() => expect(wrapper.text()).toContain('Der Gast konnte nicht gespeichert werden.'));
+            await vi.waitFor(() => expect(wrapper.text()).toContain(message));
             expect(wrapper.text()).not.toContain(SENTINEL_PASSWORD);
             expect(pageLeaks(wrapper, router)).toEqual([]);
             expect(router.currentRoute.value.fullPath).toBe('/guests/new');
@@ -86,7 +89,7 @@ describe('the guest form after a failed ChurchTools write', () => {
         const { wrapper, router } = await mountView(GuestFormView, '/guests/1/edit', 'drop', [STORED]);
         await wrapper.find('form').trigger('submit');
         await flushPromises();
-        await vi.waitFor(() => expect(wrapper.text()).toContain('Der Gast konnte nicht gespeichert werden.'));
+        await vi.waitFor(() => expect(wrapper.text()).toContain(UNCLEAR));
         expect(pageLeaks(wrapper, router)).toEqual([]);
     });
 

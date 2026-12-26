@@ -3,7 +3,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
-import { Banner, Field, PageHeader } from 'ct-extension-utils';
+import { Banner, Field, PageHeader, isolate } from 'ct-extension-utils';
 import { useServices } from '@/app/services';
 import { useAppStateHandle } from '@/app/useAppState';
 import { GuestUserSchema, type GuestUser } from '@/model/schemas';
@@ -15,11 +15,11 @@ import {
     initialVlan,
     nextDay,
     passwordProblems,
-    takenUsername,
     toLocalInput,
     toSavedGuest,
     vlanField,
 } from './guestRules';
+import { saveGuest, type OpenedGuest, type SaveGuestResult } from './saveGuest';
 
 const { t } = useI18n();
 const route = useRoute();
@@ -61,8 +61,23 @@ function parse(text: string, orig: { text: string; date: Date } | null): Date | 
 const from = computed(() => parse(fromText.value, origFrom.value));
 const to = computed(() => parse(toText.value, origTo.value));
 
-onMounted(async () => {
+/** What the guest was when the form read it; `saveGuest` compares with it. */
+const opened = ref<OpenedGuest | null>(null);
+/** Why the last save didn't go through because of somebody else's change (blocks saving until reloaded). */
+type Conflict = Exclude<SaveGuestResult, { state: 'saved' | 'taken' }>;
+const conflict = ref<Conflict | null>(null);
+const conflictText = computed(() => {
+    const c = conflict.value;
+    if (c === null) return '';
+    return t(`guestForm.${c.state}`, 'name' in c ? { name: isolate(c.name) } : {});
+});
+
+async function load(): Promise<void> {
     const s = settings.value;
+    ready.value = false;
+    loadError.value = null;
+    saveFailed.value = false;
+    conflict.value = null;
     if (!s) {
         loadError.value = 'load';
         return;
@@ -84,6 +99,7 @@ onMounted(async () => {
             loadError.value = 'notFound';
             return;
         }
+        opened.value = { valueId: entry.valueId, raw: entry.raw };
         const g = entry.guest;
         const prefix = s.usernamePrefix;
         prefixed.value = g.username.startsWith(prefix);
@@ -94,18 +110,16 @@ onMounted(async () => {
         comment.value = g.comment ?? '';
         fromText.value = toLocalInput(g.valid.from);
         origFrom.value = { text: fromText.value, date: g.valid.from };
-        if (g.valid.to) {
-            toText.value = toLocalInput(g.valid.to);
-            origTo.value = { text: toText.value, date: g.valid.to };
-        } else {
-            wasPermanent.value = true;
-            permanent.value = true;
-        }
+        toText.value = g.valid.to ? toLocalInput(g.valid.to) : '';
+        origTo.value = g.valid.to ? { text: toText.value, date: g.valid.to } : null;
+        wasPermanent.value = permanent.value = g.valid.to === null;
+        confirmed.value = false;
         ready.value = true;
     } catch {
         loadError.value = 'load';
     }
-});
+}
+onMounted(load);
 
 const vlanState = computed(() => (settings.value ? vlanField(settings.value, storedVlan.value) : { visible: false, required: false }));
 const specialChars = computed(() => (settings.value ? [...allowedSpecialChars(settings.value)].join(' ') : ''));
@@ -161,7 +175,7 @@ const valid = computed(
 
 async function save(): Promise<void> {
     const s = settings.value;
-    if (!s || !valid.value || from.value === null || saving.value) return;
+    if (!s || !valid.value || from.value === null || saving.value || conflict.value !== null) return;
     saveFailed.value = false;
     saving.value = true;
     try {
@@ -173,18 +187,10 @@ async function save(): Promise<void> {
             comment: comment.value,
         });
         const guest: GuestUser = GuestUserSchema.parse(record);
-        const clash = takenUsername(await services.store.listGuests(), guest.username, editing ? editId : null);
-        if (clash !== null) {
-            takenBy.value = clash;
-            return;
-        }
-        if (editing) {
-            await services.store.updateGuest(editId, guest);
-            await router.push('/guests');
-        } else {
-            const created = await services.store.createGuest(guest);
-            await router.push(`/guests/${created.valueId}/done`);
-        }
+        const result = await saveGuest(services.store, guest, opened.value);
+        if (result.state === 'saved') await router.push(editing ? '/guests' : `/guests/${result.valueId}/done`);
+        else if (result.state === 'taken') takenBy.value = result.name;
+        else conflict.value = result;
     } catch {
         saveFailed.value = true;
     } finally {
@@ -388,12 +394,33 @@ async function save(): Promise<void> {
             {{ t('guestForm.saveError') }}
         </Banner>
 
+        <Banner
+            v-if="conflict !== null"
+            kind="error"
+            data-test="conflict"
+        >
+            <p>{{ conflictText }}</p>
+            <div
+                v-if="conflict.state === 'changed' || conflict.state === 'deleted'"
+                class="ceu-form-actions"
+            >
+                <button
+                    type="button"
+                    class="ceu-btn"
+                    data-test="reload"
+                    @click="load"
+                >
+                    {{ t('guestForm.reload') }}
+                </button>
+            </div>
+        </Banner>
+
         <div class="ceu-form-actions">
             <button
                 type="submit"
                 class="ceu-btn ceu-btn--create"
                 data-test="save"
-                :disabled="!valid || saving"
+                :disabled="!valid || saving || conflict !== null"
             >
                 {{ editing ? t('guestForm.save') : t('guestForm.create') }}
             </button>

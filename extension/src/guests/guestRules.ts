@@ -53,7 +53,7 @@ export interface StoredGuestEntry {
 }
 
 /** The username of a stored entry the way the server finds it: the valid guest's, else the raw JSON's if readable. */
-function storedUsername(entry: StoredGuestEntry): string | undefined {
+export function storedUsername(entry: StoredGuestEntry): string | undefined {
     if (entry.guest) return entry.guest.username;
     try {
         const username: unknown = JSON.parse(entry.raw)?.username;
@@ -75,6 +75,18 @@ export function takenUsername(entries: readonly StoredGuestEntry[], username: st
         if (name !== undefined && normalizeUsername(name) === wanted) return name;
     }
     return null;
+}
+
+/** The value IDs of all entries whose username another entry has too (the server ignores every one of them). */
+export function duplicateIds(entries: readonly StoredGuestEntry[]): Set<number> {
+    const byName = new Map<string, number[]>();
+    for (const e of entries) {
+        const name = storedUsername(e);
+        if (name === undefined) continue;
+        const key = normalizeUsername(name);
+        byName.set(key, [...(byName.get(key) ?? []), e.valueId]);
+    }
+    return new Set([...byName.values()].filter((ids) => ids.length > 1).flat());
 }
 
 /** The default end of a new guest: the next calendar day at the same wall-clock time (a DST day has 23 or 25 h). */
