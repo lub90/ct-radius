@@ -1,6 +1,6 @@
 import type pino from "pino";
 import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
-import type { SnapshotLoad } from "../../cache/SnapshotCache.js";
+import type { Snapshot, SnapshotLoad } from "../../cache/SnapshotCache.js";
 import { createCtApi, type CtValue } from "ct-utils";
 import { CtStepError, ctStep } from "../../ctStep.js";
 import type { GuestUser } from "./GuestUser.js";
@@ -106,10 +106,28 @@ async function loadGuestValues(client: ChurchToolsClientType): Promise<CtValue[]
   return ctStep(STEP, "GET", `${categoriesPath}/${category.id}/customdatavalues`, () => api.values(moduleId, category.id));
 }
 
+/** The list has records but none is usable. `presentIds`: the value IDs ChurchTools still has. */
+export class NoUsableGuestError extends Error {
+  constructor(readonly total: number, readonly presentIds: ReadonlySet<number>) {
+    super(`no valid guest record among ${total}`);
+    this.name = "NoUsableGuestError";
+  }
+}
+
+/**
+ * What stays of the old list after a failed load: when no record was usable, the guests whose record still exists, so
+ * that a deleted guest doesn't stay in the list. Undefined (keep all) for any other failure and for a list without IDs.
+ */
+export function guestsStillPresent(error: unknown, old: Snapshot<GuestUser>): Record<string, GuestUser> | undefined {
+  const ids = old.meta.valueIds as Record<string, number> | undefined;
+  if (!(error instanceof NoUsableGuestError) || ids === undefined) return undefined;
+  return Object.fromEntries(Object.entries(old.entries).filter(([name]) => error.presentIds.has(ids[name]!)));
+}
+
 /**
  * Loads all guests of the ctradius extension in one go. Faulty single records are skipped and logged. Throws when
  * no record of a non-empty list is valid, or on any load failure (also when the extension or the category is
- * missing), so a cache keeps its old snapshot. An empty list is valid.
+ * missing), so a cache keeps its old snapshot. An empty list is valid. `meta.valueIds` has each guest's value ID.
  */
 export async function loadGuestsSnapshot(
   client: ChurchToolsClientType,
@@ -118,7 +136,7 @@ export async function loadGuestsSnapshot(
 ): Promise<SnapshotLoad<GuestUser>> {
   const rawData = await loadGuestValues(client);
 
-  const byName = new Map<string, GuestUser[]>();
+  const byName = new Map<string, { guest: GuestUser; id: number }[]>();
   const skippedNames = new Set<string>();
   let valid = 0;
   for (const raw of rawData) {
@@ -136,26 +154,28 @@ export async function loadGuestsSnapshot(
     valid++;
     const name = normalize(guest.username);
     const list = byName.get(name);
-    if (list) list.push(guest);
-    else byName.set(name, [guest]);
+    if (list) list.push({ guest, id: raw.id });
+    else byName.set(name, [{ guest, id: raw.id }]);
   }
 
   // Guards against a format change that would silently reject every guest. Duplicate usernames count as valid.
   if (rawData.length > 0 && valid === 0) {
-    throw new Error(`no valid guest record among ${rawData.length}`);
+    throw new NoUsableGuestError(rawData.length, new Set(rawData.map((raw) => raw.id)));
   }
 
   const entries: Record<string, GuestUser> = {};
+  const valueIds: Record<string, number> = {};
   for (const [name, guests] of byName) {
     if (guests.length > 1 || skippedNames.has(name)) {
       logger.warn({ username: name }, "Guest username is used by several guests and is ignored");
       continue;
     }
-    const guest = guests[0]!;
+    const { guest, id } = guests[0]!;
     entries[name] = guest;
+    valueIds[name] = id;
     warnAboutVlanRules(guest, rules, logger);
     warnAboutPasswordChars(guest, logger);
   }
   noteGuestsWithoutVlan(Object.values(entries), rules, logger);
-  return { entries };
+  return { entries, meta: { valueIds } };
 }

@@ -3,6 +3,8 @@ import { tmpdir } from "os";
 import { mkdtempSync, rmSync } from "fs";
 import { join } from "path";
 import { randomUUID } from "crypto";
+import Keyv from "keyv";
+import KeyvSqlite from "@keyv/sqlite";
 import { CtGuestsModule } from "../../../../../src/core/modules/ct-guests/CtGuestsModule";
 import { ChallengeResponse } from "../../../../../src/types/RadiusResponse";
 
@@ -73,12 +75,12 @@ describe("CtGuestsModule with the snapshot cache", () => {
     expect(state.fetches).toBe(1);
   });
 
-  it("invalid guest entry fails the refresh and keeps the old list", async () => {
+  it("a guest whose only record became invalid keeps the old data while the refresh fails", async () => {
     const { client, state } = makeClient([guest("alice", "2025-01-01", "2099-12-31")]);
     const mod = new CtGuestsModule(client, cfg(), logger());
     await mod.authorize({ username: "alice" } as any);
 
-    state.values = [{ id: 2, value: JSON.stringify({ username: "broken" }) }];
+    state.values = [{ id: 1, value: JSON.stringify({ username: "broken" }) }];
     await expect(mod.refresh()).rejects.toThrow(/no valid guest record/); // the snapshot is kept
     const res: any = await mod.authorize({ username: "alice" } as any);
     expect(res).toBeInstanceOf(ChallengeResponse);
@@ -136,5 +138,70 @@ describe("CtGuestsModule with the snapshot cache", () => {
     const mod = new CtGuestsModule(client, cfg(), logger());
     await mod.refresh();
     expect(state.fetches).toBe(1);
+  });
+
+  describe("no usable record left", () => {
+    const withId = (id: number, name: string) => ({ ...guest(name, "2025-01-01", "2099-12-31"), id });
+    const broken = (id: number) => ({ id, value: "{nope" });
+
+    it("deleted guests leave the list, guests whose record still exists stay", async () => {
+      const { client, state } = makeClient([withId(1, "alice"), withId(2, "bob"), withId(3, "carol")]);
+      const mod = new CtGuestsModule(client, cfg(), logger());
+      await mod.refresh();
+      state.values = [broken(2), broken(9)];
+      await expect(mod.refresh()).rejects.toThrow(/no valid guest record among 2/);
+      expect(await mod.authorize({ username: "alice" } as any)).toBeNull();
+      expect(await mod.authorize({ username: "carol" } as any)).toBeNull();
+      expect(String(await mod.authorize({ username: "bob" } as any))).toBe('Cleartext-Password := "pw-bob"');
+    });
+
+    it("all old guests are deleted: none of them stays", async () => {
+      const { client, state } = makeClient([withId(1, "alice"), withId(2, "bob")]);
+      const mod = new CtGuestsModule(client, cfg(), logger());
+      await mod.refresh();
+      state.values = [broken(9)];
+      await expect(mod.refresh()).rejects.toThrow(/no valid guest record/);
+      for (const username of ["alice", "bob"]) expect(await mod.authorize({ username } as any)).toBeNull();
+    });
+
+    it("any other failure keeps the whole list", async () => {
+      const { client, state } = makeClient([withId(1, "alice")]);
+      const mod = new CtGuestsModule(client, cfg(), logger());
+      await mod.refresh();
+      state.values = { data: [] } as any;
+      await expect(mod.refresh()).rejects.toThrow();
+      expect(await mod.authorize({ username: "alice" } as any)).toBeInstanceOf(ChallengeResponse);
+    });
+
+    it("a list from before the value IDs stays as it is", async () => {
+      const { client, state } = makeClient([withId(1, "alice")]);
+      const config = cfg();
+      const mod = new CtGuestsModule(client, config, logger());
+      await mod.refresh();
+      const store = new Keyv({ store: new KeyvSqlite({ uri: "sqlite://" + config.cachePath }) });
+      const old = (await store.get("snapshot")) as any;
+      expect(old.meta).toEqual({ valueIds: { alice: 1 } });
+      await store.set("snapshot", { ...old, meta: {} });
+      state.values = [broken(9)];
+      await expect(mod.refresh()).rejects.toThrow(/no valid guest record/);
+      expect(await mod.authorize({ username: "alice" } as any)).toBeInstanceOf(ChallengeResponse);
+      await store.disconnect();
+    });
+  });
+
+  it("refuses a list older than rejectAfterSnapshotAgeSeconds when it can't be refreshed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { client, state } = makeClient([guest("alice", "2025-01-01", "2099-12-31")]);
+      const mod = new CtGuestsModule(client, { ...cfg(), maxSnapshotAgeSeconds: 60, rejectAfterSnapshotAgeSeconds: 120 }, logger());
+      await mod.refresh();
+      state.values = null as any;
+      vi.setSystemTime(Date.now() + 110_000);
+      expect(await mod.authorize({ username: "alice" } as any)).toBeInstanceOf(ChallengeResponse);
+      vi.setSystemTime(Date.now() + 11_000);
+      await expect(mod.authorize({ username: "alice" } as any)).rejects.toThrow(/rejectAfterSnapshotAgeSeconds/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
