@@ -106,6 +106,13 @@ describe("runHealth (provider mocked)", () => {
     expect(io.out()).toContain("ct-guests: ok, snapshot 1 minutes old\n");
   });
 
+  it("1 when a snapshot is dated in the future", async () => {
+    snapshotStatuses.mockResolvedValue([{ module: "ct-groups", status: { state: "future" } }]);
+    const io = capture();
+    expect(await runHealth(["--config", "c.json"])).toBe(1);
+    expect(io.out()).toBe("ct-groups: snapshot dated in the future (wrong clock?)\n");
+  });
+
   it("compares milliseconds: 45 minutes and 1 second is too old", async () => {
     snapshotStatuses.mockResolvedValue([{ module: "ct-groups", status: { state: "present", ageMs: 45 * MIN + 1000 } }]);
     capture();

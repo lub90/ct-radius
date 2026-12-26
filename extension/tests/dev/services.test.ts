@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createAppState } from '@/app/useAppState';
 import { demoGuests } from '@/dev/demo-data';
+import { checkRights, loadRightsInput } from '@/setup/check-rights';
 import { roleFromSearch, startDemo } from '@/dev/services';
 
 describe('demo mode', () => {
@@ -23,6 +24,19 @@ describe('demo mode', () => {
         await app.start();
         expect(app.state.value).toBe(state);
         expect(app.operator.value).toBe(role === 'operator' || role === 'operator-setup');
+    });
+
+    it('the set-up operator finds nothing to repair or revoke in the rights check', async () => {
+        const { ct, store } = await startDemo('de', '?role=operator');
+        const access = await store.readAccess();
+        if (access.state !== 'ok') throw new Error(access.state);
+        const app = createAppState(ct, store);
+        await app.start();
+        const { settings, access: accessId, guests } = app.categoryIds.value;
+        const ids = { catalog: await ct.permissionDefinitions(), categories: { settings: settings!, access: accessId!, guests: guests! }, managersGroupId: access.value.groups.guestManagers.groupId };
+        const findings = checkRights(await loadRightsInput(ct, ids, access.value));
+        expect(findings.length).toBeGreaterThan(0);
+        expect(findings.filter((f) => f.kind !== 'ok')).toEqual([]);
     });
 
     it('has the five demo guests, one expired and one permanent', async () => {

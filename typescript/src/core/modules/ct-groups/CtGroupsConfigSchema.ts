@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checkSnapshotAges, snapshotAgeFields } from "../../cache/snapshotAge.js";
 
 /**
  * The username field, the decryption key and the ct-pass-store backend. The passphrases come from .env and are
@@ -95,14 +96,13 @@ export const CtGroupsConfigSchema = z.object({
     "cachePath must end with .sqlite"
   ),
 
-  // a snapshot older than this triggers a refresh on the next login
-  maxSnapshotAgeSeconds: z.number().int().nonnegative().default(3600),
+  ...snapshotAgeFields,
 
   // new subobject
   credentials: CredentialsConfigSchema,
 
   // optional VLAN mapping block
   vlanMapping: VlanMappingSchema
-}).strict();
+}).strict().superRefine(checkSnapshotAges);
 
 export type CtGroupsConfig = z.infer<typeof CtGroupsConfigSchema>;

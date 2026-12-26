@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
- * Step 7 „Fertig“ (spec 8.5): grants the rights table to both groups and the API user (`save` only), runs the rights
+ * Step 7 „Fertig“ (spec 8.5): asks once per recipient (name, ID, members, rights), then grants the rights table to both groups and the API user (`save` only), runs the rights
  * check and writes `settings` with `schema` last (`finishSetup`). Rights that don't read back stop it before
  * `settings` is written and are listed; other findings (rights outside the table, unreadable parts) are only counted,
  * the access page shows them. Afterwards the app reads ChurchTools again and leaves the setup.
  */
-import { ref, shallowRef } from 'vue';
+import { onBeforeUnmount, ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { CtForbiddenError } from 'ct-utils';
@@ -14,6 +14,9 @@ import { useServices } from '@/app/services';
 import { useAppStateHandle } from '@/app/useAppState';
 import type { RightsFinding } from '../check-rights';
 import type { SetupContext } from '../facts';
+import { loadRecipients, tableRights } from '../grants';
+import { AccessChangedError } from '../group-change';
+import { useGrantConfirm } from '../useGrantConfirm';
 import { blocking, finishSetup, RightsMissingError } from '../provision/finish';
 import type { SetupSession } from '../session';
 import { ConflictError } from '@/store/repository';
@@ -25,7 +28,12 @@ const { t } = useI18n();
 const { ct, store } = useServices();
 const app = useAppStateHandle();
 const router = useRouter();
+const confirmGrants = useGrantConfirm();
 
+let alive = true;
+onBeforeUnmount(() => {
+    alive = false;
+});
 const running = ref(false);
 const finished = ref(false);
 const error = ref<string | null>(null);
@@ -48,7 +56,17 @@ async function run(): Promise<void> {
     missing.value = [];
     try {
         if (!(await props.recheck())) return;
-        const result = await finishSetup(ct, store, props.context.moduleId, draft);
+        const access = await store.readAccess();
+        if (access.state !== 'ok') throw new Error(`access is not stored (${access.state})`);
+        let recipients;
+        try {
+            recipients = await loadRecipients(ct, access.value, tableRights());
+        } catch {
+            error.value = t('access.grant.unreadable');
+            return;
+        }
+        if (!alive || !(await confirmGrants(recipients)) || !alive) return;
+        const result = await finishSetup(ct, store, props.context.moduleId, draft, access.value);
         others.value = result.findings.filter((f) => f.kind !== 'ok').length;
         finished.value = true;
         emit('finished');
@@ -64,7 +82,8 @@ async function run(): Promise<void> {
         } else if (e instanceof ConflictError) {
             conflict.value = true;
             error.value = t('setup.done.conflict');
-        } else error.value = e instanceof CtForbiddenError ? t('setup.forbidden') : t('setup.failed');
+        } else if (e instanceof AccessChangedError) error.value = t('access.grant.changed');
+        else error.value = e instanceof CtForbiddenError ? t('setup.forbidden') : t('setup.failed');
     } finally {
         running.value = false;
     }

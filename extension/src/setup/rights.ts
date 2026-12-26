@@ -38,7 +38,8 @@ export const RIGHTS: readonly RightRow[] = Object.freeze([
     { id: 'A1', holder: 'admins', module: MODULE, key: 'view', on: null },
     ...rows('A2', 'admins', VIEW_DATA, ALL),
     ...rows('A3', 'admins', WRITE_DATA, ['guests']),
-    ...rows('A3', 'admins', ['edit custom data'], ['settings', 'access']),
+    // `access` is changed by the operator only (setup wizard, "Gruppe ändern")
+    ...rows('A3', 'admins', ['edit custom data'], ['settings']),
     { id: 'A4', holder: 'admins', module: 'churchgroup', key: 'view group', on: 'managersGroup' },
     // M1-M3: WiFi managers, no right on `access`
     { id: 'M1', holder: 'guestManagers', module: MODULE, key: 'view', on: null },
