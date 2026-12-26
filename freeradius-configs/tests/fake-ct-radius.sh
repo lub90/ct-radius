@@ -6,6 +6,8 @@ CACHE="$(dirname "$(readlink -f "$0")")/.cache"
 echo "call $(date +%s.%N)" >> "$CACHE/calls.log"
 mode="$(cat "$CACHE/mode")"
 pw="$(cat "$CACHE/pw")"
+# mode ok: the session lines of the scenario, if any
+[ "$mode" = ok ] && [ -f "$CACHE/session" ] && cat "$CACHE/session"
 case "$mode" in
   ok)
     echo "Cleartext-Password := \"$pw\""

@@ -1,5 +1,5 @@
 import { Config } from "./Config.js";
-import { RejectResponse, RadiusResponse } from "../types/RadiusResponse.js";
+import { ChallengeResponse, RejectResponse, RadiusResponse } from "../types/RadiusResponse.js";
 import type { AuthModule } from "./AuthModule.js";
 import type { AppConfig } from "./AppConfigSchema.js";
 import { AuthenticationError } from "../errors/AuthenticationError.js";
@@ -41,7 +41,7 @@ export class CtAuthProvider {
 
     /** A module block in config.json whose module isn't in `modules` is ignored; say so once (issue #10). */
     private warnUnlistedModuleBlocks(config: AppConfig): void {
-        const reserved = new Set(["backendConfig", "allowRequestedVlan", "vlanSeparator", "modules"]);
+        const reserved = new Set(["backendConfig", "allowRequestedVlan", "vlanSeparator", "sessionTimeoutSeconds", "modules"]);
         for (const key of Object.keys(config)) {
             if (reserved.has(key) || config.modules.includes(key)) continue;
             this.logger.warn(`The '${key}' block in config.json is ignored: '${key}' is not listed in modules`);
@@ -87,6 +87,7 @@ export class CtAuthProvider {
                 throw new Error("Invalid response from authorization module");
             }
 
+            if (result instanceof ChallengeResponse) result.limitSession(this.config.sessionTimeoutSeconds);
             return result;
         }
 

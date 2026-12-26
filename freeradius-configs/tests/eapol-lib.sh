@@ -25,8 +25,9 @@ EOC
   rm -f "$conf"
 }
 
-# The VLAN attributes of the final Access-Accept as whole lines: 'Tunnel-Type = 13', 'Tunnel-Medium-Type = 6',
-# 'Tunnel-Private-Group-Id = "42"'. eapol_test prints the value of each attribute in hex on the next line.
+# The VLAN and session attributes of the final Access-Accept as whole lines: 'Tunnel-Type = 13',
+# 'Tunnel-Medium-Type = 6', 'Tunnel-Private-Group-Id = "42"', 'Session-Timeout = 14400', 'Termination-Action = 1'.
+# eapol_test prints the value of each attribute on the next line, the tagged Tunnel ones in hex.
 accept_attributes() {
   awk '/RADIUS message: code=/{acc=($0 ~ /code=2 /); if (acc) buf=""; next}
        acc && /^ *Attribute [0-9]+ \(/{name=$3; gsub(/[()]/, "", name); next}
@@ -35,6 +36,7 @@ accept_attributes() {
   while read -r name value; do
     case "$name" in
       Tunnel-Type|Tunnel-Medium-Type) echo "$name = $((16#$value))" ;;
+      Session-Timeout|Termination-Action) echo "$name = $value" ;;
       Tunnel-Private-Group-Id)
         local s="" i
         if [[ "$value" == \'*\' ]]; then s="${value:1:${#value}-2}"
@@ -63,4 +65,17 @@ check_login() {
     done
   fi
   return 0
+}
+
+# $1 nr, $2 smallest and $3 largest expected Session-Timeout of the accept, or "-" for no session attribute at all
+check_session() {
+  local nr="$1" min="$2" max="${3:-$2}" attrs got
+  attrs="$(accept_attributes)"
+  if [ "$min" = "-" ]; then
+    grep -qE '^(Session-Timeout|Termination-Action) ' <<<"$attrs" && fail "$nr" "unexpected session attribute (got: $(tr '\n' ';' <<<"$attrs"))"
+    return 0
+  fi
+  got="$(sed -n 's/^Session-Timeout = //p' <<<"$attrs")"
+  [[ "$got" =~ ^[0-9]+$ ]] && [ "$got" -ge "$min" ] && [ "$got" -le "$max" ] || fail "$nr" "expected Session-Timeout $min to $max, got '${got:-none}'"
+  grep -qxF 'Termination-Action = 1' <<<"$attrs" || fail "$nr" "accept lacks Termination-Action = RADIUS-Request"
 }

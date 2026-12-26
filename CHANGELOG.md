@@ -6,6 +6,10 @@ The ct-radius server. The ChurchTools extension has its own changelog: [extensio
 
 ### Changed
 
+- **Devices log in again every 4 hours** (#54): every accept carries `Session-Timeout` and `Termination-Action`, so
+  changes in ChurchTools also reach devices that stay connected. The new optional setting `sessionTimeoutSeconds`
+  changes the time (`0`: no limit). A guest's session and cached answer end with the end date. Check that your access
+  points follow the attribute: [Session length](docs/setup.md#session-length).
 - **A list older than 24 hours is no longer used** (#55): when ChurchTools can't be reached for that long, logins are
   rejected and the log says why. The limit is the new setting `rejectAfterSnapshotAgeSeconds` in `ct-groups` and
   `ct-guests`; a config without it keeps loading.

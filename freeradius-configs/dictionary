@@ -2,3 +2,6 @@
 ATTRIBUTE	Ct-Tunnel-Type		3161	integer
 ATTRIBUTE	Ct-Tunnel-Medium-Type		3162	integer
 ATTRIBUTE	Ct-Tunnel-Private-Group-Id		3163	integer
+# A guest's end (epoch seconds) and the session limit (seconds) from ct-radius' answer
+ATTRIBUTE	Ct-Valid-Until		3164	integer
+ATTRIBUTE	Ct-Session-Timeout		3165	integer

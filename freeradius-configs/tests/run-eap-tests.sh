@@ -2,8 +2,8 @@
 # Runs FreeRADIUS locally with the real freeradius-configs and checks the login scenarios with
 # eapol_test (PEAP / MSCHAPv2). Never contacts ChurchTools or any backend.
 #
-#   run-eap-tests.sh          12 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
-#   run-eap-tests.sh --real   11 scenarios against the real, freshly built ct-radius (typescript/dist) and local
+#   run-eap-tests.sh          23 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
+#   run-eap-tests.sh --real   12 scenarios against the real, freshly built ct-radius (typescript/dist) and local
 #                             fakes of ChurchTools and the ct-pass-store backend (typescript/tests/e2e/fakeServices.ts),
 #                             then the exec time limit and the secret-in-log guard
 set -u
@@ -77,7 +77,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# 3) Point the exec line at the fake ct-radius or at the real one, shorten the cache TTL to 6 s
+# 3) Point the exec line at the fake ct-radius or at the real one, shorten the cache TTL to 12 s (real: 6 s)
 EXEC_PATTERN='/usr/bin/node /ct-radius/dist/index.js --log [^ ]+ --config [^ ]+ --env [^ ]+'
 if [ "$MODE" = fake ]; then
   EXEC_CMD="$HERE/fake-ct-radius.sh"
@@ -118,7 +118,11 @@ if grep -q '/ct-radius/dist/index.js' "$RADDB/sites-enabled/inner-tunnel" \
   echo "The exec line in inner-tunnel was not replaced twice; did its format change?"; exit 2
 fi
 if [ -f "$RADDB/mods-enabled/ct_answer_cache" ]; then
-  sed -i -E 's/^(\s*ttl = )[0-9]+/\16/' "$RADDB/mods-enabled/ct_answer_cache"
+  # inner-tunnel shortens an entry only below the cache's own ttl
+  ttl="$(sed -nE 's/^\s*ttl = ([0-9]+)$/\1/p' "$RADDB/mods-enabled/ct_answer_cache")"
+  grep -qF "if (&control:Tmp-Integer-0 < $ttl) {" "$RADDB/sites-enabled/inner-tunnel" \
+    || { echo "inner-tunnel compares with another value than the ttl ($ttl) of ct_answer_cache"; exit 2; }
+  sed -i -E "s/^(\s*ttl = )[0-9]+/\1$([ "$MODE" = fake ] && echo 12 || echo 6)/" "$RADDB/mods-enabled/ct_answer_cache"
 fi
 
 # 4) Start the server. The real run logs as in production (no debug output): FreeRADIUS' debug log shows
@@ -164,6 +168,7 @@ if [ "$MODE" = fake ]; then
     printf 'OK   %2s  %-8s %-7s calls=%s vlan=%s\n' "$nr" "$mode" "$expect" "$n" "$vlan"
   }
 
+  rm -f "$CACHE/session"
   P1='Test1234!pass'; P2='NewPass5678!x'
   scenario 1  ok      "$P1" "$P1"              SUCCESS 1 42
   scenario 2  ok      "$P1" "$P1"              SUCCESS 0 42
@@ -171,15 +176,46 @@ if [ "$MODE" = fake ]; then
   scenario 4  ok      "$P1" "$P1"              SUCCESS 1 42
   scenario 5  ok      "$P2" "$P2"              SUCCESS 1 42
   scenario 6  ok      "$P2" "$P2"              SUCCESS 0 42
-  scenario 7  reject  "$P2" "$P2"              FAILURE 1 -  7
+  scenario 7  reject  "$P2" "$P2"              FAILURE 1 -  13
   scenario 8  reject  "$P2" "$P2"              FAILURE 1 -
   scenario 9  error   "$P2" "$P2"              FAILURE 1 -
-  scenario 10 novlan  "$P2" "$P2"              SUCCESS 1 -  7
+  scenario 10 novlan  "$P2" "$P2"              SUCCESS 1 -  13
   scenario 11 ok      "$P2" "$P2"              SUCCESS 0 -
   # VLAN 0 must reach the Access-Accept; a new password forces a cache miss
   P3='Vlan0Pass9012!z'
   scenario 12 vlan0   "$P3" "$P3"              SUCCESS 1 0
-  echo "All 12 scenarios passed."
+  check_session 12 -
+
+  # Session limits; $1 seconds of the setting, $2 seconds until the guest's end (or "-")
+  session() {
+    { echo "Ct-Session-Timeout := $1"; [ "$2" = "-" ] || echo "Ct-Valid-Until := $(( $(date +%s) + $2 ))"; } > "$CACHE/session"
+  }
+  P4='SessionPass1!a'; session 14400 -
+  scenario 13 ok      "$P4" "$P4"              SUCCESS 1 42; check_session 13 14400
+  scenario 14 ok      "$P4" "$P4"              SUCCESS 0 42; check_session 14 14400
+  # A guest close to the end: the time left, also from the cache, whose entry ends with it (the ttl here is 12 s)
+  P5='SessionPass2!b'; session 14400 5
+  scenario 15 ok      "$P5" "$P5"              SUCCESS 1 42; check_session 15 3 5
+  scenario 16 ok      "$P5" "$P5"              SUCCESS 0 42 2; check_session 16 1 3
+  session 14400 -
+  scenario 17 ok      "$P5" "$P5"              SUCCESS 1 42 4; check_session 17 14400
+  # The end has passed (an answer that took too long): no accept, nothing stored
+  P6='SessionPass3!c'
+  now=$(date +%s); while [ "$(date +%s)" = "$now" ]; do sleep 0.02; done; session 14400 0 # early in a second: the end is now
+  scenario 18 ok      "$P6" "$P6"              FAILURE 1 -
+  scenario 19 ok      "$P6" "$P6"              FAILURE 1 -
+  # An end further away than the session doesn't shorten it; one after 2106 is the largest 32-bit value
+  P7='SessionPass4!d'; printf 'Ct-Session-Timeout := 900\nCt-Valid-Until := 4294967295\n' > "$CACHE/session"
+  scenario 20 ok      "$P7" "$P7"              SUCCESS 1 42; check_session 20 900
+  # After a password change the retry takes the new answer's limits, not the cached ones
+  P8='SessionPass5!e'; rm -f "$CACHE/session"
+  scenario 21 ok      "$P8" "$P8"              SUCCESS 1 42; check_session 21 -
+  # A guest with an end becomes permanent and gets a new password: the old end is gone, too
+  P9='SessionPass6!f'; session 14400 10
+  scenario 22 ok      "$P9" "$P9"              SUCCESS 1 42; check_session 22 8 10
+  P10='SessionPass7!g'; session 14400 -
+  scenario 23 ok      "$P10" "$P10"            SUCCESS 1 42; check_session 23 14400
+  echo "All 23 scenarios passed."
   exit 0
 fi
 
@@ -235,7 +271,7 @@ MAX_AGE="$(jget "$RUN/seed.json" snapshotMaxAgeSeconds)"
 PW_ANNA="$(secret annaPassword)"; PW_BEN="$(secret benPassword)"; PW_ANNA_NEW="$(secret annaPasswordChanged)"
 PW_G1="$(secret guestPassword1)"; PW_G2="$(secret guestPassword2)"; PW_G3="$(secret guestPassword3)"
 
-begin; login "$ANNA" "$PW_ANNA"; check_login 1 SUCCESS "$MEMBER_VLAN"
+begin; login "$ANNA" "$PW_ANNA"; check_login 1 SUCCESS "$MEMBER_VLAN"; check_session 1 14400
 finish 1 1 "member accepted with VLAN $MEMBER_VLAN"
 
 begin; login "$BEN" "$PW_BEN"; check_login 2 SUCCESS -
@@ -244,7 +280,7 @@ finish 2 1 "member without VLAN accepted, no Tunnel attributes"
 begin; login "$ANNA" 'WrongPassword1!'; check_login 3 FAILURE -
 finish 3 1 "wrong password rejected"
 
-begin; login "$G1" "$PW_G1"; check_login 4 SUCCESS "$GUEST_VLAN"
+begin; login "$G1" "$PW_G1"; check_login 4 SUCCESS "$GUEST_VLAN"; check_session 4 3000 3600
 finish 4 1 "guest accepted with VLAN $GUEST_VLAN"
 
 # 5: unknown names never load ChurchTools (both snapshots are current after scenarios 1 and 4): a member-like name twice,

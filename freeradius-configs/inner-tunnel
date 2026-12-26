@@ -102,6 +102,8 @@ server inner-tunnel {
                     &Ct-Tunnel-Type !* ANY
                     &Ct-Tunnel-Medium-Type !* ANY
                     &Ct-Tunnel-Private-Group-Id !* ANY
+                    &Ct-Valid-Until !* ANY
+                    &Ct-Session-Timeout !* ANY
                     &Tmp-String-0 := "fresh"
                 }
                 update reply {
@@ -119,8 +121,36 @@ server inner-tunnel {
             # 5) Success: store a fresh answer, hand the VLAN to the final accept. Set in "reply" here
             #    it would only reach the intermediate Access-Challenge; the default server's post-auth
             #    copies session-state into the final Access-Accept.
+            #    A guest's end date (Ct-Valid-Until) limits the session and the stored answer.
+            #    %l is the time of the request, so ct-radius' run time (10 s at most) comes on top.
+            if (&control:Ct-Valid-Until) {
+                if (&control:Ct-Valid-Until <= "%l") {
+                    reject
+                }
+                update control {
+                    &Tmp-Integer-0 := "%{expr:%{control:Ct-Valid-Until} - %l}"
+                }
+                if (&control:Ct-Session-Timeout && &control:Tmp-Integer-0 < &control:Ct-Session-Timeout) {
+                    update control {
+                        &Ct-Session-Timeout := &control:Tmp-Integer-0
+                    }
+                }
+                # 900: the ttl of ct_answer_cache (run-eap-tests.sh checks that both are equal)
+                if (&control:Tmp-Integer-0 < 900) {
+                    update control {
+                        &Cache-TTL := "%{control:Tmp-Integer-0}"
+                    }
+                }
+            }
             if (&control:Tmp-String-0 == "fresh") {
                 ct_answer_cache
+            }
+            # The access point lets the device log in again after Session-Timeout.
+            if (&control:Ct-Session-Timeout) {
+                update outer.session-state {
+                    Session-Timeout := "%{control:Ct-Session-Timeout}"
+                    Termination-Action := RADIUS-Request
+                }
             }
             if (&control:Ct-Tunnel-Private-Group-Id) {
                 update outer.session-state {
