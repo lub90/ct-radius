@@ -26,13 +26,15 @@ export interface SettingsDraft {
 export interface SetupSession {
     /** Everything the setup created, listed below the page; a retry reuses a group from here by its name. */
     created: CreatedObject[];
-    /** Step 3's group while `access` doesn't exist yet (`access` is written once both groups exist, after step 4). */
+    /** Steps 3 to 5 confirmed in this run: each is shown once per run, prefilled with what is stored. */
+    confirmed: { admins?: boolean; managers?: boolean; apiUser?: boolean };
+    /** Step 3's group until step 4 writes `access` with both groups. */
     admins?: { groupId: number };
     /** Step 6's values; step 7 writes them. */
     settings?: SettingsDraft;
 }
 
-export const newSession = (): SetupSession => ({ created: [] });
+export const newSession = (): SetupSession => ({ created: [], confirmed: {} });
 
 export const findCreated = (session: SetupSession, type: CreatedObject['type'], name: string): CreatedObject | undefined =>
     session.created.find((object) => object.type === type && object.name === name);

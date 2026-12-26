@@ -5,6 +5,8 @@
  * offered first; any other group can be named by its ID. A new admin group gets the operator as its first member; a new
  * managers group starts empty. An existing group is used as it is (members, type and status unchanged).
  *
+ * On a re-run the stored group is offered first and chosen; confirming it writes nothing.
+ *
  * Written at once: the admin group goes into the session (or straight into `access` when `access` holds a managers
  * group that still exists); the managers group writes `access` with both groups. Rights are granted only in step 7.
  * A group created by a failed try is reused by its name on the next one (never created twice).
@@ -12,9 +14,10 @@
 import { computed, onMounted, reactive, ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { CtForbiddenError, CtHttpError } from 'ct-utils';
-import { Banner, ChoiceCard, Field, StatusLine } from 'ct-extension-utils';
+import { Banner, ChoiceCard, Field, StatusLine, isolate } from 'ct-extension-utils';
 import { useServices } from '@/app/services';
 import type { SetupContext } from '../facts';
+import { groupInfo } from '../grants';
 import { adminsGroupId, type SetupFacts } from '../plan';
 import { categoryIds } from '../provision/categories';
 import { ensureGroup, GroupWithoutRolesError, suggestGroups, writeAccess, type GroupOption } from '../provision/groups';
@@ -41,16 +44,40 @@ const choice = reactive({
     found: null as { id: number; name: string } | 'missing' | 'failed' | 'bad' | null,
 });
 
+/** The group `access` holds for this role, while ChurchTools has it: a re-run shows it first, chosen. */
+const storedId = computed(() => {
+    const id = props.facts.access?.groups[props.role].groupId;
+    return id !== undefined && id !== adminsId.value && props.facts.existingGroupIds.includes(id) ? id : undefined;
+});
+/** Until the stored group is shown nothing can be submitted (the page would offer to create a new one). */
+const loadingStored = ref(storedId.value !== undefined);
+const storedGroup = shallowRef<GroupOption | null>(null);
+
 onMounted(async () => {
+    const id = storedId.value;
+    if (id !== undefined) {
+        try {
+            storedGroup.value = await groupInfo(ct, id);
+        } catch {
+            storedGroup.value = { id, name: `ID ${id}`, memberCount: null };
+        }
+        choice.value = `s:${id}`;
+        loadingStored.value = false;
+    }
     try {
         const ids = { catalog: await ct.permissionDefinitions(), categories: await categoryIds(ct, props.context.moduleId) };
-        suggestions.value = (await suggestGroups(ct, ids, props.role)).filter((g) => g.id !== adminsId.value);
+        suggestions.value = (await suggestGroups(ct, ids, props.role)).filter((g) => g.id !== adminsId.value && g.id !== id);
         const first = suggestions.value[0];
-        if (first && choice.value === 'new') choice.value = `s:${first.id}`;
+        if (id === undefined && first && choice.value === 'new') choice.value = `s:${first.id}`;
     } catch {
         suggestionsFailed.value = true;
     }
 });
+const options = computed(() => [...(storedGroup.value ? [storedGroup.value] : []), ...suggestions.value]);
+function optionHelp(g: GroupOption): string {
+    const members = g.memberCount === null ? [] : [t('setup.group.members', { n: g.memberCount }, g.memberCount)];
+    return [`ID ${g.id}`, ...members, ...(g.id === storedId.value ? [t('setup.group.current')] : [])].join(' · ');
+}
 
 async function lookup(): Promise<void> {
     const text = choice.idText.trim();
@@ -82,7 +109,10 @@ const existingId = computed<number | null | undefined>(() => {
     if (choice.value === 'other') return found.value && found.value.id !== adminsId.value ? found.value.id : undefined;
     return Number(choice.value.slice(2));
 });
-const valid = computed(() => (existingId.value === null ? choice.name.trim() !== '' : existingId.value !== undefined));
+const valid = computed(() => !loadingStored.value && (existingId.value === null ? choice.name.trim() !== '' : existingId.value !== undefined));
+/** Another group than the stored one is chosen: that one keeps its rights (the wizard never revokes).
+ *  "Gruppe ändern" would move them, but the access page opens only once the installation is set up. */
+const previous = computed(() => (storedGroup.value && existingId.value !== storedGroup.value.id ? storedGroup.value : null));
 
 const running = ref(false);
 const error = ref<string | null>(null);
@@ -105,15 +135,20 @@ async function submit(): Promise<void> {
         const groupId = await resolve();
         if (props.role === 'admins') {
             const managers = props.facts.access?.groups.guestManagers.groupId;
-            // `access` holds a managers group that still exists (its admin group is gone): only the admin group changes.
-            if (managers !== undefined && managers !== groupId && props.facts.existingGroupIds.includes(managers)) {
+            const stored = props.facts.access?.groups.admins.groupId;
+            // `access` holds a managers group that still exists: only the admin group changes (or nothing does).
+            if (groupId === stored && managers !== groupId) emit('admins', groupId);
+            else if (managers !== undefined && managers !== groupId && props.facts.existingGroupIds.includes(managers)) {
                 await writeAccess(store, { groups: { admins: { groupId }, guestManagers: { groupId: managers } } });
             } else emit('admins', groupId);
         } else {
             const admins = adminsId.value;
             if (admins === undefined) throw new Error('The admin group is not chosen yet');
             if (admins === groupId) throw new Error('The managers group must not be the admin group');
-            await writeAccess(store, { groups: { admins: { groupId: admins }, guestManagers: { groupId } } });
+            const stored = props.facts.access?.groups;
+            if (stored?.admins.groupId !== admins || stored.guestManagers.groupId !== groupId) {
+                await writeAccess(store, { groups: { admins: { groupId: admins }, guestManagers: { groupId } } });
+            }
         }
         emit('done');
     } catch (e) {
@@ -155,18 +190,18 @@ async function submit(): Promise<void> {
                 >
             </template>
         </Field>
-        <template v-if="suggestions.length > 0">
+        <template v-if="options.length > 0">
             <p class="rg-setup__suggested">
                 {{ t('setup.group.suggested') }}
             </p>
             <ChoiceCard
-                v-for="g in suggestions"
+                v-for="g in options"
                 :key="g.id"
                 v-model="choice.value"
                 :value="`s:${g.id}`"
                 :name="`rg-setup-${role}`"
                 :label="g.name"
-                :help="g.memberCount === null ? `ID ${g.id}` : `ID ${g.id} · ${t('setup.group.members', { n: g.memberCount }, g.memberCount)}`"
+                :help="optionHelp(g)"
                 :data-test="`suggestion-${g.id}`"
             />
         </template>
@@ -218,6 +253,13 @@ async function submit(): Promise<void> {
             </p>
         </template>
     </div>
+    <Banner
+        v-if="previous"
+        kind="info"
+        data-test="previous-keeps"
+    >
+        <p>{{ t(facts.settings === 'ok' ? 'setup.group.previousKeeps' : 'setup.group.previousMayKeep', { name: isolate(previous.name) }) }}</p>
+    </Banner>
     <StatusLine
         v-if="running"
         kind="loading"

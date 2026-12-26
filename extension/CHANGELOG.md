@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+**After the update, the operator opens Einstellungen, then "Zugriff", once** and revokes the right that admins no longer
+have; see [docs/ct-guests.md](../docs/ct-guests.md#the-access-page).
+
+- Admins read the `access` category but no longer edit it; the pages never let them change it (#52).
+- The wizard and "Reparieren" ask before they grant anything, naming each group or person with ID, member count and
+  rights (#52).
+- The rights check also lists whoever else can read the data of `settings` or `guests`, e.g. a former API user (#52).
+- Running the wizard again shows all steps, prefilled with what is stored (#52).
+- Saving a guest that somebody else changed or deleted meanwhile saves nothing, says so and offers to reload (#56).
+- Two guests can't get the same username any more, not even when two people save at the same moment. Existing duplicates
+  are marked in the guest list (#57).
+- The guest form always shows a guest's stored VLAN and keeps it, also when the settings offer no VLANs (#53).
+
 ## 1.0.1 (2026-12-25)
 
 - Dependencies updated for all open npm advisories (#44): `axios`, and `minimatch`, `glob` and `editorconfig`

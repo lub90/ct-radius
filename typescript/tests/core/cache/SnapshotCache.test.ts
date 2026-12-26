@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync, unlinkSync, existsSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import pino from "pino";
+import Keyv from "keyv";
+import KeyvSqlite from "@keyv/sqlite";
 import { SnapshotCache, type SnapshotCacheOptions, type SnapshotLoad } from "../../../src/core/cache/SnapshotCache.js";
 import { createChurchToolsClient } from "../../../src/core/churchtoolsSetup.js";
 import { FakeChurchTools } from "../../fakes/FakeChurchTools.js";
@@ -81,11 +83,13 @@ describe("SnapshotCache", () => {
       expect(await cache.status()).toEqual({ state: "otherConfig", ageMs: 30 * SEC });
     });
 
-    it("a createdAt in the future counts as age 0", async () => {
+    it("a createdAt slightly in the future counts as age 0, further away it is no age", async () => {
       const cache = make(anna());
       await cache.refresh();
-      t -= 60 * SEC;
+      t -= 300 * SEC;
       expect(await cache.status()).toEqual({ state: "present", ageMs: 0 });
+      t -= 1;
+      expect(await cache.status()).toEqual({ state: "future" });
     });
   });
 
@@ -479,5 +483,154 @@ describe("SnapshotCache", () => {
     expect(out).toContain("socket hang up");
     expect(out).toContain("ECONNRESET");
     expect(out).not.toContain("token-that-must-not-be-logged");
+  });
+
+  describe("maximum age", () => {
+    const DAY = 86_400 * SEC;
+    const failing = () => {
+      let fail = false;
+      const load = vi.fn(async (): Promise<SnapshotLoad<number>> => {
+        if (fail) throw new Error("ChurchTools is down");
+        return { entries: { anna: 1 } };
+      });
+      return { load, down: (on: boolean) => { fail = on; } };
+    };
+
+    it("a list at the limit is still used, one past it is refused, naming age and limit", async () => {
+      const ct = failing();
+      const cache = make(ct.load, { rejectAfterMs: DAY });
+      await cache.refresh();
+      ct.down(true);
+      t += DAY;
+      expect(await cache.lookup("anna")).toBe(1);
+      t += 1;
+      const refused = /is 24 h old, more than the allowed 24 h.*rejectAfterSnapshotAgeSeconds/s;
+      await expect(cache.lookup("anna")).rejects.toThrow(refused); // within the backoff of the first failure
+      await expect(cache.lookup("nobody")).rejects.toThrow(refused);
+      t += 301 * SEC;
+      await expect(cache.lookup("anna")).rejects.toThrow(/ChurchTools is down/); // names the failed attempt
+      expect(ct.load).toHaveBeenCalledTimes(3);
+    });
+
+    it("a login that can refresh a list past the limit works", async () => {
+      const ct = failing();
+      const cache = make(ct.load, { rejectAfterMs: DAY });
+      await cache.refresh();
+      t += 3 * DAY;
+      expect(await cache.lookup("anna")).toBe(1);
+      expect(ct.load).toHaveBeenCalledTimes(2);
+    });
+
+    it("refuses it too while another refresh is still running", async () => {
+      const cache = make(anna(), { rejectAfterMs: DAY, lockWaitMs: 50 });
+      await cache.refresh();
+      t += DAY + 1;
+      writeFileSync(`${cachePath}.lock`, String(process.pid));
+      await expect(cache.lookup("anna")).rejects.toThrow(/still running/);
+    });
+
+    it("a list dated in the future is refreshed, and refused when that fails", async () => {
+      const ct = failing();
+      const cache = make(ct.load, { rejectAfterMs: DAY });
+      await cache.refresh();
+      ct.down(true);
+      t -= 300 * SEC; // a small clock correction changes nothing
+      expect(await cache.lookup("anna")).toBe(1);
+      expect(ct.load).toHaveBeenCalledTimes(1);
+      t -= 365 * DAY;
+      await expect(cache.lookup("anna")).rejects.toThrow(/dated in the future.*ChurchTools is down/);
+      ct.down(false);
+      t += 301 * SEC;
+      expect(await cache.lookup("anna")).toBe(1);
+      expect(await cache.status()).toEqual({ state: "present", ageMs: 0 });
+    });
+
+    it("a list without a usable date is refused, too", async () => {
+      const cache = make(async () => { throw new Error("down"); }, { rejectAfterMs: DAY });
+      const store = new Keyv({ store: new KeyvSqlite({ uri: "sqlite://" + cachePath }) });
+      await store.set("snapshot", { entries: { anna: 1 }, meta: {} });
+      await expect(cache.lookup("anna")).rejects.toThrow(/dated in the future/);
+      await store.disconnect();
+    });
+
+    it("a list another process refreshed meanwhile is used", async () => {
+      let fail = false;
+      const cache = make(async () => {
+        if (!fail) return { entries: { anna: 1 } };
+        const store = new Keyv({ store: new KeyvSqlite({ uri: "sqlite://" + cachePath }) });
+        await store.set("snapshot", { createdAt: t, entries: { ben: 2 }, meta: {} });
+        await store.disconnect();
+        throw new Error("down");
+      }, { rejectAfterMs: DAY });
+      await cache.refresh();
+      fail = true;
+      t += DAY + 1;
+      expect(await cache.lookup("ben")).toBe(2);
+    });
+
+    it("without a limit an old list stays in use", async () => {
+      const ct = failing();
+      const cache = make(ct.load);
+      await cache.refresh();
+      ct.down(true);
+      t += 30 * DAY;
+      expect(await cache.lookup("anna")).toBe(1);
+    });
+  });
+
+  describe("keepAfterFailure", () => {
+    const setup = async (keep: SnapshotCacheOptions<number>["keepAfterFailure"]) => {
+      let fail = false;
+      const cache = make(async () => {
+        if (fail) throw new Error("nothing usable");
+        return { entries: { anna: 1, ben: 2 }, meta: { a: 1 } };
+      }, { keepAfterFailure: keep });
+      await cache.refresh();
+      fail = true;
+      return { cache, createdAt: t };
+    };
+
+    it("the job still fails, but the list keeps only the returned entries and its date", async () => {
+      const { cache, createdAt } = await setup((error, old) => {
+        expect(error).toEqual(new Error("nothing usable"));
+        return { ben: old.entries.ben! };
+      });
+      t += 60 * SEC;
+      await expect(cache.refresh()).rejects.toThrow("nothing usable");
+      expect(await cache.readSnapshot()).toEqual({ createdAt, entries: { ben: 2 }, meta: { a: 1 } });
+    });
+
+    it("the login whose refresh failed already sees the shorter list", async () => {
+      const { cache } = await setup(() => ({ ben: 2 }));
+      t += 3601 * SEC;
+      expect(await cache.lookup("anna")).toBeUndefined();
+      expect(await cache.lookup("ben")).toBe(2);
+    });
+
+    it("says how many entries it removed", async () => {
+      const { cache } = await setup(() => ({ ben: 2 }));
+      await expect(cache.refresh()).rejects.toThrow("nothing usable");
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("removed 1 entries that no longer exist"));
+    });
+
+    it("a failure while shortening keeps the list and the refresh's own error", async () => {
+      const { cache } = await setup(() => { throw new Error("disk full"); });
+      await expect(cache.refresh()).rejects.toThrow("nothing usable");
+      expect((await cache.readSnapshot())!.entries).toEqual({ anna: 1, ben: 2 });
+      expect(logger.warn).toHaveBeenCalledWith(expect.anything(), expect.stringContaining("Could not shorten"));
+    });
+
+    it("undefined leaves the list alone", async () => {
+      const { cache } = await setup(() => undefined);
+      await expect(cache.refresh()).rejects.toThrow("nothing usable");
+      expect((await cache.readSnapshot())!.entries).toEqual({ anna: 1, ben: 2 });
+    });
+
+    it("is not asked when there is no list yet", async () => {
+      const keep = vi.fn();
+      const cache = make(async () => { throw new Error("down"); }, { keepAfterFailure: keep });
+      await expect(cache.refresh()).rejects.toThrow("down");
+      expect(keep).not.toHaveBeenCalled();
+    });
   });
 });

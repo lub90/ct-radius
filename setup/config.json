@@ -44,9 +44,8 @@
   },
   "ct-guests": {
     "cachePath": "/ct-radius/cache/guest-cache.sqlite",
-    "vlansRequired": false,
+    "vlansRequired": true,
     "allowedVlans": [
-      30,
       40,
       50
     ]

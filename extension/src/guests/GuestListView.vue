@@ -9,6 +9,7 @@ import { useAppStateHandle } from '@/app/useAppState';
 import type { GuestUser } from '@/model/schemas';
 import type { GuestEntry } from '@/store/repository';
 import PrintShareBar from './PrintShareBar.vue';
+import { duplicateIds } from './guestRules';
 import { sortGuests } from './order';
 import { guestStatus, matchesFilter, statusLabel, type GuestFilter } from './status';
 
@@ -46,6 +47,9 @@ const cards = computed<Card[]>(() => {
     const faulty = all.filter((e) => !e.guest).map((e): Card => ({ kind: 'faulty', valueId: e.valueId }));
     return [...shown.map((e): Card => ({ kind: 'guest', ...e })), ...faulty];
 });
+
+/** Guests whose username is used more than once: the server lets none of them in. */
+const duplicates = computed(() => duplicateIds(entries.value ?? []));
 
 const lang = computed(() => (locale.value === 'en' ? 'en' : 'de'));
 
@@ -163,12 +167,25 @@ async function remove(valueId: number, name: string): Promise<void> {
                         <Pill :kind="pill(card.guest).kind">
                             {{ pill(card.guest).text }}
                         </Pill>
+                        <Pill
+                            v-if="duplicates.has(card.valueId)"
+                            kind="warning"
+                        >
+                            {{ t('guests.duplicate') }}
+                        </Pill>
                     </div>
                     <p
                         v-if="details(card.guest)"
                         class="rg-muted rg-details"
                     >
                         {{ details(card.guest) }}
+                    </p>
+                    <p
+                        v-if="duplicates.has(card.valueId)"
+                        class="rg-details rg-duplicate"
+                        data-test="duplicate"
+                    >
+                        {{ t('guests.duplicateHint') }}
                     </p>
                 </div>
                 <div class="rg-actions">
@@ -195,6 +212,13 @@ async function remove(valueId: number, name: string): Promise<void> {
                     <strong class="rg-name">{{ t('guests.faulty', { id: card.valueId }) }}</strong>
                     <p class="rg-muted rg-details">
                         {{ t('guests.faultyHint') }}
+                    </p>
+                    <p
+                        v-if="duplicates.has(card.valueId)"
+                        class="rg-details rg-duplicate"
+                        data-test="duplicate"
+                    >
+                        {{ t('guests.duplicateHint') }}
                     </p>
                 </div>
                 <div class="rg-actions">
@@ -267,6 +291,9 @@ async function remove(valueId: number, name: string): Promise<void> {
 }
 .rg-muted {
     color: var(--ceu-text-muted);
+}
+.rg-duplicate {
+    font-weight: var(--ceu-weight-strong);
 }
 .rg-footer {
     font-size: var(--ceu-size-sm);

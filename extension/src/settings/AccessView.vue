@@ -3,8 +3,8 @@
 /**
  * „Zugriff“ (spec 8.4, 8.6). Admins see the two groups of `access` (name, active member count, a link to the group in
  * ChurchTools) and the ct-radius API user. The rights check reads rights only the operator may read, so it runs for
- * the operator only, and only the operator gets „Gruppe ändern“, „Reparieren“ (grants the missing table rights, `save`
- * only) and „Recht entziehen“ per extra right (asks first; one ID, `revokeOne`). After every repair or revoke the
+ * the operator only, and only the operator gets „Gruppe ändern“, „Reparieren“ (asks per recipient, then grants the missing table rights,
+ * `save` only) and „Recht entziehen“ per extra right (asks first; one ID, `revokeOne`). After every repair or revoke the
  * check runs again. Ruling R10: while `access` names no API user, an extra right held by a person gets no revoke
  * button (it could be the API user to be), only the hint to change it in ChurchTools.
  *
@@ -19,8 +19,10 @@ import { useAppStateHandle } from '@/app/useAppState';
 import type { Access } from '@/model/schemas';
 import { checkRights, loadRightsInput, type RightsFinding } from '@/setup/check-rights';
 import type { GroupRole } from '@/setup/group-change';
+import { loadRecipients, missingRights, sameAccess } from '@/setup/grants';
 import { AlreadyChangedError, repairChanges, RevokedMoreError, revokeOne, RevokeUnverifiedError } from '@/setup/repair';
 import type { RightIds } from '@/setup/rights';
+import { useGrantConfirm } from '@/setup/useGrantConfirm';
 import type { Read } from '@/store/repository';
 import GroupChangePanel from './GroupChangePanel.vue';
 
@@ -37,6 +39,7 @@ const { t } = useI18n();
 const { ct, store, ctBaseUrl } = useServices();
 const app = useAppStateHandle();
 const confirm = useConfirm();
+const confirmGrants = useGrantConfirm();
 
 const operator = computed(() => app.operator.value);
 const base = (ctBaseUrl ?? instanceBaseUrl()).replace(/\/+$/, '');
@@ -189,17 +192,34 @@ async function repair(): Promise<void> {
     if (busy.value || changes.length === 0) return;
     // Grant only (spec 8.6): never anything but `save`.
     if (changes.some((c) => c.operation !== 'save')) return;
+    const c = check.value;
+    if (c.state !== 'done') return;
     busy.value = true;
     notice.value = null;
+    let changed = false;
     try {
-        await ct.applyPermissions(changes);
-        notice.value = { kind: 'info', text: t('access.check.repaired') };
+        let recipients;
+        try {
+            recipients = await loadRecipients(ct, c.access, missingRights(c.findings, c.access));
+        } catch {
+            notice.value = { kind: 'error', text: t('access.grant.unreadable') };
+            return;
+        }
+        if (!alive || !(await confirmGrants(recipients)) || !alive) return;
+        const now = await store.readAccess();
+        if (now.state !== 'ok' || !sameAccess(now.value, c.access)) {
+            changed = true;
+            notice.value = { kind: 'error', text: t('access.grant.changed') };
+        } else {
+            await ct.applyPermissions(changes);
+            notice.value = { kind: 'info', text: t('access.check.repaired') };
+        }
     } catch {
         notice.value = { kind: 'error', text: t('access.check.repairError') };
     } finally {
         busy.value = false;
     }
-    await runCheck();
+    await (changed ? load() : runCheck());
 }
 
 /** What a failed `revokeOne` means for the person. */

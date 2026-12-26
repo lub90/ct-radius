@@ -33,7 +33,7 @@ describe('RIGHTS table (spec section 5)', () => {
             ...t('A1', 'admins', 'ctradius', ['view'], null),
             ...t('A2', 'admins', 'ctradius', V, all),
             ...t('A3', 'admins', 'ctradius', W, ['guests']),
-            ...t('A3', 'admins', 'ctradius', ['edit custom data'], ['settings', 'access']),
+            ...t('A3', 'admins', 'ctradius', ['edit custom data'], ['settings']),
             ...t('A4', 'admins', 'churchgroup', ['view group'], 'managersGroup'),
             ...t('M1', 'guestManagers', 'ctradius', ['view'], null),
             ...t('M2', 'guestManagers', 'ctradius', V, ['settings', 'guests']),
@@ -63,10 +63,10 @@ describe('changesFor', () => {
         expect(cs.every((c) => c.domainType === 'person' && c.domainId === 9 && c.operation === 'save')).toBe(true);
         expect(cs.filter((c) => c.dataId).every((c) => JSON.stringify(c.dataId) === '[1,3]')).toBe(true);
     });
-    it('gives admins view group on the managers group and edit on settings, access, guests', () => {
+    it('gives admins view group on the managers group and edit on settings and guests, not on access', () => {
         const cs = changesFor('admins', { kind: 'group', roleIds: [5, 6] }, ids());
         expect(find(cs, 'churchgroup:view group').map((c) => [c.domainId, c.dataId])).toEqual([[5, [77]], [6, [77]]]);
-        expect(data(cs, 'ctradius:edit custom data')).toEqual([1, 2, 3]);
+        expect(data(cs, 'ctradius:edit custom data')).toEqual([1, 3]);
         expect(data(cs, 'ctradius:create custom data')).toEqual([3]);
         expect(data(cs, 'ctradius:view custom data')).toEqual([1, 2, 3]);
         expect(find(cs, 'ctradius:view')[0]!).not.toHaveProperty('dataId');

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checkSnapshotAges, snapshotAgeFields } from "../../cache/snapshotAge.js";
 
 /**
  * MODULE CONFIG SCHEMA
@@ -13,8 +14,7 @@ export const CtGuestsConfigSchema = z.object({
       "cachePath must end with .sqlite"
     ),
 
-  // a snapshot older than this triggers a refresh on the next login
-  maxSnapshotAgeSeconds: z.number().int().nonnegative().default(3600),
+  ...snapshotAgeFields,
 
   // Whether VLAN assignment is manadatory - must be explicitly boolean
   vlansRequired: z.boolean(),
@@ -25,6 +25,7 @@ export const CtGuestsConfigSchema = z.object({
   ).default([]),
 
 }).strict().superRefine((config, ctx) => {
+  checkSnapshotAges(config, ctx);
   if (config.vlansRequired && config.allowedVlans.length === 0) {
     ctx.addIssue({
       code: "custom",

@@ -49,16 +49,18 @@ The operator opens the extension and the wizard starts by itself (later: Einstel
 3. **Admin-Gruppe**: a new group (you become the first member) or an existing one. Groups that already hold `edit custom data` on `settings` (hand-granted rights of an earlier version) are offered.
 4. **WLAN-Verwalter-Gruppe**: a new group or an existing one (offered: groups with `create custom data` on `guests`).
 5. **ct-radius-API-Nutzer**: pick the person whose token the ct-radius server uses.
-6. **Gäste & VLANs & Zettel**: the settings; with settings from an earlier version they are prefilled.
-7. **Fertig**: grants the rights below (only grants, nothing is ever revoked), runs the rights check and writes the settings with the new schema last.
+6. **Gäste & VLANs & Zettel**: the settings; with settings from an earlier version they are prefilled. With the example `config.json`, enter VLANs 40 and 50 here and turn "VLAN ist Pflicht" on: both places have to match (see [the extension form](#the-extension-form)).
+7. **Fertig**: asks once per recipient (both groups and the API user), naming it with ID, member count and every right it gets. After you have confirmed all of them it grants the rights below (only grants, nothing is ever revoked), runs the rights check and writes the settings with the new schema last.
 
 ![Wizard, step 2](../extension/docs/images/setup-categories-desktop.png)
+
+**Running it again** shows steps 3 to 5 with the stored groups and person already chosen; confirm or change them. Confirming changes nothing. A group you replace here keeps its rights; to take them away, use "Gruppe ändern" on the access page instead, which moves them. An API user you replace keeps reading `settings` and `guests` until you click "Recht entziehen" on the access page. What then remains with that person, `view` and view category, shows no data; remove it in ChurchTools.
 
 **Rights the wizard grants** (module `ctradius`; `settings`, `access`, `guests` are the three categories):
 
 | Holder | Rights |
 | --- | --- |
-| Admins | `view`; view category and view data on all three categories; create, edit and delete data on `guests`; edit data on `settings` and `access`; `view group` on the managers group (for its member count) |
+| Admins | `view`; view category and view data on all three categories; create, edit and delete data on `guests`; edit data on `settings`; `view group` on the managers group (for its member count) |
 | WLAN-Verwalter | `view`; view category and view data on `settings` and `guests`; create, edit and delete data on `guests` |
 | API user | `view`; view category and view data on `settings` and `guests` (it keeps the group rights from [Create API user](./setup.md#create-api-user-in-churchtools), which the wizard doesn't touch) |
 | Operator (you) | view category, view data, create, edit and delete data on all three categories, granted to your own person. A super admin holds no module rights by default; the wizard needs them to read and write `settings` and `access`. |
@@ -69,7 +71,11 @@ An installation with the old extension (settings without a `schema`, guests, no 
 
 ### The access page
 
-Einstellungen, then "Zugriff": both groups (name, member count, link to ChurchTools, "Gruppe ändern" for the operator), the API user and the **rights check**. For the operator the check compares the real rights with the table above and lists what is missing, unknown or additional. "Reparieren" only grants what is missing. Rights outside the table get their own button "Recht entziehen"; nothing is ever revoked automatically. A revoke removes one ID per call and is verified by reading back; anything else that vanished meanwhile is restored. "Gruppe ändern" moves the rights to another group and revokes those of the old group the same way.
+Einstellungen, then "Zugriff": both groups (name, member count, link to ChurchTools, "Gruppe ändern" for the operator), the API user and the **rights check**. For the operator the check compares the real rights with the table above and lists what is missing, unknown or additional (additional: reading or writing the data of a category). "Reparieren" only grants what is missing. Rights outside the table get their own button "Recht entziehen"; nothing is ever revoked automatically. A revoke removes one ID per call and is verified by reading back; anything else that vanished meanwhile is restored. "Gruppe ändern" moves the rights to another group and revokes those of the old group the same way.
+
+"Reparieren" asks per recipient first (name, ID, member count, rights), like the wizard's last step. If someone changed the groups or the API user meanwhile, nothing is granted.
+
+**After updating from 1.0.x:** admins no longer need the right to edit `access`, and earlier versions granted it. Let the operator open this page once: the rights check lists it as `ctradius:edit custom data` on `access` for the admin group. First check that both groups and the API user are the right ones, then click "Recht entziehen". Do the same with `ctradius:view custom data` on `settings` or `guests` for anyone you don't expect there, e.g. a former API user.
 
 ![Access page](../extension/docs/images/access-desktop.png)
 
@@ -126,10 +132,11 @@ Below is a complete example configuration for the `ct-guests` module:
   "ct-guests": {
     "cachePath": "/ct-radius/cache/guest-cache.sqlite",
     "maxSnapshotAgeSeconds": 3600,
-    "vlansRequired": false,
+    "rejectAfterSnapshotAgeSeconds": 86400,
+    "vlansRequired": true,
     "allowedVlans": [
-      30,
-      40
+      40,
+      50
     ]
   }
 }
@@ -142,11 +149,13 @@ Below is a complete example configuration for the `ct-guests` module:
 
 -  **maxSnapshotAgeSeconds**: A guest list older than this triggers a reload on the next login; if the reload fails, the old list is kept and an `error` is logged. Optional, default `3600` (60 minutes).
 
+-  **rejectAfterSnapshotAgeSeconds**: The oldest list a login may still use. If the list is older and can't be refreshed, the login is rejected and an `error` names the age and the limit. Optional, default `86400` (24 hours), or `maxSnapshotAgeSeconds` if you set that higher. Must not be below `maxSnapshotAgeSeconds`.
+
 -  **cacheTimeout**, **unknownNameSeconds** (removed after v1.1.0): No longer used. Up to v1.1.0 they were accepted with a warning; since then ct-radius refuses a config that still has them (`- cacheTimeout: removed after v1.1.0 (no longer used); delete it from config.json`). Delete them.
 
 -  **vlansRequired**: Determines whether every guest must have a VLAN assigned. If set to `true`: every guest needs a VLAN ID out of the list of `allowedVlans`; a guest without a VLAN is **rejected**. This is useful in environments where VLAN separation is mandatory for security. If set to `false`: VLAN assignment is optional. A guest may have a VLAN from the list of `allowedVlans` or none at all. Setting `true` together with an empty `allowedVlans` is a configuration error (see below).
 
--  **allowedVlans**: A list of VLAN IDs that guest users are permitted to use. **Any VLAN assigned to a guest must be included in this list**, otherwise the guest is rejected. This restricts guests to a safe subset of your network (e.g., only VLAN 30 and 40). **An empty list means that no VLAN is allowed**: guests must then have no VLAN. It does not mean "no restriction". VLAN `0` is a valid VLAN and works like any other ID.
+-  **allowedVlans**: A list of VLAN IDs that guest users are permitted to use. **Any VLAN assigned to a guest must be included in this list**, otherwise the guest is rejected. This restricts guests to a safe subset of your network (e.g. only VLAN 40 and 50); members should not use the same VLANs. **An empty list means that no VLAN is allowed**: guests must then have no VLAN. It does not mean "no restriction". VLAN `0` is a valid VLAN and works like any other ID.
 
 ## VLAN rules and checks
 
@@ -154,13 +163,26 @@ Below is a complete example configuration for the `ct-guests` module:
 - **Rejects:** a guest whose VLAN breaks a rule (no VLAN while `vlansRequired`, or a VLAN that is not in `allowedVlans`) gets a normal reject, like an expired guest. An `info` line in the log names the guest and the rule.
 - **`null` means no VLAN:** a guest saved with `assignedVlan: null` is treated like a guest without a VLAN.
 - **Warnings at refresh:** whenever the guest list is loaded, ct-radius logs a `warning` for each guest it would reject because of the VLAN rules (e.g. `Guest 'guest-anna' has VLAN 50, which is not in allowedVlans: this guest will be denied`). Expired guests are not warned about. A guest whose password contains characters ct-radius does not accept also gets a warning (naming the guest, never the password), since that guest could not log in.
-- **Faulty records:** a guest record that is invalid is skipped and logged as an `error` (naming the username, or the value ID if there is none); the other guests still load. The refresh fails (the old list is kept) only if the answer is not a list, or if the list has entries but none of them is usable. An empty list is valid.
+- **Guests without a VLAN:** with `vlansRequired: false`, each load of the guest list logs one `info` line naming the unexpired guests without a VLAN (`2 guests without a VLAN (vlansRequired is false): guest-anna, guest-ben`).
+- **Faulty records:** a guest record that is invalid is skipped and logged as an `error` (naming the username, or the value ID if there is none); the other guests still load. The refresh fails (the old list is kept) only if the answer is not a list, or if the list has entries but none of them is usable. An empty list is valid. When none of the entries is usable, guests whose record no longer exists in ChurchTools are still removed from the old list (`removed 2 entries that no longer exist from the old list`).
 
 ## The extension form
 
 The guest form in the ChurchTools extension follows the extension's own VLAN settings (`allowedVlans` and `vlanRequired`):
 
-- The VLAN field is shown only when its `allowedVlans` list is not empty, and is required only when `vlanRequired` is on. A guest without a VLAN is saved without `assignedVlan`.
+- The VLAN field is shown when its `allowedVlans` list is not empty or the guest already has a VLAN, and is required only when `vlanRequired` is on. A guest without a VLAN is saved without `assignedVlan`.
 - The password may only contain the characters ct-radius accepts: letters, digits and the symbols `!@$%&*-_+=?.`. The form names the allowed characters, and generated passwords use only them.
 
+- If somebody else changed or deleted the guest while the form was open, nothing is saved; the form says so and offers to reload the guest.
+- A username another guest has is refused, also when both are saved at the same moment (upper and lower case count as the same, expired and faulty records too). ct-radius ignores every guest whose username exists more than once, so the guest list marks existing duplicates: rename or delete one of them.
+
 **Keep both places in sync:** the VLAN settings exist in ct-radius' `config.json` (`allowedVlans`, `vlansRequired`) and in the extension's settings (`allowedVlans`, `vlanRequired`). They must match. If they don't, the form can create a guest that ct-radius rejects; the refresh warnings above tell you when this happens.
+
+| `vlansRequired` (server) | `vlanRequired` (extension) | Result for a guest without a VLAN |
+| --- | --- | --- |
+| `true` | on | the form doesn't save it; an older one is rejected, and the refresh warns about it |
+| `true` | off | the form saves it, but ct-radius rejects it, and the refresh warns about it: turn `vlanRequired` on |
+| `false` | on | the form doesn't save it; an older one can log in without a VLAN, and the refresh names it |
+| `false` | off | it can log in without a VLAN, and the refresh names it |
+
+In every combination a guest's VLAN must be in the server's `allowedVlans`. A guest that logs in without a VLAN lands in whatever network the access point uses by default. Unless that network is meant for guests, use the first row: both settings on, and only VLANs that members don't use.

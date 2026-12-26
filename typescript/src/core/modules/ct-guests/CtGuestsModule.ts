@@ -6,7 +6,8 @@ import { formatConfigIssues } from "../../configIssues.js";
 import { CtGuestsConfigSchema } from "./CtGuestsConfigSchema.js";
 import type pino from "pino";
 import { SnapshotCache, type SnapshotStatus } from "../../cache/SnapshotCache.js";
-import { loadGuestsSnapshot } from "./loadGuestsSnapshot.js";
+import { rejectAfterMs } from "../../cache/snapshotAge.js";
+import { guestsStillPresent, loadGuestsSnapshot } from "./loadGuestsSnapshot.js";
 import type { GuestUser } from "./GuestUser.js";
 import { GuestUserSchema } from "./GuestUser.js";
 import type { ChurchToolsClientType } from "../../churchtoolsSetup.js";
@@ -61,6 +62,8 @@ export class CtGuestsModule implements AuthModule {
           vlansRequired: this.config.vlansRequired
         }),
         maxAgeMs: this.config.maxSnapshotAgeSeconds * 1000,
+        rejectAfterMs: rejectAfterMs(this.config),
+        keepAfterFailure: guestsStillPresent,
         logger: this.logger
       });
     }

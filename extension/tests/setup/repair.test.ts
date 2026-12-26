@@ -31,11 +31,11 @@ describe('repairChanges', () => {
             { kind: 'unknown', holder: 'admins', roleId: 100, right: 'ctradius:view', category: undefined },
             { kind: 'missing', holder: 'apiUser', right: 'ctradius:view' },
             { kind: 'missing', holder: 'admins', roleId: 100, right: 'ctradius:edit custom data', category: 'settings' },
-            { kind: 'missing', holder: 'admins', roleId: 100, right: 'ctradius:edit custom data', category: 'access' },
+            { kind: 'missing', holder: 'admins', roleId: 100, right: 'ctradius:edit custom data', category: 'guests' },
             { kind: 'missing', holder: 'guestManagers', roleId: 110, right: 'ctradius:edit custom data', category: 'settings' },
         ];
         expect(repairChanges(findings, IDS, NO_API_USER)).toEqual([
-            { domainType: 'group_role', domainId: 100, operation: 'save', authId: auth('ctradius:edit custom data'), dataId: [1, 2] },
+            { domainType: 'group_role', domainId: 100, operation: 'save', authId: auth('ctradius:edit custom data'), dataId: [1, 3] },
         ]);
     });
 });
