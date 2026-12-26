@@ -27,6 +27,11 @@ test('operator walks the wizard to Fertig', async ({ page }) => {
 
     await expect(title).toContainText('Fertig');
     await page.locator('[data-test=finish]').click();
+    // One dialog per recipient: both groups and the API user.
+    for (let i = 1; i <= 3; i++) {
+        await expect(page.getByRole('alertdialog')).toContainText(`(${i} von 3)`);
+        await page.locator('[role=alertdialog] [data-confirm]').click();
+    }
     await expect(page.locator('[data-test=finished]')).toBeVisible();
     await page.locator('[data-test=to-guests]').click();
     await expect(page.locator('[data-test=guest-card]').filter({ hasText: 'gast-k7m2p' })).toBeVisible();

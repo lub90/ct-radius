@@ -55,7 +55,7 @@ function wizardGrants(): NonNullable<FakeCtSeed['grants']> {
     const write = ['create custom data', 'edit custom data', 'delete custom data'];
     const view = ['view custom category', 'view custom data'];
     return [
-        ...group(ADMIN_ROLE, { ...data(view, [1, 2, 3]), ...data(['create custom data', 'delete custom data'], [3]), 'edit custom data': [1, 2, 3] }),
+        ...group(ADMIN_ROLE, { ...data(view, [1, 2, 3]), ...data(['create custom data', 'delete custom data'], [3]), 'edit custom data': [1, 3] }),
         ...group(MANAGER_ROLE, { ...data(view, [1, 3]), ...data(write, [3]) }),
         { domainType: 'person', domainId: API_USER, right: 'view' },
         ...Object.entries(data(view, [1, 3])).map(([right, ids]) => ({ domainType: 'person' as const, domainId: API_USER, right, ids })),
@@ -114,7 +114,7 @@ export function demoSeed(role: DemoRole, now: Date): FakeCtSeed {
         role === 'manager'
             ? { ...NO_RIGHTS, view: true, 'view custom category': [1, 3], 'view custom data': [1, 3], 'create custom data': [3], 'edit custom data': [3], 'delete custom data': [3] }
             : role === 'admin'
-              ? { ...NO_RIGHTS, view: true, 'view custom category': all, 'view custom data': all, 'create custom data': [3], 'edit custom data': all, 'delete custom data': [3] }
+              ? { ...NO_RIGHTS, view: true, 'view custom category': all, 'view custom data': all, 'create custom data': [3], 'edit custom data': [1, 3], 'delete custom data': [3] }
               : role === 'operator'
               ? { ...NO_RIGHTS, view: true, 'create custom category': true, 'view custom category': all, 'view custom data': all, 'create custom data': all, 'edit custom data': all, 'delete custom data': all }
               : { ...NO_RIGHTS, view: true, 'create custom category': true };

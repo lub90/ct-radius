@@ -50,15 +50,17 @@ The operator opens the extension and the wizard starts by itself (later: Einstel
 4. **WLAN-Verwalter-Gruppe**: a new group or an existing one (offered: groups with `create custom data` on `guests`).
 5. **ct-radius-API-Nutzer**: pick the person whose token the ct-radius server uses.
 6. **Gäste & VLANs & Zettel**: the settings; with settings from an earlier version they are prefilled. With the example `config.json`, enter VLANs 40 and 50 here and turn "VLAN ist Pflicht" on: both places have to match (see [the extension form](#the-extension-form)).
-7. **Fertig**: grants the rights below (only grants, nothing is ever revoked), runs the rights check and writes the settings with the new schema last.
+7. **Fertig**: asks once per recipient (both groups and the API user), naming it with ID, member count and every right it gets. After you have confirmed all of them it grants the rights below (only grants, nothing is ever revoked), runs the rights check and writes the settings with the new schema last.
 
 ![Wizard, step 2](../extension/docs/images/setup-categories-desktop.png)
+
+**Running it again** shows steps 3 to 5 with the stored groups and person already chosen; confirm or change them. Confirming changes nothing. A group you replace here keeps its rights; to take them away, use "Gruppe ändern" on the access page instead, which moves them. An API user you replace keeps reading `settings` and `guests` until you click "Recht entziehen" on the access page. What then remains with that person, `view` and view category, shows no data; remove it in ChurchTools.
 
 **Rights the wizard grants** (module `ctradius`; `settings`, `access`, `guests` are the three categories):
 
 | Holder | Rights |
 | --- | --- |
-| Admins | `view`; view category and view data on all three categories; create, edit and delete data on `guests`; edit data on `settings` and `access`; `view group` on the managers group (for its member count) |
+| Admins | `view`; view category and view data on all three categories; create, edit and delete data on `guests`; edit data on `settings`; `view group` on the managers group (for its member count) |
 | WLAN-Verwalter | `view`; view category and view data on `settings` and `guests`; create, edit and delete data on `guests` |
 | API user | `view`; view category and view data on `settings` and `guests` (it keeps the group rights from [Create API user](./setup.md#create-api-user-in-churchtools), which the wizard doesn't touch) |
 | Operator (you) | view category, view data, create, edit and delete data on all three categories, granted to your own person. A super admin holds no module rights by default; the wizard needs them to read and write `settings` and `access`. |
@@ -69,7 +71,11 @@ An installation with the old extension (settings without a `schema`, guests, no 
 
 ### The access page
 
-Einstellungen, then "Zugriff": both groups (name, member count, link to ChurchTools, "Gruppe ändern" for the operator), the API user and the **rights check**. For the operator the check compares the real rights with the table above and lists what is missing, unknown or additional. "Reparieren" only grants what is missing. Rights outside the table get their own button "Recht entziehen"; nothing is ever revoked automatically. A revoke removes one ID per call and is verified by reading back; anything else that vanished meanwhile is restored. "Gruppe ändern" moves the rights to another group and revokes those of the old group the same way.
+Einstellungen, then "Zugriff": both groups (name, member count, link to ChurchTools, "Gruppe ändern" for the operator), the API user and the **rights check**. For the operator the check compares the real rights with the table above and lists what is missing, unknown or additional (additional: reading or writing the data of a category). "Reparieren" only grants what is missing. Rights outside the table get their own button "Recht entziehen"; nothing is ever revoked automatically. A revoke removes one ID per call and is verified by reading back; anything else that vanished meanwhile is restored. "Gruppe ändern" moves the rights to another group and revokes those of the old group the same way.
+
+"Reparieren" asks per recipient first (name, ID, member count, rights), like the wizard's last step. If someone changed the groups or the API user meanwhile, nothing is granted.
+
+**After updating from 1.0.x:** admins no longer need the right to edit `access`, and earlier versions granted it. Let the operator open this page once: the rights check lists it as `ctradius:edit custom data` on `access` for the admin group. First check that both groups and the API user are the right ones, then click "Recht entziehen". Do the same with `ctradius:view custom data` on `settings` or `guests` for anyone you don't expect there, e.g. a former API user.
 
 ![Access page](../extension/docs/images/access-desktop.png)
 

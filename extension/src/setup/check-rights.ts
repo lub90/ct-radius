@@ -84,10 +84,10 @@ export interface RightsInput {
 
 const MODULE = 'ctradius';
 const WRITE_KEYS = ['create custom data', 'edit custom data', 'delete custom data'] as const;
-/** The rights whose holders outside the table are reported (spec 8.6): writing any category, and reading `access`. */
+/** The rights whose holders outside the table are reported (spec 8.6): reading and writing the data of any category. */
 export const EXTRA_RIGHTS: readonly { key: string; category: CategoryName }[] = [
     ...WRITE_KEYS.flatMap((key) => CATEGORY_NAMES.map((category) => ({ key, category }))),
-    { key: 'view custom data', category: 'access' },
+    ...CATEGORY_NAMES.map((category) => ({ key: 'view custom data', category })),
 ];
 
 /** One right of the table on one data ID (or a flag), for one holder. */
@@ -253,10 +253,12 @@ function extraFindings(input: RightsInput): RightsFinding[] {
                 continue;
             }
             if (entitled(input, d, key, category)) continue;
-            // The operator's own rights (O1) aren't reported: neither their person grant nor a role only they hold.
+            // The operator's own rights (O1) aren't reported: neither their person grant nor a role only they hold,
+            // except on the table's groups: whoever joins those later would get the right too.
             if (d.domainType === 'person' && operators.has(d.domainId)) continue;
             const persons = via.get(k)?.persons;
-            if (persons && persons.size > 0 && [...persons].every((p) => operators.has(p))) continue;
+            const tableGroup = [input.groups.admins.groupId, input.groups.guestManagers.groupId].includes(d.groupId ?? -1);
+            if (!tableGroup && persons && persons.size > 0 && [...persons].every((p) => operators.has(p))) continue;
             const revoke = revokeOf(input, d, key, authId, categoryId);
             // A revoke of "all categories" (-1) is one finding for all of them (no category): one button, one change.
             if (revoke?.dataId?.[0] === -1) {

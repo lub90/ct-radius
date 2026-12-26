@@ -4,7 +4,7 @@
  * The setup and migration wizard (spec 8.5): reads what ChurchTools has (`loadFacts`), asks the planner for the next
  * step and shows its page. Every page writes its result to ChurchTools before the next one starts (step 6 only into
  * the session; step 7 writes `settings` last), then the facts are read again, so a reload or a second tab is the
- * normal path. Re-running it on a set-up installation skips what is in place and starts at step 6, prefilled.
+ * normal path. Re-running it on a set-up installation starts at step 3 and shows every step prefilled.
  * Guests are never read or written here. The session lives only in this component and is dropped with it.
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue';
@@ -65,6 +65,12 @@ function noteCreated(object: CreatedObject): void {
 
 function adminsChosen(groupId: number): void {
     session.admins = { groupId };
+}
+
+/** Steps 3 to 5: confirmed in this run; the facts then show what the page wrote. */
+function confirmed(id: keyof SetupSession['confirmed']): void {
+    session.confirmed[id] = true;
+    void refresh();
 }
 
 function settingsDone(draft: SettingsDraft): void {
@@ -161,12 +167,13 @@ onBeforeUnmount(() => (alive = false));
                 :recheck="recheck"
                 @created="noteCreated"
                 @admins="adminsChosen"
-                @done="refresh"
+                @done="confirmed(step)"
             />
             <ApiUserPage
                 v-else-if="step === 'apiUser'"
+                :facts="facts"
                 :recheck="recheck"
-                @done="refresh"
+                @done="confirmed('apiUser')"
             />
             <SettingsPage
                 v-else-if="step === 'settings'"
