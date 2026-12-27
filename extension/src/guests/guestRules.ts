@@ -1,7 +1,8 @@
 import {
     SYMBOLS,
     getInvalidChars,
-    isAllowedString
+    isAllowedString,
+    usernameProblem
 } from "../../../typescript/src/types/isAllowedString";
 import type { LegacySettings } from "../model/schemas";
 /** What the guest rules read of the settings (`Settings` and the legacy value both fit). */
@@ -101,6 +102,22 @@ export function allowedSpecialChars(settings: RuleSettings): string {
     const kept = [...configured].filter(c => SYMBOLS.includes(c)).join("");
     return kept.length > 0 ? kept : SYMBOLS;
 }
+
+/** The rule for usernames, shared with the server. */
+export { usernameProblem };
+
+/** A message key with its values (keys below `username.`), for a username or a prefix that can't work. */
+export function usernameMessage(username: string, space: string): { key: string; params: Record<string, string> } | null {
+    const problem = usernameProblem(username);
+    if (problem === null) return null;
+    if (problem.kind !== "chars") return { key: `username.${problem.kind}`, params: {} };
+    const visible = problem.chars.filter((c) => !/[\s\p{Cc}\p{Cf}]/u.test(c));
+    const chars = [...(visible.length < problem.chars.length ? [space] : []), ...visible].join(" ");
+    return { key: "username.chars", params: { chars } };
+}
+
+/** The same for the prefix: with a letter after it, as every username goes on after the prefix. */
+export const prefixMessage = (prefix: string, space: string) => usernameMessage(`${prefix.trim()}x`, space);
 
 export function passwordProblems(password: string, settings: RuleSettings): string[] {
     const problems: string[] = [];

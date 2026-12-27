@@ -172,3 +172,22 @@ describe('VLANs', () => {
         expect(wrapper.find('[data-test=save]').attributes('disabled')).toBeDefined();
     });
 });
+
+describe('Gäste: the prefix', () => {
+    it.each([
+        ['guest ', null], // trimmed when saved
+        ['gäste.', null],
+        ['my guest-', 'Leerzeichen'],
+        ['guest#', '#'],
+        ['guest..', 'Zwei Punkte hintereinander'],
+        ['guest@', 'Nach einem @ muss eine Domain folgen'],
+    ])('%j', async (prefix, message) => {
+        const { wrapper, store } = await setup(GuestSettingsView);
+        await wrapper.find('[data-test=prefix]').setValue(prefix);
+        if (message) expect(wrapper.text()).toContain(message);
+        await submit(wrapper);
+        const read = await store.readSettings();
+        if (read.state !== 'ok') throw new Error(read.state);
+        expect(read.value.usernamePrefix).toBe(message ? 'guest-' : prefix.trim());
+    });
+});

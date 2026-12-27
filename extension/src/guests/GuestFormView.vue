@@ -17,6 +17,7 @@ import {
     passwordProblems,
     toLocalInput,
     toSavedGuest,
+    usernameMessage,
     vlanField,
 } from './guestRules';
 import { saveGuest, type OpenedGuest, type SaveGuestResult } from './saveGuest';
@@ -129,10 +130,14 @@ const problems = computed(() => (settings.value ? passwordProblems(password.valu
 const takenBy = ref<string | null>(null);
 watch(username, () => (takenBy.value = null));
 
+/** The whole username as it is saved. */
+const fullUsername = computed(() => ((prefixed.value ? (settings.value?.usernamePrefix ?? '') : '') + username.value).trim());
 const usernameError = computed(() => {
     const min = settings.value?.usernameLength ?? 1;
     if (username.value.trim() === '') return t('guestForm.required');
     if (username.value.length < min) return t('guestForm.usernameShort', { n: min });
+    const problem = usernameMessage(fullUsername.value, t('guestForm.space'));
+    if (problem) return t(problem.key, problem.params);
     return takenBy.value === null ? '' : t('guestForm.usernameTaken', { name: takenBy.value });
 });
 const passwordError = computed(() => {
@@ -180,7 +185,7 @@ async function save(): Promise<void> {
     saving.value = true;
     try {
         const record = toSavedGuest({
-            username: (prefixed.value ? s.usernamePrefix : '') + username.value,
+            username: fullUsername.value,
             password: password.value,
             valid: { from: from.value, to: permanent.value ? null : to.value },
             assignedVlan: vlan.value,

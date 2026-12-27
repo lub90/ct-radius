@@ -101,6 +101,8 @@ Note: FreeRADIUS caches a successful answer per username for 15 minutes (see the
 
 ct-radius asks its modules in the order of `modules` in `config.json`, and `ct-groups` comes first. ct-groups knows the members of the configured groups (`wifiAccessGroups` and the groups in `vlanMapping`); a ChurchTools person in none of these groups is unknown to it, so the name reaches ct-guests. **A guest whose username equals the username of a member of a configured group can't log in**: that member's entry answers first, with the member's password. Keep the username prefix in the extension's settings (Einstellungen, Gäste) so that guest names never look like ChurchTools usernames, and don't create a guest under a member's username by hand. Usernames are compared trimmed and in lower case.
 
+**Some usernames can never log in**: FreeRADIUS rejects a space, two dots in a row, a dot at the end and an `@` that isn't followed by a domain, without a line in `authorize.log`; `"` and `\` arrive changed; and `#` separates a requested VLAN (`vlanSeparator`). The extension's form refuses such names, and each refresh logs a `warning` for an existing guest that has one. Umlauts and all other characters work. If your `vlanSeparator` is another character, don't use that one either.
+
 ## How long changes take
 
 The guest list is reloaded every 15 minutes by the refresh job; a login never loads it for a name it doesn't know, and a known guest is answered from the list (run `sudo ./refresh-now.sh` in the container's folder to load it at once, see [How the data is loaded](ct-groups.md#how-the-data-is-loaded)). Guest validity (`valid.from`/`valid.to`) is checked at every login. For guests this means:

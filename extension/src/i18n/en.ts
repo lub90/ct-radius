@@ -59,6 +59,11 @@ const en: Messages<typeof de> = {
         deleteCancel: 'Cancel',
         footer: 'A deleted guest can still connect for up to 30 minutes.',
     },
+    username: {
+        chars: 'These characters don’t work when logging in: {chars}',
+        dots: 'Two dots in a row or a dot at the end don’t work when logging in.',
+        at: `An {'@'} must be followed by a domain, for example "name{'@'}example.org". Otherwise the login doesn’t work.`,
+    },
     guestForm: {
         titleNew: 'Create guest',
         titleEdit: 'Edit guest',

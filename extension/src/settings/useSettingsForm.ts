@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch, type ComputedRef, 
 import { useI18n } from 'vue-i18n';
 import { z } from 'zod';
 import { useServices } from '@/app/services';
+import { prefixMessage } from '@/guests/guestRules';
 import { useAppStateHandle } from '@/app/useAppState';
 import type { Settings } from '@/model/schemas';
 import { ConflictError } from '@/store/repository';
@@ -35,7 +36,7 @@ const blank = (s: string | undefined): boolean => s === undefined || s.trim() ==
  * `fields` a page edits. Shared with the setup wizard's step 6. The default VLAN must be in a non-empty list (an empty
  * list means "no VLAN", docs/ct-guests.md), and an empty list can't be required.
  */
-export function settingsErrors(f: Partial<Settings>, fields: readonly (keyof Settings)[], t: (key: string) => string): Record<string, string> {
+export function settingsErrors(f: Partial<Settings>, fields: readonly (keyof Settings)[], t: (key: string, params?: Record<string, string>) => string): Record<string, string> {
     const out: Record<string, string> = {};
     const has = (k: keyof Settings): boolean => fields.includes(k);
     const check = (path: string, schema: z.ZodType, value: unknown): void => {
@@ -47,6 +48,10 @@ export function settingsErrors(f: Partial<Settings>, fields: readonly (keyof Set
     if (has('usernameLength')) check('usernameLength', length, f.usernameLength);
     if (has('passwordLength')) check('passwordLength', length, f.passwordLength);
     if (has('usernamePrefix')) check('usernamePrefix', text(t('settings.errPrefix')), f.usernamePrefix);
+    if (has('usernamePrefix') && !out.usernamePrefix) {
+        const problem = prefixMessage(f.usernamePrefix ?? '', t('guestForm.space'));
+        if (problem) out.usernamePrefix = t(problem.key, problem.params);
+    }
     if (has('guestSSID')) check('guestSSID', text(t('settings.errSsid')), f.guestSSID);
     if (has('allowedVlans') && f.allowedVlans) {
         const seen = new Set<number>();

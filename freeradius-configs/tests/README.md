@@ -43,6 +43,7 @@ Exit code 0 and `All 12 real scenarios passed.` prove that:
 9. with ChurchTools down and an old snapshot, a member is accepted and an `ERROR` line is logged
 10. with the backend down the login is rejected; 11. after `dist/index.js refresh` a login needs no `/persons` call
 12. with ChurchTools down, an unknown guest name is rejected without trying ChurchTools (no error line), and the refresh job fails (its error output is searched too)
+14. guests with unusual usernames (umlaut, space, `#`, `@`, dots) get in exactly when `usernameProblem`, the rule of the extension's form, accepts the name
 
 After each scenario the run checks that ct-radius itself ran (its runs and its own log lines). After
 all of them: every ct-radius run took less than 8 s (the slowest is printed), and no secret value and no

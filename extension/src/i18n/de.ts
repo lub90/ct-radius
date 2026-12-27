@@ -55,6 +55,11 @@ export default {
         deleteCancel: 'Abbrechen',
         footer: 'Ein gelöschter Gast kann sich noch bis zu 30 Minuten verbinden.',
     },
+    username: {
+        chars: 'Diese Zeichen funktionieren bei der Anmeldung nicht: {chars}',
+        dots: 'Zwei Punkte hintereinander oder ein Punkt am Ende funktionieren bei der Anmeldung nicht.',
+        at: `Nach einem {'@'} muss eine Domain folgen, zum Beispiel „name{'@'}example.org“. Sonst funktioniert die Anmeldung nicht.`,
+    },
     guestForm: {
         titleNew: 'Gast anlegen',
         titleEdit: 'Gast bearbeiten',
