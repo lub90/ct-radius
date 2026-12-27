@@ -268,6 +268,13 @@ echo "OK   3  unknown user rejected"
 login "$(user guestValid)" "$(secret guestPassword1)"; check_login 4 SUCCESS "$GUEST_VLAN"
 echo "OK   4  guest accepted with VLAN $GUEST_VLAN"
 OUT=""
+# radius.log has one line with the result of each login
+for line in "accepted:$(user anna)" "rejected (wrong password):$(user anna)" \
+  "rejected (refused by ct-radius, see authorize.log):$(user unknown)" "accepted:$(user guestValid)"; do
+  n="$(root_cat radius.log | grep -F " : Auth: Login ${line%%:*}: device " | grep -c ", user ${line##*:}\$")"
+  [ "$n" -eq 1 ] || fail 4 "radius.log has $n lines '${line%%:*}' for ${line##*:}, expected 1"
+done
+[ "$(root_sh 'stat -c "%a %g" "$1"' _ "$OP/radius.log")" = "660 $SVC_UID" ] || fail 4 "the mode or group of radius.log changed"
 
 # Check 5: accounting from an access point gets its answer, and FreeRADIUS writes no accounting files (they would grow
 #    without rotation). radclient runs in the server container (host network); the secret goes through a file.

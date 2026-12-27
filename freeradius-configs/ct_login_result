@@ -1,0 +1,27 @@
+# CtRADIUS: the final result of a login, one line in radius.log (module ct_login_log).
+# The inner tunnel logs its own result, because many devices stop after a wrong password and the outer reject never
+# comes. The outer server logs only what the tunnel didn't: a login that ended before it (e.g. a device that refuses the
+# certificate) or without it. Ct-Login-Reason: why a login is rejected, set right before the reject.
+
+# In inner-tunnel, after the decision. Ct-Login-Result must be set.
+ct_login_log_inner {
+    update control {
+        &Ct-Login-Device := "%{%{outer.request:Calling-Station-Id}:-unknown}"
+        &Ct-Login-Ap := "%{outer.request:Packet-Src-IP-Address} (%{%{outer.request:Called-Station-Id}:-unknown})"
+    }
+    ct_login_log
+    update outer.session-state {
+        &Ct-Login-Logged := 1
+    }
+}
+
+# In default, after the decision. Ct-Login-Result must be set.
+ct_login_log_outer {
+    if (!&session-state:Ct-Login-Logged) {
+        update control {
+            &Ct-Login-Device := "%{%{Calling-Station-Id}:-unknown}"
+            &Ct-Login-Ap := "%{Packet-Src-IP-Address} (%{%{Called-Station-Id}:-unknown})"
+        }
+        ct_login_log
+    }
+}

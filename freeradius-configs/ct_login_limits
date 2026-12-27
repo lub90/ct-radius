@@ -34,9 +34,15 @@ ct_login_read_counters {
 ct_login_check_limits {
     ct_login_read_counters
     if (&control:Ct-Fail-Device && &control:Ct-Fail-Device >= 5) {
+        update control {
+            &Ct-Login-Reason := "pause after too many failed logins"
+        }
         reject
     }
     if (!&control:Ct-Known-Device && &control:Ct-Fail-Name && &control:Ct-Fail-Name >= 20) {
+        update control {
+            &Ct-Login-Reason := "pause after too many failed logins"
+        }
         reject
     }
 }

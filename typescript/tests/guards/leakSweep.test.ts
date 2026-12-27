@@ -420,21 +420,47 @@ describe("shipped FreeRADIUS configs, Docker files and scripts", () => {
     String.raw`RUN sed -i -E 's/^(\s*max_servers = )[0-9]+$/\18/' /etc/freeradius/3.0/radiusd.conf` + " \\",
     String.raw`    && grep -qE '^\s*max_servers = 8$' /etc/freeradius/3.0/radiusd.conf`
   ];
-  const radiusConfigs = ["default", "inner-tunnel", "eap", "ct_answer_cache", "ct_login_counters", "ct_login_limits"].map((f) => `freeradius-configs/${f}`);
+  const radiusConfigs = ["default", "inner-tunnel", "eap", "ct_answer_cache", "ct_login_counters", "ct_login_limits", "ct_login_log", "ct_login_result"].map((f) => `freeradius-configs/${f}`);
   const scripts = [...tracked("setup"), ...tracked("docker"), ...tracked("scripts")].filter((f) => f.endsWith(".sh"));
   const dockerfiles = tracked("docker").filter((f) => path.basename(f) === "Dockerfile");
   const code = (text: string) => text.split("\n").map((l) => l.replace(/#.*$/, ""));
 
+  const LOGIN_LOG = "freeradius-configs/ct_login_log";
+
+  it("the line per login holds only the result, the device, the access point and the username", () => {
+    const expansions = (text: string) => [...text.matchAll(/%\{(?!%)([^{}:]+(?::[A-Z][^{}:]*)?)/g)].map((m) => m[1]);
+    const log = code(read(LOGIN_LOG)).join("\n");
+    expect(log.match(/\blinelog\b/g)).toHaveLength(1);
+    expect(log.match(/^\s*(format|messages|reference)\b.*/gm)).toEqual([
+      '    format = "%t : Auth: Login %{control:Ct-Login-Result}: device %{control:Ct-Login-Device}, access point %{control:Ct-Login-Ap}, user %{User-Name}"'
+    ]);
+    // What the configs put into these attributes
+    const allowed = [
+      "control:Ct-Login-Reason", "outer.request:Calling-Station-Id", "outer.request:Called-Station-Id",
+      "outer.request:Packet-Src-IP-Address", "Calling-Station-Id", "Called-Station-Id", "Packet-Src-IP-Address"
+    ];
+    let assignments = 0;
+    for (const f of radiusConfigs) {
+      for (const line of code(read(f)).filter((l) => /&Ct-Login-(Result|Reason|Device|Ap)\b/.test(l) && !/!\* ANY/.test(l))) {
+        assignments++;
+        expect(line, f).toMatch(/&Ct-Login-\w+ := "[^"`]*"\s*$/);
+        for (const x of expansions(line)) expect(allowed, `${f}: ${line.trim()}`).toContain(x);
+      }
+    }
+    expect(assignments).toBeGreaterThan(10);
+  });
+
   it("switch on no password logging", () => {
     expect(scripts.length).toBeGreaterThan(3);
-    // FreeRADIUS: no auth_goodpass/auth_badpass, no linelog, no xlat of a password; detail only for accounting
+    // FreeRADIUS: no auth_goodpass/auth_badpass, linelog only for the line per login, no xlat of a password; detail only for accounting
     for (const f of radiusConfigs) {
       const lines = code(read(f));
       const stack: string[] = [];
       lines.forEach((line, i) => {
         const where = `${f}:${i + 1}`;
-        expect(line, where).not.toMatch(/auth_(goodpass|badpass)|\blinelog\b/);
-        expect(line, where).not.toMatch(/%\{[^}]*(Cleartext-Password|NT-Password|User-Password|MS-CHAP-Password)/i);
+        expect(line, where).not.toMatch(/auth_(goodpass|badpass)/);
+        if (f !== LOGIN_LOG) expect(line, where).not.toMatch(/\blinelog\b/);
+        expect(line, where).not.toMatch(/%\{[^}]*(Cleartext-Password|NT-Password|User-Password|MS-CHAP|CHAP-|EAP-Message)/i);
         if (/^\s*detail\s*$/.test(line)) expect(stack, `${where}: detail outside accounting`).toContain("accounting");
         for (const m of line.matchAll(/([A-Za-z][\w.-]*)?\s*\{|\}/g)) {
           if (m[0] === "}") stack.pop();

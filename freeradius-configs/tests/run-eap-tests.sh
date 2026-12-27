@@ -2,7 +2,7 @@
 # Runs FreeRADIUS locally with the real freeradius-configs and checks the login scenarios with
 # eapol_test (PEAP / MSCHAPv2). Never contacts ChurchTools or any backend.
 #
-#   run-eap-tests.sh          32 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
+#   run-eap-tests.sh          35 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
 #   run-eap-tests.sh --real   13 scenarios against the real, freshly built ct-radius (typescript/dist) and local
 #                             fakes of ChurchTools and the ct-pass-store backend (typescript/tests/e2e/fakeServices.ts),
 #                             then the exec time limit and the secret-in-log guard
@@ -41,6 +41,7 @@ sed -i -E \
   -e 's|^(\s*)group = freerad|\1#group = freerad|' \
   "$RADDB/radiusd.conf"
 mkdir -p "$CACHE/log" "$CACHE/run"
+LOGIN_LOG="$CACHE/log/radius.log"; rm -f "$LOGIN_LOG" # only the line per login: the server itself logs to server.log
 rm -f "$RADDB"/mods-enabled/* "$RADDB"/sites-enabled/*
 for m in always attr_filter chap date detail detail.log digest dynamic_clients echo exec expiration expr files linelog logintime mschap ntlm_auth pap passwd preprocess radutmp realm replicate soh sradutmp totp unix unpack utf8; do
   ln -s "../mods-available/$m" "$RADDB/mods-enabled/$m"
@@ -54,6 +55,8 @@ if [ -f "$REPO/freeradius-configs/ct_answer_cache" ]; then
 fi
 cp "$REPO/freeradius-configs/ct_login_counters" "$RADDB/mods-enabled/ct_login_counters"
 cp "$REPO/freeradius-configs/ct_login_limits" "$RADDB/policy.d/ct_login_limits"
+cp "$REPO/freeradius-configs/ct_login_log" "$RADDB/mods-enabled/ct_login_log"
+cp "$REPO/freeradius-configs/ct_login_result" "$RADDB/policy.d/ct_login_result"
 # No waiting time for each reject
 sed -i -E 's/^(\s*reject_delay = )1$/\10/' "$RADDB/radiusd.conf"
 # The same change of radiusd.conf as in docker/Dockerfile
@@ -173,6 +176,15 @@ fail() {
   exit 1
 }
 
+# The new lines of radius.log since line $1 for user $2, only "accepted" or "rejected (<reason>)" of each
+login_results() { tail -n +"$(($1 + 1))" "$LOGIN_LOG" 2>/dev/null | sed -nE "s/^.* : Auth: Login (accepted|rejected \\([^)]*\\)): device [^,]*, access point 127\\.0\\.0\\.1 \\([^)]*\\), user $2\$/\\1/p"; }
+login_lines() { if [ -f "$LOGIN_LOG" ]; then wc -l < "$LOGIN_LOG"; else echo 0; fi; }
+# $1 nr, $2 lines before the login, $3 user, $4 the one result expected: a login writes exactly one line
+check_log() {
+  local got; got="$(login_results "$2" "$3")"
+  [ "$got" = "$4" ] || fail "$1" "radius.log: expected one line '$4' for '$3', got '${got:-none}'"
+}
+
 if [ "$MODE" = fake ]; then
   # $1 nr, $2 mode, $3 stored pw, $4 client pw, $5 SUCCESS|FAILURE, $6 expected calls, $7 vlan (or "-"), $8 sleep seconds
   scenario() {
@@ -180,8 +192,15 @@ if [ "$MODE" = fake ]; then
     [ "$wait" -gt 0 ] && sleep "$wait"
     echo "$mode" > "$CACHE/mode"; printf '%s' "$stored" > "$CACHE/pw"
     : > "$CACHE/calls.log"
+    local lines result; lines="$(login_lines)"
     login alice "$client"
     check_login "$nr" "$expect" "$vlan"
+    case "$expect $mode" in
+      SUCCESS*) result=accepted ;;
+      *reject|*error) result='rejected (ct-radius failed, see authorize.log)' ;; # no Ct-Rejected: a technical failure
+      *) if [ "$stored" = "$client" ]; then result="rejected (the guest's end date has passed)"; else result='rejected (wrong password)'; fi ;;
+    esac
+    check_log "$nr" "$lines" alice "$result"
     local n; n="$(wc -l < "$CACHE/calls.log")"
     [ "$n" -eq "$calls" ] || fail "$nr" "expected calls=$calls, got calls=$n"
     printf 'OK   %2s  %-8s %-7s calls=%s vlan=%s\n' "$nr" "$mode" "$expect" "$n" "$vlan"
@@ -251,6 +270,7 @@ if [ "$MODE" = fake ]; then
   attempt() {
     local before got name="${5:-$NAME}"; before="$(calls)"
     login "$name" "$1" -M "$4"
+    echo "$2" >> "$CACHE/attempts/$name"
     got="$(grep -xE 'SUCCESS|FAILURE' <<<"$OUT" | tail -1)"
     [ "$got" = "$2" ] || fail "$NR" "$name $4: expected $2, got '${got:-none}'"
     [ "$2" = SUCCESS ] || grep -q 'RADIUS message: code=3 ' <<<"$OUT" || fail "$NR" "$name $4: no Access-Reject arrived"
@@ -372,7 +392,23 @@ if [ "$MODE" = fake ]; then
     NR=31; passed "failed logins at the same time are counted"
     NR=32; passed "at most 8 ct-radius runs at the same time (16 logins at once: $most)"
   }
-  rm -rf "${CACHE:?}/users"
+  # The other rejects
+  user_log() { # $1 nr, $2 user, $3 expected result, $4 what it shows; the login never runs ct-radius
+    local lines; lines="$(login_lines)"; : > "$CACHE/calls.log"
+    login "$2" "$P1"; check_login "$1" FAILURE -
+    check_log "$1" "$lines" "$4" "$3"
+    [ -s "$CACHE/calls.log" ] && fail "$1" "ct-radius ran"
+    printf 'OK   %2s  %s\n' "$1" "$5"
+  }
+  user_log 33 'al ice' 'rejected (malformed username)' 'al ice' "a malformed username is logged, ct-radius doesn't run"
+  # The device refuses the certificate: its username is never sent, the line has the outer one
+  EAP_CA="$CACHE/other-ca.pem"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=other-ca" -keyout /dev/null -out "$EAP_CA" 2>/dev/null
+  user_log 34 alice 'rejected (ended before the password check, e.g. the device refuses the certificate)' anonymous "a login that ends before the password check is logged"
+  EAP_CA="$CERTS/ca.pem"
+
+  rm -rf "${CACHE:?}/users" "$CACHE/attempts"; mkdir -p "$CACHE/attempts"
+  LIMIT_LINES="$(login_lines)"
   PIDS=()
   for s in limit_device limit_name limit_errors limit_rejected limit_spellings limit_no_device limit_other_names; do
     (trap - EXIT; "$s") & PIDS+=($!)
@@ -381,7 +417,18 @@ if [ "$MODE" = fake ]; then
   for p in "${PIDS[@]}"; do wait "$p" || failed=1; done
   [ "$failed" -eq 0 ] || exit 1
   limit_parallel # alone: it needs all threads
-  echo "All 32 scenarios passed."
+  # 35: every login of the limit scenarios has exactly one line, with its result; a pause is named
+  for f in "$CACHE"/attempts/*; do
+    name="$(basename "$f")"
+    want="$(sed 's/SUCCESS/accepted/; s/FAILURE/rejected/' "$f" | sort | uniq -c)"
+    got="$(login_results "$LIMIT_LINES" "$name" | sed 's/ (.*//' | sort | uniq -c)"
+    [ "$got" = "$want" ] || fail 35 "radius.log for '$name': expected $(tr '\n' ' ' <<<"$want"), got $(tr '\n' ' ' <<<"$got")"
+  done
+  [ "$(login_results "$LIMIT_LINES" BOB)" = 'rejected (pause after too many failed logins)' ] || fail 35 "the pause of BOB is not named"
+  login_results "$LIMIT_LINES" carol | grep -qxF 'rejected (pause after too many failed logins)' || fail 35 "the pause of the name carol is not named"
+  [ "$(login_results "$LIMIT_LINES" erik | sort | uniq -c | awk '{print $1}' | tr '\n' ' ')" = '1 5 ' ] || fail 35 "erik: expected 5 refused by ct-radius and 1 pause"
+  echo "OK   35  each of the $(cat "$CACHE"/attempts/* | wc -l) logins of the limit scenarios has one line in radius.log"
+  echo "All 35 scenarios passed."
   exit 0
 fi
 
@@ -404,7 +451,7 @@ secret() { jget "$RUN/sentinels.json" "secrets.$1"; }
 user() { jget "$RUN/seed.json" "users.$1.username"; }
 
 SC_LOG=0; SC_EXEC=0
-begin() { SC_LOG="$(wc -l < "$RUN/authorize.log")"; SC_EXEC="$(wc -l < "$RUN/exec-times.log")"; }
+begin() { SC_LINES="$(login_lines)"; SC_LOG="$(wc -l < "$RUN/authorize.log")"; SC_EXEC="$(wc -l < "$RUN/exec-times.log")"; }
 new_log() { tail -n +"$((SC_LOG + 1))" "$RUN/authorize.log"; }
 # $1 nr, $2 expected ct-radius runs, $3 summary. Every ct-radius run writes at least one line to its log
 # (the answer it forwarded, or the error): fewer new lines than runs means something else answered.
@@ -444,6 +491,7 @@ begin; login "$BEN" "$PW_BEN"; check_login 2 SUCCESS -
 finish 2 1 "member without VLAN accepted, no Tunnel attributes"
 
 begin; login "$ANNA" 'WrongPassword1!'; check_login 3 FAILURE -
+check_log 3 "$SC_LINES" "$ANNA" 'rejected (wrong password)'
 finish 3 1 "wrong password rejected"
 
 begin; login "$G1" "$PW_G1"; check_login 4 SUCCESS "$GUEST_VLAN"; check_session 4 3000 3600
@@ -461,6 +509,7 @@ after="$(ct_calls)"
 finish 5 3 "unknown user and unknown guest rejected, no ChurchTools request"
 
 begin; login "$G2" "$PW_G2"; check_login 6 FAILURE -
+check_log 6 "$SC_LINES" "$G2" 'rejected (refused by ct-radius, see authorize.log)'
 finish 6 1 "expired guest rejected"
 
 begin; login "$G3" "$PW_G3"; check_login 7 FAILURE -
@@ -474,6 +523,7 @@ login "$ANNA" "$PW_ANNA"; check_login 8 SUCCESS "$MEMBER_VLAN"
 [ "$(grep -c '^start ' "$RUN/exec-times.log")" -eq "$runs_before" ] || fail 8 "the repeat login was not served from FreeRADIUS' cache"
 ctl POST /set-password "{\"personId\":$ANNA_ID,\"password\":\"$PW_ANNA_NEW\"}" > /dev/null
 login "$ANNA" "$PW_ANNA_NEW"; check_login 8 SUCCESS "$MEMBER_VLAN"
+[ "$(login_results "$SC_LINES" "$ANNA" | uniq -c | xargs)" = '3 accepted' ] || fail 8 "radius.log lacks a line per login, also from the cache"
 finish 8 2 "changed password accepted after the cache retry"
 
 # 9: wait until the snapshot is older than maxSnapshotAgeSeconds, so the login tries a refresh
@@ -487,6 +537,7 @@ finish 9 1 "ChurchTools down, old snapshot used: accepted, error logged"
 ctl POST /down '{"service":"backend","down":true}' > /dev/null
 begin; login "$ANNA" "$PW_ANNA_NEW"; check_login 10 FAILURE -
 ctl POST /down '{"service":"backend","down":false}' > /dev/null
+check_log 10 "$SC_LINES" "$ANNA" 'rejected (ct-radius failed, see authorize.log)'
 finish 10 1 "backend down: rejected"
 [ "$LAST_SLOWEST" -lt "$EXEC_LIMIT_MS" ] || fail 10 "the run took ${LAST_SLOWEST} ms (limit $EXEC_LIMIT_MS ms)"
 
@@ -554,7 +605,8 @@ while IFS= read -r -d '' file; do
       echo "FAIL secret-in-log: sentinel '$name' found in ${file#"$REPO"/}"; hits=1
     fi
   done <<<"$SENTINELS"
-done < <(find "$RUN" "$CACHE/server.log" -type f -print0)
+done < <(find "$RUN" "$CACHE/server.log" "$LOGIN_LOG" -type f -print0)
+[ -s "$LOGIN_LOG" ] || { echo "FAIL secret-in-log: no line per login in radius.log, the guard would not see it"; exit 1; }
 # The snapshots are files only their owner may read: the guest snapshot holds the guest passwords.
 [ -f "$RUN/cache/guest-cache.sqlite" ] || { echo "FAIL secret-in-log: no guest snapshot, the mode check would not see it"; exit 1; }
 for f in "$RUN"/cache/*.sqlite; do
