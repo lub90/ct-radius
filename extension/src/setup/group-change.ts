@@ -2,7 +2,7 @@
 /**
  * „Gruppe ändern“ on the access page (spec 8.4, as ct-pass-store 16.5). The rights come from the rights table only:
  * the grant on the new group and the revoke on the old one are built from the same rows (`changesFor`), plus what an
- * earlier version granted (`FORMER_RIGHTS`), so nothing somebody granted by hand is removed (spec 8.6), and no group is
+ * earlier version granted (`FORMER_RIGHTS`), so no other right somebody granted by hand is removed (spec 8.6), and no group is
  * ever deleted.
  *
  * Order: grant on the new group (read back: ChurchTools can answer 204 for a grant it ignores) → `access` holds the new group → revoke the table's rows from the old group. An
