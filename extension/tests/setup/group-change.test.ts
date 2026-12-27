@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CtForbiddenError, MemoryKv, type CtApi, type PermissionChange } from 'ct-utils';
+import { CtForbiddenError, MemoryKv, RevokedMoreError, type CtApi, type PermissionChange } from 'ct-utils';
 import type { Access } from '@/model/schemas';
 import { checkRights, loadRightsInput } from '@/setup/check-rights';
 import { AccessChangedError, changeGroup, GroupChangeError, InvalidTargetError } from '@/setup/group-change';
-import { RevokedMoreError } from '@/setup/repair';
 import { RadiusStore } from '@/store/repository';
 import { ACCESS, ADMINS, IDS, MANAGERS, OPERATOR, OTHER, auth, granted, instance, notOk } from './rights-fixture';
 

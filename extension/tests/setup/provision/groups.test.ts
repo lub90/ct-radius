@@ -16,7 +16,7 @@ describe('ensureGroup (copied from ct-pass-store)', () => {
         await vi.advanceTimersByTimeAsync(1000 + 2000);
         const result = await done;
         expect(roles).toHaveBeenCalledTimes(3);
-        expect(result.createdBySetup).toBe(true);
+        expect(result.created).toBe(true);
         expect(result.roleIds.length).toBeGreaterThan(0);
         // The operator is the new group's first member.
         expect(ct.memberRoles(result.groupId).map((m) => m.personId)).toEqual([OPERATOR]);

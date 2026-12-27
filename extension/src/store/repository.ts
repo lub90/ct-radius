@@ -1,4 +1,4 @@
-import type { KvBackend } from 'ct-utils';
+import { RevisionConflictError, RevisionedValue, type KvBackend, type ParseResult, type ValueRead } from 'ct-utils';
 import type { ZodType } from 'zod';
 import {
     AccessSchema,
@@ -12,13 +12,8 @@ import {
     type Settings,
 } from '@/model/schemas';
 
-export type Read<T> =
-    | { state: 'missing' }
-    | { state: 'legacy'; value: LegacySettings; valueId: number } // settings only: valid old value, no schema
-    | { state: 'invalid'; issues: string[]; valueId: number }
-    | { state: 'newer'; schema: number }
-    | { state: 'duplicates'; valueIds: number[] }
-    | { state: 'ok'; value: T; valueId: number };
+/** What a one-value category holds; `legacy` occurs in settings only (a valid old value without `schema`). */
+export type Read<T> = ValueRead<T, LegacySettings>;
 
 export interface GuestEntry {
     valueId: number;
@@ -28,7 +23,7 @@ export interface GuestEntry {
 }
 
 /** The stored revision is not the expected one (or the category changed under the caller). */
-export class ConflictError extends Error {}
+export { RevisionConflictError as ConflictError };
 
 const CATEGORY = { settings: 'settings', access: 'access', guests: 'guests' } as const;
 
@@ -44,22 +39,32 @@ function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
     }
 }
 
-const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+/** A zod schema as the check ct-utils asks for. */
+const parseWith =
+    <T>(schema: ZodType<T>) =>
+    (raw: unknown): ParseResult<T> => {
+        const parsed = schema.safeParse(raw);
+        return parsed.success ? { ok: true, value: parsed.data } : { ok: false, issues: issuesOf(parsed.error) };
+    };
 
 /** The one-value categories `settings` and `access` (revisioned, conflict-checked) and the many-value `guests`. */
 export class RadiusStore {
     private readonly kv: KvBackend;
+    private readonly settings: RevisionedValue<Settings, LegacySettings>;
+    private readonly access: RevisionedValue<Access>;
 
     constructor(kv: KvBackend) {
         this.kv = kv;
+        this.settings = new RevisionedValue(kv, CATEGORY.settings, { schemaVersion: SCHEMA_VERSION, parse: parseWith(SettingsSchema), parseLegacy: parseWith(LegacySettingsSchema) });
+        this.access = new RevisionedValue(kv, CATEGORY.access, { schemaVersion: SCHEMA_VERSION, parse: parseWith(AccessSchema) });
     }
 
     readSettings(): Promise<Read<Settings>> {
-        return this.read(CATEGORY.settings, SettingsSchema, LegacySettingsSchema);
+        return this.settings.read();
     }
 
     readAccess(): Promise<Read<Access>> {
-        return this.read(CATEGORY.access, AccessSchema);
+        return this.access.read();
     }
 
     /**
@@ -68,12 +73,12 @@ export class RadiusStore {
      * (`ConflictError` if not); the new revision is old + 1. `duplicates`/`newer` always throw before any write.
      */
     saveSettings(value: Omit<Settings, 'schema' | 'revision'>, expectedRevision: number | null): Promise<Settings> {
-        return this.save(CATEGORY.settings, SettingsSchema, value, expectedRevision, () => this.readSettings());
+        return this.settings.save(value, expectedRevision);
     }
 
     /** Same rules as `saveSettings` (`legacy` does not exist for access). */
     saveAccess(value: Omit<Access, 'schema' | 'revision'>, expectedRevision: number | null): Promise<Access> {
-        return this.save(CATEGORY.access, AccessSchema, value, expectedRevision, () => this.readAccess());
+        return this.access.save(value, expectedRevision);
     }
 
     async listGuests(): Promise<GuestEntry[]> {
@@ -115,57 +120,5 @@ export class RadiusStore {
         const parsed = GuestUserSchema.safeParse(json.value);
         if (!parsed.success) return { valueId, guest: null, issues: issuesOf(parsed.error), raw };
         return { valueId, guest: parsed.data, raw };
-    }
-
-    private async read<T>(category: string, schema: ZodType<T>, legacy?: ZodType<LegacySettings>): Promise<Read<T>> {
-        const values = await this.kv.values(category);
-        if (values.length === 0) return { state: 'missing' };
-        const [first] = values;
-        if (values.length > 1 || !first) return { state: 'duplicates', valueIds: values.map((v) => v.id) };
-        const valueId = first.id;
-        const json = parseJson(first.value);
-        if (!json.ok) return { state: 'invalid', issues: ['(value): not valid JSON'], valueId };
-        const raw = json.value;
-        if (!isObject(raw)) return { state: 'invalid', issues: ['(value): not an object'], valueId };
-        if (typeof raw.schema === 'number' && raw.schema > SCHEMA_VERSION) return { state: 'newer', schema: raw.schema };
-        if (raw.schema === undefined && legacy) {
-            const old = legacy.safeParse(raw);
-            if (old.success) return { state: 'legacy', value: old.data, valueId };
-            return { state: 'invalid', issues: issuesOf(old.error), valueId };
-        }
-        const parsed = schema.safeParse(raw);
-        if (!parsed.success) return { state: 'invalid', issues: issuesOf(parsed.error), valueId };
-        return { state: 'ok', value: parsed.data, valueId };
-    }
-
-    private async save<T extends { revision: number }>(
-        category: string,
-        schema: ZodType<T>,
-        value: object,
-        expectedRevision: number | null,
-        read: () => Promise<Read<T>>,
-    ): Promise<T> {
-        const current = await read();
-        if (current.state === 'duplicates' || current.state === 'newer') {
-            throw new Error(`${category} cannot be saved: stored state is ${current.state}`);
-        }
-        let revision: number;
-        let valueId: number | null = null;
-        if (expectedRevision === null) {
-            if (current.state === 'legacy' || current.state === 'invalid') valueId = current.valueId;
-            else if (current.state !== 'missing') throw new ConflictError(`${category} exists already`);
-            revision = 1;
-        } else {
-            if (current.state !== 'ok' || current.value.revision !== expectedRevision) {
-                throw new ConflictError(`${category} is not at revision ${expectedRevision}`);
-            }
-            valueId = current.valueId;
-            revision = expectedRevision + 1;
-        }
-        const next = schema.parse({ ...value, schema: SCHEMA_VERSION, revision });
-        const json = JSON.stringify(next);
-        if (valueId === null) await this.kv.create(category, json);
-        else await this.kv.update(category, valueId, json);
-        return next;
     }
 }
