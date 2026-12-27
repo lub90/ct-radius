@@ -158,7 +158,8 @@ sandbox start), and aborts with **one** list of everything missing; the run is n
   (its own login token) creates: a team group `ct-radius contract test` with the first of the `normals`
   (`active`), the second one or the admin (`waiting`) and the service user (`active`, so it can read
   the group); a second such group that is deleted right away (the "deleted group" case); a guest value with the
-  username `ct-radius contract test`. If the ct-radius extension isn't installed it creates a module of that name
+  username `ct-radius contract test`, and for one case a second one (expired) that is changed once, to see that a stored
+  text comes back with the same content (the extension notices conflicting edits by it). If the ct-radius extension isn't installed it creates a module of that name
   with `guests` and `settings` categories (and a settings value when the category is empty), all removed afterwards.
   At the end it prints, redacted: the duration of a full refresh (`loadGroupsSnapshot` with the temporary group and
   `loadGuestsSnapshot`), the person count, and ChurchTools' answer to an invalid token.
