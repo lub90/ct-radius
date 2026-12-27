@@ -240,6 +240,7 @@ const en: Messages<typeof de> = {
             resume: 'Continue',
             reused: 'The new group "{name}" exists already. The next try uses it.',
             conflict: 'Someone changed access meanwhile. Reload the page.',
+            conflictAfterGrant: 'Someone changed access meanwhile. The new group may hold rights already, but it isn’t stored. Reload the page and look at the rights check.',
         },
     },
     setup: {

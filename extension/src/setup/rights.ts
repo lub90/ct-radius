@@ -52,6 +52,15 @@ export const RIGHTS: readonly RightRow[] = Object.freeze([
     ...rows('O1', 'operator', [...VIEW_DATA, ...WRITE_DATA], ALL),
 ] satisfies RightRow[]);
 
+/**
+ * Rights an earlier version granted and the table no longer has. Never granted; "Gruppe ändern" takes them from the
+ * old group like the table's own.
+ */
+export const FORMER_RIGHTS: readonly RightRow[] = Object.freeze([
+    // Extension 1.0.x: admins could change `access`
+    ...rows('A3', 'admins', ['edit custom data'], ['access']),
+]);
+
 /** The instance's IDs the table refers to. */
 export interface RightIds {
     catalog: PermissionCatalog;
