@@ -183,13 +183,14 @@ describe('checkRights', () => {
         await granted(ct);
         const authId = auth(`ctradius:${key}`);
         await ct.applyPermissions([
-            { domainType: 'group_role', domainId: 100, operation: 'save', authId, dataId: [2] },
+            { domainType: 'group_role', domainId: 100, operation: 'save', authId, dataId: [3] },
             { domainType: 'group_role', domainId: 110, operation: 'save', authId, dataId: [-1] },
             { domainType: 'person', domainId: API_USER, operation: 'save', authId, dataId: [3] },
         ]);
+        expect(notOk(await check(ct))).toHaveLength(3);
         expect(notOk(await check(ct)).map((f) => [typeof f.holder === 'object' && f.holder.name, f.right, f.category, f.revoke?.dataId])).toEqual(
             expect.arrayContaining([
-                ['WLAN Admins', `ctradius:${key}`, 'access', [2]],
+                ['WLAN Admins', `ctradius:${key}`, 'guests', [3]],
                 ['WLAN-Verwalter', `ctradius:${key}`, undefined, [-1]],
                 ['P9 X', `ctradius:${key}`, 'guests', [3]],
             ]),
