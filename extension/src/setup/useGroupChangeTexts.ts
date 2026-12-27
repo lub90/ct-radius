@@ -44,7 +44,8 @@ export function useGroupChangeTexts() {
     /** Why `changeGroup` stopped, and what that means. */
     function failureText(role: GroupRole, e: unknown, oldName: string): string {
         const cause = e instanceof GroupChangeError ? e.cause : e;
-        if (isStale(e)) return t('access.change.conflict');
+        // At `save` the new group has its rights already.
+        if (isStale(e)) return e instanceof GroupChangeError && e.step === 'save' ? t('access.change.conflictAfterGrant') : t('access.change.conflict');
         if (cause instanceof InvalidTargetError) {
             return cause.reason === 'same' ? t('access.change.same', { role: roleName(role) }) : t('access.change.other', { role: roleName(otherRole(role)) });
         }

@@ -1,8 +1,9 @@
 // Adapted from ct-pass-store extension/src/setup/group-change.ts
 /**
  * „Gruppe ändern“ on the access page (spec 8.4, as ct-pass-store 16.5). The rights come from the rights table only:
- * the grant on the new group and the revoke on the old one are built from the same rows (`changesFor`), so nothing
- * outside the table is ever removed (spec 8.6), and no group is ever deleted.
+ * the grant on the new group and the revoke on the old one are built from the same rows (`changesFor`), plus what an
+ * earlier version granted (`FORMER_RIGHTS`), so nothing somebody granted by hand is removed (spec 8.6), and no group is
+ * ever deleted.
  *
  * Order: grant on the new group (read back: ChurchTools can answer 204 for a grant it ignores) → `access` holds the new group → revoke the table's rows from the old group. An
  * interruption leaves too many rights, never too few; the rights check shows what's left.
@@ -15,10 +16,10 @@
 import { CtHttpError, type CtApi, type DomainRight, type PermissionChange } from 'ct-utils';
 import type { Access } from '@/model/schemas';
 import type { RadiusStore } from '@/store/repository';
-import { ensureGroup, type GroupChoice } from './provision/groups';
+import { ensureGroup, TEAM_GROUP_TYPE, type GroupChoice } from './provision/groups';
 import { withRightsRetry } from './provision/retry';
 import { AlreadyChangedError, safeRevoke } from './repair';
-import { authIdOf, changesFor, type RightIds } from './rights';
+import { authIdOf, changesFor, dataIdsOf, FORMER_RIGHTS, type RightIds } from './rights';
 
 export type GroupRole = 'admins' | 'guestManagers';
 export type GroupChangeStep = 'prepare' | 'group' | 'grant' | 'save' | 'revoke';
@@ -75,7 +76,10 @@ export class GroupChangeError extends Error {
 export interface GroupChangeOptions {
     /** Both groups as the confirmation named them, from before the change; the same ones when re-running. */
     shown: Access['groups'];
-    /** Members of a new group (the operator for a new admins group). */
+    /**
+     * Members of a new group (the operator for a new admins group). With an existing group they are added too: pass them
+     * only for one an earlier try created, which may have stopped before adding them.
+     */
     members?: number[];
 }
 
@@ -102,6 +106,14 @@ async function rolesOf(ct: CtApi, groupId: number): Promise<number[]> {
 function rowsOf(role: GroupRole, roleIds: number[], ids: RightIds, managersGroupId: number): PermissionChange[] {
     if (roleIds.length === 0) return [];
     return changesFor(role, { kind: 'group', roleIds }, { ...ids, managersGroupId });
+}
+
+/** What an earlier version granted these roles for `role`, one change per former row. */
+function formerRowsOf(role: GroupRole, roleIds: number[], ids: RightIds): PermissionChange[] {
+    return FORMER_RIGHTS.filter((r) => r.holder === role).flatMap((row) => {
+        const dataId = dataIdsOf(row, ids);
+        return roleIds.map((domainId): PermissionChange => ({ domainType: 'group_role', domainId, operation: 'save', authId: authIdOf(row, ids.catalog), ...(dataId ? { dataId } : {}) }));
+    });
 }
 
 /** A4 alone: the admins' „view group“ on the managers group. */
@@ -244,6 +256,10 @@ export async function changeGroup(
         step = 'group';
         const target = await ensureGroup(ct, choice, options.members ?? [], (id) => (createdGroupId = id));
         newGroupId = target.groupId;
+        if (choice.kind === 'existing' && options.members?.length) {
+            const memberRole = await ct.defaultRole(TEAM_GROUP_TYPE);
+            for (const personId of options.members) await ct.addMember(target.groupId, personId, memberRole);
+        }
 
         step = 'grant';
         const managersAfter = role === 'guestManagers' ? target.groupId : otherGroupId;
@@ -261,7 +277,7 @@ export async function changeGroup(
         step = 'revoke';
         const oldRoleIds = await rolesOf(ct, from);
         const managersBefore = role === 'guestManagers' ? from : otherGroupId;
-        let table = [...rowsOf(role, oldRoleIds, ids, managersBefore), ...(role === 'guestManagers' ? a4(adminRoleIds, ids, from) : [])];
+        let table = [...rowsOf(role, oldRoleIds, ids, managersBefore), ...formerRowsOf(role, oldRoleIds, ids), ...(role === 'guestManagers' ? a4(adminRoleIds, ids, from) : [])];
         // An old group that is also the other role's group keeps what that role needs there.
         if (from === otherGroupId) table = minus(table, rowsOf(other, oldRoleIds, ids, managersAfter));
         const current = new Map<number, DomainRight[]>();

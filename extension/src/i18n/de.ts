@@ -236,6 +236,7 @@ export default {
             resume: 'Fortsetzen',
             reused: 'Die neue Gruppe „{name}“ ist schon angelegt. Der nächste Versuch verwendet sie.',
             conflict: 'Jemand hat den Zugriff inzwischen geändert. Lade die Seite neu.',
+            conflictAfterGrant: 'Jemand hat den Zugriff inzwischen geändert. Die neue Gruppe hat vielleicht schon Rechte, eingetragen ist sie nicht. Lade die Seite neu und sieh in der Rechteprüfung nach.',
         },
     },
     setup: {

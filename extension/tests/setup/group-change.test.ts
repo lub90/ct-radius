@@ -4,7 +4,7 @@ import type { Access } from '@/model/schemas';
 import { checkRights, loadRightsInput } from '@/setup/check-rights';
 import { AccessChangedError, changeGroup, GroupChangeError, InvalidTargetError } from '@/setup/group-change';
 import { RevokedMoreError } from '@/setup/repair';
-import { RadiusStore } from '@/store/repository';
+import { ConflictError, RadiusStore } from '@/store/repository';
 import { ACCESS, ADMINS, IDS, MANAGERS, OPERATOR, OTHER, auth, granted, instance, notOk } from './rights-fixture';
 
 async function setup() {
@@ -239,6 +239,70 @@ describe('changeGroup', () => {
         expect(log).toEqual([]);
     });
 
+    it.each([['a network failure', () => new Error('network')], ['a conflict', () => new ConflictError('changed')]])('%s at the save: step save, nothing revoked; re-running finishes it', async (_, make) => {
+        const { ct, store, log, saveSpy } = await setup();
+        const cause = make();
+        saveSpy.mockRejectedValueOnce(cause);
+        const error = (await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS, SHOWN).catch((e: unknown) => e)) as GroupChangeError;
+        expect(error).toMatchObject({ step: 'save', cause, oldGroupId: ADMINS, newGroupId: OTHER });
+        expect(log).not.toContain('revoke');
+        const result = await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS, SHOWN);
+        expect(await ct.domainPermissions('group_role', 100)).toEqual([]);
+        expect(await checkWith(ct, result.access)).toEqual([]);
+    });
+
+    it.each([
+        ['the API user', { groups: ACCESS.groups, apiUser: { personId: 4 } }],
+        ['the role’s group', { groups: { ...ACCESS.groups, admins: { groupId: NEW_GROUP } }, apiUser: ACCESS.apiUser }],
+    ])('%s changed during the grant: the save refuses, the other person’s value stays and nothing is revoked', async (_, value) => {
+        const { ct, store, applySpy, saveSpy, log } = await setup();
+        const apply = applySpy.getMockImplementation()!;
+        applySpy.mockImplementationOnce(async (changes) => {
+            await apply(changes);
+            await store.saveAccess(value, 1);
+        });
+        const error = (await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS, SHOWN).catch((e: unknown) => e)) as GroupChangeError;
+        expect(error.step).toBe('save');
+        expect(error.cause).toBeInstanceOf(ConflictError);
+        expect(saveSpy).toHaveBeenCalledTimes(2); // the other person's, then the refused one
+        expect(await accessOf(store)).toMatchObject({ ...value, revision: 2 });
+        expect(log).not.toContain('revoke');
+    });
+
+    it('takes from the old admins group what version 1.0.x granted it on access, and nothing of the managers', async () => {
+        const { ct, store } = await setup();
+        const edit = auth('ctradius:edit custom data');
+        for (const domainId of [100, 101, 110]) await ct.applyPermissions([{ domainType: 'group_role', domainId, operation: 'save', authId: edit, dataId: [2] }]);
+        await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS, SHOWN);
+        expect(await ct.domainPermissions('group_role', 100)).toEqual([]);
+        expect(await ct.domainPermissions('group_role', 101)).toEqual([]);
+        expect((await ct.domainPermissions('group_role', 110)).find((r) => r.authId === edit)?.dataId).toEqual(expect.arrayContaining([2, 3]));
+        // The new group never gets it.
+        expect((await ct.domainPermissions('group_role', 120)).find((r) => r.authId === edit)?.dataId).not.toContain(2);
+    });
+
+    it('a new group whose member couldn’t be added gets it on the next try; an existing one keeps its members', async () => {
+        const { ct, store } = await setup();
+        vi.spyOn(ct, 'addMember').mockRejectedValueOnce(new Error('network'));
+        const error = (await changeGroup(ct, store, 'admins', { kind: 'new', name: 'Neu' }, IDS, { ...SHOWN, members: [OPERATOR] }).catch((e: unknown) => e)) as GroupChangeError;
+        expect(error.step).toBe('group');
+        const groupId = error.createdGroupId!;
+        expect(ct.memberRoles(groupId)).toEqual([]);
+        await changeGroup(ct, store, 'admins', { kind: 'existing', groupId }, IDS, { ...SHOWN, members: [OPERATOR] });
+        expect(ct.memberRoles(groupId).map((m) => m.personId)).toEqual([OPERATOR]);
+        const add = vi.spyOn(ct, 'addMember').mockClear();
+        await changeGroup(ct, store, 'guestManagers', { kind: 'existing', groupId: OTHER }, IDS, { shown: { admins: { groupId }, guestManagers: { groupId: MANAGERS } } });
+        expect(add).not.toHaveBeenCalled();
+    });
+
+    it('stops when access can’t be read as a valid value', async () => {
+        const { ct, store, log } = await setup();
+        vi.spyOn(store, 'readAccess').mockResolvedValue({ state: 'missing' });
+        const error = (await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS, SHOWN).catch((e: unknown) => e)) as GroupChangeError;
+        expect(error).toMatchObject({ step: 'prepare', cause: { name: 'AccessChangedError' } });
+        expect(log.filter((x) => x !== 'save')).toEqual([]);
+    });
+
     describe('access changed between the confirmation and the run', () => {
         const swap = (store: RadiusStore, groups: Access['groups']) => store.saveAccess({ groups, apiUser: ACCESS.apiUser }, 1);
 
@@ -291,6 +355,12 @@ describe('changeGroup', () => {
             const result = await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS, SHOWN);
             expect(result.keptForAll).toEqual(['ctradius:delete custom data', 'ctradius:edit custom data']);
             expect(await ct.domainPermissions('group_role', 100)).toEqual([{ authId: del, dataId: [-1] }]);
+        });
+
+        it('is reported for the old managers group too', async () => {
+            const { ct, store } = await setup();
+            await ct.applyPermissions([{ domainType: 'group_role', domainId: 110, operation: 'save', authId: auth('ctradius:view custom data'), dataId: [-1] }]);
+            expect((await changeGroup(ct, store, 'guestManagers', { kind: 'existing', groupId: OTHER }, IDS, SHOWN)).keptForAll).toEqual(['ctradius:view custom data']);
         });
 
         it('reports nothing when the old group holds none, nor a "view group" on all groups', async () => {

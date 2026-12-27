@@ -11,7 +11,7 @@ import type { Access } from '@/model/schemas';
 import { createAppRouter } from '@/router';
 import AccessView from '@/settings/AccessView.vue';
 import { RadiusStore } from '@/store/repository';
-import { ACCESS, NO_API_USER, OTHER, auth, granted, instance } from '../setup/rights-fixture';
+import { ACCESS, NO_API_USER, OPERATOR, OTHER, auth, granted, instance } from '../setup/rights-fixture';
 
 const BASE_URL = 'https://ct.example.org';
 /** Without the bidi isolates around ChurchTools names in sentences. */
@@ -477,10 +477,37 @@ describe('AccessView', () => {
             expect(sent).toEqual([]);
             expect((await readAccess(store)).groups).toEqual(groups);
             expect(card().text()).toContain('Jemand hat den Zugriff inzwischen geändert.');
-            const read = vi.spyOn(store, 'readAccess');
             await button(wrapper, 'Abbrechen')!.trigger('click');
             await flushPromises();
-            expect(read).toHaveBeenCalled();
+            const hrefs = ['admins', 'guestManagers'].map((r) => wrapper.find(`[data-test=group-${r}] a`).attributes('href'));
+            expect(hrefs).toEqual([`${BASE_URL}/groups/${groups.admins.groupId}`, `${BASE_URL}/groups/${groups.guestManagers.groupId}`]);
+        });
+
+        it('a new admins group gets the operator, also when the first try stopped before adding them', async () => {
+            const { wrapper, ct, store } = await setup({ operator: true });
+            const card = () => wrapper.find('[data-test=group-admins]');
+            await card().findAll('button').find((b) => b.text() === 'Gruppe ändern')!.trigger('click');
+            await card().find('[data-test=group-name]').setValue('Neue Admins');
+            vi.spyOn(ct, 'addMember').mockRejectedValueOnce(new Error('network'));
+            for (let i = 0; i < 2; i++) {
+                await card().find('[data-test=change-submit]').trigger('click');
+                answerConfirm({ confirmed: true });
+                await flushPromises();
+                if (i === 0) expect(plain(card().text())).toContain('Die neue Gruppe „Neue Admins“ ist schon angelegt.');
+            }
+            const groupId = (await readAccess(store)).groups.admins.groupId;
+            expect(ct.memberRoles(groupId).map((m) => m.personId)).toEqual([OPERATOR]);
+        });
+
+        it('"Abbrechen" with steps left shows the groups as stored', async () => {
+            const { wrapper, ct, card } = await ask('admins');
+            const apply = ct.applyPermissions.bind(ct);
+            vi.spyOn(ct, 'applyPermissions').mockImplementation(async (c) => (c.some((x) => x.operation === 'delete') ? Promise.reject(new Error('network')) : apply(c)));
+            answerConfirm({ confirmed: true });
+            await flushPromises();
+            await button(wrapper, 'Abbrechen')!.trigger('click');
+            await flushPromises();
+            expect(card().find('a').attributes('href')).toBe(`${BASE_URL}/groups/${OTHER}`);
         });
 
         it('says which rights the old group still has for all categories', async () => {
