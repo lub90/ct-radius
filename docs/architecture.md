@@ -79,7 +79,7 @@ The extension stores its data as values of the ChurchTools module `ctradius`. Th
   and imported by the extension, so both read a guest the same way.
 - **The VLAN rules exist twice on purpose:** in `settings` they guide the form, in the server's `config.json` they
   decide (see [Keep both places in sync](./ct-guests.md#the-extension-form)).
-- **A faulty guest is skipped, not fatal.** The server logs it and loads the others. A username that exists more than
+- **A guest record that can't be read is skipped.** The server logs it and loads the others. A username that exists more than
   once is ignored in every record.
 - A change to the guest record must be readable by the server version already installed, or the changelog has to name
   the order of the updates.

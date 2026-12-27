@@ -76,7 +76,7 @@ Paths starting with `tests/` are in `typescript/`; `eap` is `freeradius-configs/
 | Read the guests' passwords from the cache volume | files readable by the service user only | `restrictCacheFile.test.ts`, `eap --real` |
 | Use `ct-radius-refresh` to get members' passwords | it has no key, no passphrase and no `.env` | `tests/guards/healthcheck.test.ts`, `docker/compose-login-test.sh` |
 | Use a stolen machine client key or decryption key | both must be encrypted, an unencrypted one is refused | `tests/guards/configs.test.ts` |
-| Slip a changed package into a build | lockfiles fix the versions and allow `https` sources only; the Node image is pinned by digest | `scripts/check-lockfiles.test.mjs`, `ct-radius.yml`, `extension.yml` |
+| Slip a changed package into a build | lockfiles fix the versions, and builds install exactly those (`npm ci`); the Node image is pinned by digest | `docker/Dockerfile`, `ct-radius.yml`, `extension.yml` (no test of its own) |
 
 ### Extension
 
