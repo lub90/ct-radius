@@ -108,9 +108,22 @@ describe("backend client: redirect", () => {
     const redirecting = await start(ownCert, { status, to: () => target.url });
     const sameHost: TestServer = await start(ownCert, { status, to: () => `${sameHost.url}/moved` });
     for (const from of [redirecting, sameHost]) {
-      await expect(clients["backend client"](from.url)).rejects.toBeInstanceOf(BackendError);
+      const error = await clients["backend client"](from.url).then(() => null, (e: unknown) => e);
+      expect(error).toBeInstanceOf(BackendError);
+      expect(String((error as Error).message)).not.toMatch(/timeout|timed out/i);
       expect(from.seen).toHaveLength(1);
     }
     expect(target.seen).toEqual([]);
+  });
+});
+
+describe("ChurchTools client: redirect", () => {
+  it.each([301, 302, 303, 307, 308])("a %i to another server doesn't take the token along", async (status) => {
+    const target = await start(ownCert);
+    const redirecting = await start(ownCert, { status, to: () => target.url });
+    await clients["ChurchTools client"](redirecting.url).catch(() => undefined);
+    expect(redirecting.seen.at(-1)).toBe(`Login ${TOKEN}`);
+    // Followed or not: the other server never sees the token
+    for (const credentials of target.seen) expect(credentials ?? "").not.toContain(TOKEN);
   });
 });
