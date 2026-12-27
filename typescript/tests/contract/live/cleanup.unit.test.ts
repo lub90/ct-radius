@@ -205,10 +205,11 @@ describe("prepareInstance", () => {
 
     it("another name and values the run did not make are refused", async () => {
       const { admin, prepared } = await installed();
+      const before = structuredClone(admin.values);
       await expect(prepared.storeGuestText(JSON.stringify({ username: "real-guest" }))).rejects.toThrow(/must be named/);
       await expect(prepared.storeGuestText(text("a"), 5)).rejects.toThrow(/not made by this run/);
       await expect(prepared.deleteGuestValue(5)).rejects.toThrow(/not made by this run/);
-      expect(admin.values.find((v) => v.id === 5)?.value).toBe(JSON.stringify({ username: "real-guest" }));
+      expect(admin.values).toEqual(before);
     });
   });
 
