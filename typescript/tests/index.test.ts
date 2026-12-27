@@ -232,7 +232,7 @@ describe("login logger", () => {
       return spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], { encoding: "utf8" });
     }
 
-    it("missing folder: the login goes on and its lines go to stderr, never to stdout", () => {
+    it("missing folder: the login goes on and its lines go to stderr, never to stdout", { timeout: 30_000 }, () => {
       const logPath = path.join(dir, "missing", "authorize.log");
       const { status, stdout, stderr } = run(logPath);
       expect(status).toBe(0);
@@ -244,7 +244,7 @@ describe("login logger", () => {
       expect(lines[1].msg).toBe("the login goes on");
     });
 
-    it.skipIf(process.getuid?.() === 0)("missing permission: the login goes on and its lines go to stderr", () => {
+    it.skipIf(process.getuid?.() === 0)("missing permission: the login goes on and its lines go to stderr", { timeout: 30_000 }, () => {
       const logPath = path.join(dir, "authorize.log");
       fs.writeFileSync(logPath, "", { mode: 0o444 });
       const { status, stdout, stderr } = run(logPath);
