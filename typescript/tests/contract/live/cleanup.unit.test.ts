@@ -103,9 +103,14 @@ class FakeAdmin implements AdminApi {
       this.values.push(v);
       return ok(v, 201);
     }
-    if ((m = p.match(/^\/custommodules\/\d+\/customdatacategories\/\d+\/customdatavalues\/(\d+)$/)) && method === "DELETE") {
+    if ((m = p.match(/^\/custommodules\/\d+\/customdatacategories\/\d+\/customdatavalues\/(\d+)$/)) && (method === "DELETE" || method === "PUT")) {
       const id = Number(m[1]);
-      if (!this.values.some((v) => v.id === id)) return notFound;
+      const stored = this.values.find((v) => v.id === id);
+      if (!stored) return notFound;
+      if (method === "PUT") {
+        stored.value = body.value;
+        return ok(stored);
+      }
       this.values = this.values.filter((v) => v.id !== id);
       return { status: 204, json: undefined };
     }
@@ -163,6 +168,49 @@ describe("prepareInstance", () => {
     expect(await cleanup.run()).toEqual([]);
     expect(admin.modules).toEqual([]);
     expect(admin.groups.size).toBe(0);
+  });
+
+  describe("guest texts of a case, in an installed module", () => {
+    const text = (comment: string) => JSON.stringify({ username: TEMP_NAME, comment });
+    async function installed() {
+      const admin = new FakeAdmin();
+      admin.modules.push({ id: 1, name: "ct-radius", shorty: "ctradius" });
+      admin.categories.push({ id: 2, customModuleId: 1, name: "guests", shorty: "guests" }, { id: 3, customModuleId: 1, name: "settings", shorty: "settings" });
+      admin.values.push(
+        { id: 5, dataCategoryId: 2, value: JSON.stringify({ username: "real-guest" }) },
+        { id: 6, dataCategoryId: 3, value: JSON.stringify({ usernamePrefix: "guest-" }) }
+      );
+      const cleanup = new Cleanup();
+      const prepared = await prepareInstance(admin, cleanup, { activePersonId: 21, waitingPersonId: 22 });
+      return { admin, cleanup, prepared };
+    }
+
+    it("are stored and changed, and removed by the cleanup when the case did not", async () => {
+      const { admin, cleanup, prepared } = await installed();
+      const { id, value } = await prepared.storeGuestText(text("a"));
+      expect(value).toBe(text("a"));
+      expect(await prepared.storeGuestText(text("b"), id)).toEqual({ id, value: text("b") });
+      expect(admin.values.find((v) => v.id === id)?.value).toBe(text("b"));
+      expect(await cleanup.run()).toEqual([]);
+      expect(admin.values.map((v) => v.id)).toEqual([5, 6]);
+    });
+
+    it("can be deleted by the case; the cleanup copes with it", async () => {
+      const { admin, cleanup, prepared } = await installed();
+      const { id } = await prepared.storeGuestText(text("a"));
+      await prepared.deleteGuestValue(id);
+      expect(admin.values.some((v) => v.id === id)).toBe(false);
+      expect(await cleanup.run()).toEqual([]);
+    });
+
+    it("another name and values the run did not make are refused", async () => {
+      const { admin, prepared } = await installed();
+      const before = structuredClone(admin.values);
+      await expect(prepared.storeGuestText(JSON.stringify({ username: "real-guest" }))).rejects.toThrow(/must be named/);
+      await expect(prepared.storeGuestText(text("a"), 5)).rejects.toThrow(/not made by this run/);
+      await expect(prepared.deleteGuestValue(5)).rejects.toThrow(/not made by this run/);
+      expect(admin.values).toEqual(before);
+    });
   });
 
   it("a leftover found after cleanup is a failure", async () => {

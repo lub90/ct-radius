@@ -55,6 +55,8 @@ beforeAll(() =>
       extensionKey: EXTENSION_KEY,
       guestCategoryShorty: GUEST_CATEGORY,
       guestValueName: prepared.guestValueName,
+      storeGuestText: prepared.storeGuestText,
+      deleteGuestValue: prepared.deleteGuestValue,
       usernameFieldName: "cmsUserId"
     };
   })
