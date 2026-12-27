@@ -136,7 +136,7 @@ const usernameError = computed(() => {
     const min = settings.value?.usernameLength ?? 1;
     if (username.value.trim() === '') return t('guestForm.required');
     if (username.value.length < min) return t('guestForm.usernameShort', { n: min });
-    const problem = usernameMessage(fullUsername.value, t('guestForm.space'));
+    const problem = usernameMessage(fullUsername.value, { space: t('guestForm.space'), invisible: t('username.invisible') });
     if (problem) return t(problem.key, problem.params);
     return takenBy.value === null ? '' : t('guestForm.usernameTaken', { name: takenBy.value });
 });

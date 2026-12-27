@@ -89,7 +89,8 @@ function warnAboutPassword(guest: GuestUser, logger: pino.Logger): void {
 }
 
 const USERNAME_PROBLEMS = {
-  chars: "characters that don't work in a login (space, #, \", \\ or a control character)",
+  chars: "characters that don't work in a login (space, \", \\ or a control character)",
+  separator: "a \"#\", which separates a requested VLAN unless config.json says otherwise (vlanSeparator, allowRequestedVlan)",
   dots: 'two dots in a row or a dot at the end',
   at: 'an "@" that isn\'t followed by a domain'
 };
@@ -99,7 +100,12 @@ function warnAboutUsername(guest: GuestUser, logger: pino.Logger): void {
   if (isExpired(guest)) return;
   const problem = usernameProblem(guest.username);
   if (problem === null) return;
-  logger.warn(`Guest '${guest.username}' has a username with ${USERNAME_PROBLEMS[problem.kind]}: this guest cannot log in`);
+  // Only "#" depends on the configuration
+  const separator = problem.kind === "chars" && problem.chars.join("") === "#";
+  logger.warn(
+    `Guest '${guest.username}' has a username with ${USERNAME_PROBLEMS[separator ? "separator" : problem.kind]}: ` +
+      (separator ? "this guest probably cannot log in" : "this guest cannot log in")
+  );
 }
 
 /** The step named in this loader's errors. */

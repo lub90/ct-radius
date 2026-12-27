@@ -107,17 +107,16 @@ export function allowedSpecialChars(settings: RuleSettings): string {
 export { usernameProblem };
 
 /** A message key with its values (keys below `username.`), for a username or a prefix that can't work. */
-export function usernameMessage(username: string, space: string): { key: string; params: Record<string, string> } | null {
+export function usernameMessage(username: string, names: { space: string; invisible: string }): { key: string; params: Record<string, string> } | null {
     const problem = usernameProblem(username);
     if (problem === null) return null;
     if (problem.kind !== "chars") return { key: `username.${problem.kind}`, params: {} };
-    const visible = problem.chars.filter((c) => !/[\s\p{Cc}\p{Cf}]/u.test(c));
-    const chars = [...(visible.length < problem.chars.length ? [space] : []), ...visible].join(" ");
+    const chars = [...new Set(problem.chars.map((c) => (c === " " ? names.space : c < " " || c === "\x7f" ? names.invisible : c)))].join(" ");
     return { key: "username.chars", params: { chars } };
 }
 
 /** The same for the prefix: with a letter after it, as every username goes on after the prefix. */
-export const prefixMessage = (prefix: string, space: string) => usernameMessage(`${prefix.trim()}x`, space);
+export const prefixMessage = (prefix: string, names: { space: string; invisible: string }) => usernameMessage(`${prefix.trim()}x`, names);
 
 export function passwordProblems(password: string, settings: RuleSettings): string[] {
     const problems: string[] = [];

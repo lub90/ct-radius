@@ -49,7 +49,7 @@ export function settingsErrors(f: Partial<Settings>, fields: readonly (keyof Set
     if (has('passwordLength')) check('passwordLength', length, f.passwordLength);
     if (has('usernamePrefix')) check('usernamePrefix', text(t('settings.errPrefix')), f.usernamePrefix);
     if (has('usernamePrefix') && !out.usernamePrefix) {
-        const problem = prefixMessage(f.usernamePrefix ?? '', t('guestForm.space'));
+        const problem = prefixMessage(f.usernamePrefix ?? '', { space: t('guestForm.space'), invisible: t('username.invisible') });
         if (problem) out.usernamePrefix = t(problem.key, problem.params);
     }
     if (has('guestSSID')) check('guestSSID', text(t('settings.errSsid')), f.guestSSID);

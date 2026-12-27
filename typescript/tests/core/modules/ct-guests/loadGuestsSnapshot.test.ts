@@ -245,7 +245,7 @@ describe("loadGuestsSnapshot refresh warnings, extra cases", () => {
     expect(msgs[0]).toMatch(/'gast a'.*characters.*cannot log in/);
     expect(msgs[1]).toMatch(/'gast-b\.'.*dot at the end/);
     expect(msgs[2]).toMatch(/'gast@c'.*domain/);
-    expect(msgs[3]).toMatch(/'gast#40'.*characters/);
+    expect(msgs[3]).toMatch(/'gast#40'.*separates a requested VLAN.*probably cannot log in/);
     expect(msgs.join()).not.toContain("Secret1!");
     expect(Object.keys(entries)).toHaveLength(6);
   });

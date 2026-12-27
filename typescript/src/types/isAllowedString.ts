@@ -40,14 +40,14 @@ export function containsUnsafeChars(value: string): boolean {
 export type UsernameProblem = { kind: "chars"; chars: string[] } | { kind: "dots" } | { kind: "at" };
 
 /**
- * Why no login can work with this username, or null. FreeRADIUS' `filter_username` rejects whitespace, "..", a dot at
- * the end and an "@" without a domain before ct-radius runs; it hands `"`, `\` and control characters over in another
+ * Why no login can work with this username, or null. FreeRADIUS' `filter_username` rejects a space, "..", a dot at
+ * the end and an "@" without a domain before ct-radius runs; it hands `"`, `\` and ASCII control characters over in another
  * spelling; `#` separates a requested VLAN (`vlanSeparator` of the shipped config). `run-eap-tests.sh --real` checks
- * this function against FreeRADIUS. Every other character works, umlauts included.
+ * this function against FreeRADIUS. Every other character works, umlauts and even invisible ones included.
  */
 export function usernameProblem(username: string): UsernameProblem | null {
   const name = username.trim();
-  const chars = [...new Set(name.match(/[\s\p{Cc}\p{Cf}"\\#]/gu) ?? [])];
+  const chars = [...new Set([...name].filter((c) => ' "\\#'.includes(c) || c < " " || c === "\x7f"))];
   if (chars.length > 0) return { kind: "chars", chars };
   if (name.includes("..") || name.endsWith(".")) return { kind: "dots" };
   if (/@[^@]*@/.test(name) || (name.includes("@") && !/@[^.].*\../.test(name))) return { kind: "at" };

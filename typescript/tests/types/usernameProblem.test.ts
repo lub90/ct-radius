@@ -2,15 +2,14 @@ import { describe, expect, it } from "vitest";
 import { usernameProblem } from "../../src/types/isAllowedString.js";
 
 describe("usernameProblem", () => {
-  it.each(["guest-abc", "a", "a.b", ".ab", "gast-jörg", "JÖRG", "o'neil", "a@b.de", "a@b.c.de", "@b.de", "a%b", "a$b", "a/b", "-ab", " trimmed "])(
+  it.each(["guest-abc", "a", "a.b", ".ab", "gast-jörg", "JÖRG", "o'neil", "a@b.de", "a@b.c.de", "@b.de", "a%b", "a$b", "a/b", "-ab", " trimmed ", "a\u00a0b", "a\u200bb", "a\u0085b"])(
     "%j can log in",
     (name) => expect(usernameProblem(name)).toBeNull()
   );
   it.each([
     ["a b", [" "]],
     ["a\tb\nc", ["\t", "\n"]],
-    ["a\u00a0b", ["\u00a0"]],
-    ["a\u200bb", ["\u200b"]],
+    ["a\u0001b\u007f", ["\u0001", "\u007f"]],
     ["a#30", ["#"]],
     ['a"b', ['"']],
     ["a\\b", ["\\"]],
