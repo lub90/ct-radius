@@ -1,3 +1,4 @@
+import { openSync } from "fs";
 import { Command } from "commander";
 import pino from "pino";
 import { authenticateUser } from "./authenticateUser.js";
@@ -74,9 +75,17 @@ async function safeExit(logger: pino.Logger, code: number) {
  * The login's logger. Synchronous destination, as in refresh: a login process lives under a second and writes a few
  * lines, and FreeRADIUS waits for it to exit. A pino.transport worker thread cost ~210 ms between the answer and
  * the exit (measured in the contract run's timing case); a synchronous write costs microseconds and loses nothing.
+ * A log file that can't be opened must not reject logins: the lines then go to stderr (stdout is FreeRADIUS' answer).
  */
-export function createLogger(logPath?: string) {
-    const destination = pino.destination({ dest: logPath ?? "./authorize.log", sync: true });
+export function createLogger(logPath: string = "./authorize.log") {
+    let fd = 2;
+    let openError: unknown;
+    try {
+        fd = openSync(logPath, "a");
+    } catch (error) {
+        openError = error;
+    }
+    const destination = pino.destination({ dest: fd, sync: true });
     // Best effort: a log that can't be written (disk full, file gone) must not turn a login into a Reject or a crash.
     const write = destination.write.bind(destination);
     destination.write = (chunk: string) => {
@@ -88,7 +97,7 @@ export function createLogger(logPath?: string) {
     };
     destination.on("error", () => {});
 
-    return pino(
+    const logger = pino(
         {
             level: "info",
             timestamp: () => `,"time":"${new Date().toISOString()}"`,
@@ -100,6 +109,10 @@ export function createLogger(logPath?: string) {
         },
         destination
     );
+    if (openError !== undefined) {
+        logger.error(`The log file ${logPath} can't be opened, logging to stderr: ${openError instanceof Error ? openError.message : String(openError)}`);
+    }
+    return logger;
 }
 
 

@@ -383,6 +383,7 @@ At start, `ct-radius-server` checks once that the keys load with their passphras
 
 - `ct-radius check: OK, the keys and passphrases for member logins load`
 - `ct-radius check failed: ...`, naming the missing variable or the key that does not load. FreeRADIUS starts anyway, so guest logins keep working, but member logins are rejected (each with an error line in `authorize.log`) until you fix `.env` or the key files and run `sudo docker compose up -d --force-recreate ct-radius-server`.
+- `ct-radius check failed: the log file /ct-radius/authorize.log can't be written ...`: logins still work, but `authorize.log` gets no lines. Usually the file is missing or has the wrong permissions, e.g. after a log rotation: run `setup/set-permissions.sh` again (see [Update file access rights](#update-file-access-rights)), then `sudo docker compose up -d --force-recreate ct-radius-server`.
 
 Commands in this documentation use `sudo docker compose exec <service> ...` with the service names `ct-radius-server` and `ct-radius-refresh`, so they work with any container names when run in this folder.
 

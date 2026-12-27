@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as index from "../src/index.js"; // IMPORTANT: namespace import
 import fs from "fs";
 import os from "os";
+import { spawnSync } from "child_process";
 import path from "path";
 import { authenticateUser } from "../src/authenticateUser.js";
 import { runRefresh } from "../src/refresh.js";
@@ -210,6 +211,49 @@ describe("login logger", () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  describe("a log file that can't be opened", () => {
+    let dir: string;
+    beforeEach(() => {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), "ct-radius-login-log-"));
+    });
+    afterEach(() => {
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    /** What a login process with this log path writes; FreeRADIUS reads its answer from stdout. */
+    function run(logPath: string) {
+      const code = `import { createLogger } from ${JSON.stringify(path.resolve("src/index.ts"))};
+        const logger = createLogger(${JSON.stringify(logPath)});
+        logger.info("the login goes on");
+        logger.flush();
+        console.log("answer");`;
+      return spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], { encoding: "utf8" });
+    }
+
+    it("missing folder: the login goes on and its lines go to stderr, never to stdout", () => {
+      const logPath = path.join(dir, "missing", "authorize.log");
+      const { status, stdout, stderr } = run(logPath);
+      expect(status).toBe(0);
+      expect(stdout).toBe("answer\n");
+      const lines = stderr.trim().split("\n").map((l) => JSON.parse(l));
+      expect(lines.map((l) => l.level)).toEqual(["ERROR", "INFO"]);
+      expect(lines[0].msg).toContain(logPath);
+      expect(lines[0].msg).toContain("ENOENT");
+      expect(lines[1].msg).toBe("the login goes on");
+    });
+
+    it.skipIf(process.getuid?.() === 0)("missing permission: the login goes on and its lines go to stderr", () => {
+      const logPath = path.join(dir, "authorize.log");
+      fs.writeFileSync(logPath, "", { mode: 0o444 });
+      const { status, stdout, stderr } = run(logPath);
+      expect(status).toBe(0);
+      expect(stdout).toBe("answer\n");
+      expect(stderr).toContain("EACCES");
+      expect(stderr).toContain("the login goes on");
+      expect(fs.readFileSync(logPath, "utf8")).toBe("");
+    });
   });
 
   it.skipIf(process.platform !== "linux")("a failing write (disk full) never throws into the login", () => {
