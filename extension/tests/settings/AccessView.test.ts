@@ -440,4 +440,67 @@ describe('AccessView', () => {
         expect((await ct.domainPermissions('group_role', 100)).find((r) => r.authId === del)?.dataId).toContain(1);
         expect(button(wrapper, 'Fortsetzen')).toBeDefined();
     });
+
+    describe('"Gruppe ändern" keeps to what the question named', () => {
+        async function ask(role: 'admins' | 'guestManagers', prepare?: (ct: ReturnType<typeof instance>) => Promise<void>) {
+            const s = await setup({ operator: true, ...(prepare ? { prepare } : {}) });
+            const card = () => s.wrapper.find(`[data-test=group-${role}]`);
+            await card().findAll('button').find((b) => b.text() === 'Gruppe ändern')!.trigger('click');
+            await card().find('input[type=radio][value=existing]').setValue(true);
+            await card().find('[data-test=group-id]').setValue(String(OTHER));
+            await card().find('[data-test=lookup]').trigger('click');
+            await flushPromises();
+            await card().find('[data-test=change-submit]').trigger('click');
+            return { ...s, card };
+        }
+
+        it.each([
+            ['admins', '„WLAN Admins“ (ID 10)', 'Die neue Gruppe darf außerdem die WLAN-Verwalter-Gruppe „WLAN-Verwalter“ (ID 11) sehen.'],
+            ['guestManagers', '„WLAN-Verwalter“ (ID 11)', 'Die Admin-Gruppe „WLAN Admins“ (ID 10) darf danach die neue Gruppe sehen, die alte nicht mehr.'],
+        ] as const)('%s: names the new, the old and the other role’s group with their IDs', async (role, old, other) => {
+            await ask(role);
+            expect(pendingConfirm.value?.subject).toEqual({ name: 'Technik', detail: 'ID 12' });
+            expect(plain(pendingConfirm.value?.text)).toContain(old);
+            expect(plain(pendingConfirm.value?.text)).toContain(other);
+        });
+
+        it.each([
+            ['the group itself', { admins: { groupId: 13 }, guestManagers: { groupId: 11 } }],
+            ['the other role’s group', { admins: { groupId: 10 }, guestManagers: { groupId: 13 } }],
+        ])('%s changed while the question was open: nothing is granted or revoked, and "Abbrechen" shows the current groups', async (_, groups) => {
+            const { wrapper, ct, store, card } = await ask('admins');
+            const now = await readAccess(store);
+            await store.saveAccess({ groups, ...(now.apiUser ? { apiUser: now.apiUser } : {}) }, now.revision);
+            const sent = spyApply(ct);
+            answerConfirm({ confirmed: true });
+            await flushPromises();
+            expect(sent).toEqual([]);
+            expect((await readAccess(store)).groups).toEqual(groups);
+            expect(card().text()).toContain('Jemand hat den Zugriff inzwischen geändert.');
+            const read = vi.spyOn(store, 'readAccess');
+            await button(wrapper, 'Abbrechen')!.trigger('click');
+            await flushPromises();
+            expect(read).toHaveBeenCalled();
+        });
+
+        it('says which rights the old group still has for all categories', async () => {
+            const { wrapper } = await ask('admins', (c) => c.applyPermissions([{ domainType: 'group_role', domainId: 100, operation: 'save', authId: auth('ctradius:edit custom data'), dataId: [-1] }]));
+            answerConfirm({ confirmed: true });
+            await flushPromises();
+            const notice = wrapper.find('[data-test=notice]');
+            expect(notice.attributes('role')).toBe('alert');
+            expect(plain(notice.text())).toBe(
+                'Die Gruppe wurde geändert. Die alte Gruppe „WLAN Admins“ hat für alle Kategorien weiterhin: ctradius:edit custom data. Das wurde von Hand vergeben. Entzieh es ihr unten in der Rechteprüfung oder in ChurchTools.',
+            );
+        });
+
+        it('a group without a role that could take the rights: says to pick another one', async () => {
+            const { ct, card } = await ask('admins');
+            const roles = ct.groupRoles.bind(ct);
+            vi.spyOn(ct, 'groupRoles').mockImplementation(async (id) => (id === OTHER ? [] : roles(id)));
+            answerConfirm({ confirmed: true });
+            await flushPromises();
+            expect(card().text()).toContain('Diese Gruppe hat keine Rolle, der Rechte gegeben werden können.');
+        });
+    });
 });

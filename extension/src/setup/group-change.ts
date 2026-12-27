@@ -9,8 +9,8 @@
  *
  * Resumable: every step decides from ChurchTools and `access` what is still to do. The grant is a `save` (granting
  * again changes nothing), the save is skipped when `access` holds the new group already, and the revoke reads the old
- * roles' rights first and only sends what they still hold, one ID per call (`safeRevoke`, ruling R11). After a
- * failed revoke `access` no longer names the old group, so the next run gets it as `from` (`GroupChangeError.oldGroupId`).
+ * roles' rights first and only sends what they still hold, one ID per call (`safeRevoke`, ruling R11). Every run gets
+ * the groups the person confirmed (`shown`, both roles, from before the change) and stops when `access` holds others.
  */
 import { CtHttpError, type CtApi, type DomainRight, type PermissionChange } from 'ct-utils';
 import type { Access } from '@/model/schemas';
@@ -43,7 +43,7 @@ export class InvalidTargetError extends Error {
     }
 }
 
-/** `access` can't be read as `ok`, or holds neither the group the change starts from nor the new one. */
+/** `access` can't be read as `ok`, or doesn't hold the groups the person confirmed. */
 export class AccessChangedError extends Error {
     constructor() {
         super('access is not readable or holds another group meanwhile');
@@ -55,7 +55,7 @@ export class AccessChangedError extends Error {
 export class GroupChangeError extends Error {
     readonly step: GroupChangeStep;
     readonly cause: unknown;
-    /** The group the change started from: pass it as `from` when re-running after the save. */
+    /** The group the change started from. */
     readonly oldGroupId: number | undefined;
     /** The new group, once it is known. */
     readonly newGroupId: number | undefined;
@@ -73,10 +73,17 @@ export class GroupChangeError extends Error {
 }
 
 export interface GroupChangeOptions {
-    /** The old group when `access` already holds the new one (re-running after a failed revoke). */
-    from?: number;
+    /** Both groups as the confirmation named them, from before the change; the same ones when re-running. */
+    shown: Access['groups'];
     /** Members of a new group (the operator for a new admins group). */
     members?: number[];
+}
+
+export interface GroupChangeResult {
+    /** `access` as stored afterwards. */
+    access: Access;
+    /** Rights (`"ctradius:key"`) of the table the old group still has through "all categories": reported, never revoked here. */
+    keptForAll: string[];
 }
 
 const gone = (e: unknown) => e instanceof CtHttpError && e.status === 404;
@@ -130,6 +137,18 @@ function stillHeld(table: PermissionChange[], current: ReadonlyMap<number, Domai
     });
 }
 
+/** The module's rights of `table` that the roles hold for all categories (`-1`): taking away single IDs leaves them. */
+function heldForAll(table: PermissionChange[], roleIds: number[], current: ReadonlyMap<number, DomainRight[]>, ids: RightIds): string[] {
+    const keyOf = new Map([...ids.catalog].map(([key, authId]) => [authId, key]));
+    const keys = table
+        .filter((c) => c.dataId !== undefined && roleIds.includes(c.domainId))
+        .filter((c) => current.get(c.domainId)?.find((r) => r.authId === c.authId)?.dataId?.includes(-1))
+        .map((c) => keyOf.get(c.authId) ?? '')
+        // "view group" on all groups is a right of ChurchTools, not one of the extension's categories.
+        .filter((key) => key.startsWith('ctradius:'));
+    return [...new Set(keys)].sort();
+}
+
 /** The grant was answered with success, but the roles don't hold it when read back (ChurchTools ignored it). */
 export class GrantNotHeldError extends Error {
     readonly missing: PermissionChange[];
@@ -140,12 +159,13 @@ export class GrantNotHeldError extends Error {
     }
 }
 
-/** The grant's changes the roles don't hold now: a flag not held, or a selected ID not among the role's. */
+/** The grant's changes the roles don't hold now: a flag not held, or a selected ID held neither itself nor through `-1`. */
 function notHeld(grant: PermissionChange[], current: ReadonlyMap<number, DomainRight[]>): PermissionChange[] {
     return grant.filter((c) => {
         const held = current.get(c.domainId)?.find((r) => r.authId === c.authId);
         if (!held) return true;
-        return c.dataId !== undefined && c.dataId.some((id) => !(held.dataId ?? []).includes(id));
+        const selected = held.dataId ?? [];
+        return c.dataId !== undefined && !selected.includes(-1) && c.dataId.some((id) => !selected.includes(id));
     });
 }
 
@@ -192,9 +212,9 @@ async function revokeEach(ct: CtApi, changes: PermissionChange[]): Promise<void>
 }
 
 /**
- * Moves `role` to the chosen group and returns `access` as stored afterwards. Every failure is a `GroupChangeError`
- * naming the step it stopped at; re-running with the same arguments (with `from` once `access` holds the new group,
- * and the created group as `existing`) does the remaining steps.
+ * Moves `role` to the chosen group. Every failure is a `GroupChangeError` naming the step it stopped at; re-running
+ * with the same arguments (a created group as `existing`) does the remaining steps. `access` must still hold the
+ * groups in `shown`; only the chosen group may be stored already, which is what a run that stopped later leaves.
  */
 export async function changeGroup(
     ct: CtApi,
@@ -202,11 +222,11 @@ export async function changeGroup(
     role: GroupRole,
     choice: GroupChoice,
     ids: RightIds,
-    options: GroupChangeOptions = {},
-): Promise<Access> {
+    options: GroupChangeOptions,
+): Promise<GroupChangeResult> {
     const other: GroupRole = role === 'admins' ? 'guestManagers' : 'admins';
     let step: GroupChangeStep = 'prepare';
-    let oldGroupId: number | undefined = options.from;
+    const from = options.shown[role].groupId;
     let newGroupId: number | undefined = choice.kind === 'existing' ? choice.groupId : undefined;
     let createdGroupId: number | undefined;
     try {
@@ -215,16 +235,10 @@ export async function changeGroup(
         const access = read.value;
         const stored = access.groups[role].groupId;
         const otherGroupId = access.groups[other].groupId;
-        const from = options.from ?? stored;
-        oldGroupId = from;
-        if (choice.kind === 'existing') {
-            if (choice.groupId === otherGroupId) throw new InvalidTargetError('other');
-            if (choice.groupId === from) throw new InvalidTargetError('same');
-            // `access` must hold the group the change starts from, or (re-run) the new one.
-            if (stored !== from && stored !== choice.groupId) throw new AccessChangedError();
-        } else if (stored !== from) {
-            throw new AccessChangedError();
-        }
+        const chosen = choice.kind === 'existing' ? choice.groupId : undefined;
+        if (otherGroupId !== options.shown[other].groupId || (stored !== from && stored !== chosen)) throw new AccessChangedError();
+        if (chosen === otherGroupId) throw new InvalidTargetError('other');
+        if (chosen === from) throw new InvalidTargetError('same');
         const adminRoleIds = role === 'guestManagers' ? await rolesOf(ct, access.groups.admins.groupId) : [];
 
         step = 'group';
@@ -253,10 +267,10 @@ export async function changeGroup(
         const current = new Map<number, DomainRight[]>();
         for (const id of new Set(table.map((c) => c.domainId))) current.set(id, await ct.domainPermissions('group_role', id));
         await revokeEach(ct, stillHeld(table, current));
-        return saved;
+        return { access: saved, keptForAll: heldForAll(table, oldRoleIds, current, ids) };
     } catch (e) {
         throw new GroupChangeError(step, e, {
-            ...(oldGroupId === undefined ? {} : { oldGroupId }),
+            oldGroupId: from,
             ...(newGroupId === undefined ? {} : { newGroupId }),
             ...(createdGroupId === undefined ? {} : { createdGroupId }),
         });

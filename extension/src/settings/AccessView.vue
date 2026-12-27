@@ -272,10 +272,10 @@ function startChange(role: GroupRole): void {
     notice.value = null;
     changing.value = role;
 }
-async function changeDone(): Promise<void> {
+async function changeDone(warning: string | null): Promise<void> {
     changing.value = null;
     await Promise.all([load(), app.reload()]);
-    if (alive) notice.value = { kind: 'info', text: t('access.change.done') };
+    if (alive) notice.value = warning ? { kind: 'error', text: `${t('access.change.done')} ${warning}` } : { kind: 'info', text: t('access.change.done') };
 }
 function changeCancelled(stale: boolean): void {
     changing.value = null;
@@ -380,8 +380,9 @@ void load();
                     :role="role"
                     :access="value"
                     :old-name="groupName(role)"
+                    :other-name="groupName(role === 'admins' ? 'guestManagers' : 'admins')"
                     :categories="categories()"
-                    @done="changeDone()"
+                    @done="changeDone"
                     @cancel="changeCancelled"
                 />
             </div>
