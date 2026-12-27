@@ -40,6 +40,8 @@ const error = ref<string | null>(null);
 const missing = shallowRef<RightsFinding[]>([]);
 const others = ref(0);
 const conflict = ref(false);
+/** Groups a stopped change in steps 3 or 4 may have given rights, and that aren't used now. */
+const leftovers = ref('');
 
 const holderName = (h: RightsFinding['holder']): string => (typeof h === 'string' ? t(`access.check.holders.${h}`) : isolate(h.name));
 function findingText(f: RightsFinding): string {
@@ -67,6 +69,8 @@ async function run(): Promise<void> {
         }
         if (!alive || !(await confirmGrants(recipients)) || !alive) return;
         const result = await finishSetup(ct, store, props.context.moduleId, draft, access.value);
+        const used = Object.values(access.value.groups).map((g) => g.groupId);
+        leftovers.value = props.session.leftovers.filter((g) => !used.includes(g.id)).map((g) => `${isolate(g.name)} (ID ${g.id})`).join(', ');
         others.value = result.findings.filter((f) => f.kind !== 'ok').length;
         finished.value = true;
         emit('finished');
@@ -105,6 +109,13 @@ async function toGuests(): Promise<void> {
             <p v-if="others > 0">
                 {{ t('setup.done.others', { n: others }, others) }}
             </p>
+        </Banner>
+        <Banner
+            v-if="leftovers"
+            kind="warning"
+            data-test="leftovers"
+        >
+            <p>{{ t('setup.done.leftovers', { groups: leftovers }) }}</p>
         </Banner>
         <div class="ceu-form-actions">
             <button

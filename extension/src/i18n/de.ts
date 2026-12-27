@@ -345,6 +345,7 @@ export default {
             running: 'Vergibt die Rechte und speichert die Einstellungen …',
             missing: 'Diese Rechte sind in ChurchTools noch nicht wirksam. Die Einstellungen wurden nicht gespeichert. Warte einen Moment und versuch es noch einmal.',
             finished: 'ct-radius ist eingerichtet.',
+            leftovers: 'Ein abgebrochener Wechsel hat diesen Gruppen vielleicht schon Rechte für ct-radius gegeben, sie werden aber nicht verwendet: {groups}. Entziehe ihnen die Rechte in ChurchTools.',
             others: 'Die Rechteprüfung hat außerdem {n} Abweichung gefunden. Du findest sie unter Einstellungen → Zugriff. | Die Rechteprüfung hat außerdem {n} Abweichungen gefunden. Du findest sie unter Einstellungen → Zugriff.',
             toGuests: 'Zu den WLAN-Gästen',
             conflict: 'Jemand hat die Einstellungen geändert, seit du Schritt 6 geöffnet hast. Es wurde nichts überschrieben. Lade die Einstellungen neu und prüfe sie noch einmal.',

@@ -225,9 +225,10 @@ describe('SetupView: migrating an existing installation', () => {
         expect(current.text()).toContain('Technik');
         expect(current.text()).toContain('bisher');
         expect((current.find('input').element as HTMLInputElement).checked).toBe(true);
-        expect(wrapper.find('[data-test=previous-keeps]').exists()).toBe(false);
+        expect(wrapper.find('[data-test=previous-group]').exists()).toBe(false);
         await click(wrapper, '[data-test=group-submit]');
         expect(title(wrapper)).toBe('Schritt 4 von 7: WLAN-Verwalter-Gruppe');
+        expect(wrapper.find('[data-test=previous-group]').exists()).toBe(false);
         expect(wrapper.findAll('input[type=radio]').find((r) => (r.element as HTMLInputElement).checked)!.element.closest('[data-test]')!.textContent).toContain('WLAN-Verwalter');
         await click(wrapper, '[data-test=group-submit]');
         expect(title(wrapper)).toBe('Schritt 5 von 7: ct-radius-API-Nutzer');
@@ -263,8 +264,61 @@ describe('SetupView: migrating an existing installation', () => {
         const access = await store.readAccess();
         if (access.state !== 'ok' || before.state !== 'ok') throw new Error(access.state);
         expect(access.value.groups.admins.groupId).not.toBe(TECHNIK);
+        // Only what the table gives; rights granted by hand outside it are listed by the rights check.
+        const left = await ct.domainPermissions('group_role', 120);
+        const keyOf = new Map([...(await ct.permissionDefinitions())].map(([k, id]) => [id, k]));
+        expect(left.map((r) => keyOf.get(r.authId)).filter((k) => k !== 'ctradius:edit custom data')).toEqual([]);
         expect(access.value.groups.guestManagers).toEqual(before.value.groups.guestManagers);
         expect(access.value.apiUser).toEqual({ personId: API_USER });
+        wrapper.unmount();
+    });
+
+    it('groups changed while step 3 is open: step 4 asks about the group that is stored now', async () => {
+        const ct = legacyInstance();
+        const first = await mountWizard(ct);
+        await toStep7(first.wrapper);
+        await finish(first.wrapper);
+        first.wrapper.unmount();
+        const { wrapper, store } = await mountWizard(ct);
+        const late = await ct.createGroup('Spontan', 2);
+        // The same group for step 3, so that only the managers group changed.
+        const read = await store.readAccess();
+        if (read.state !== 'ok') throw new Error(read.state);
+        await store.saveAccess({ groups: { admins: { groupId: TECHNIK }, guestManagers: { groupId: late } }, apiUser: { personId: API_USER } }, read.value.revision);
+        await click(wrapper, '[data-test=group-submit]');
+        expect(wrapper.text()).toContain('Jemand hat den Zugriff inzwischen geändert');
+        expect(title(wrapper)).toBe('Schritt 3 von 7: Admin-Gruppe');
+        wrapper.unmount();
+
+        const again = await mountWizard(ct);
+        await click(again.wrapper, '[data-test=group-submit]');
+        await again.wrapper.find('[data-test=kind-new] input').setValue(true);
+        await again.wrapper.find('[data-test=group-name]').setValue('Neue Verwalter');
+        await click(again.wrapper, '[data-test=group-submit]');
+        expect(plain(pendingConfirm.value!.text)).toContain(`„Spontan“ (ID ${late})`);
+        again.wrapper.unmount();
+    });
+
+    it('step 7 names a group that a stopped change may have given rights', async () => {
+        const ct = legacyInstance();
+        const first = await mountWizard(ct);
+        await toStep7(first.wrapper);
+        await finish(first.wrapper);
+        first.wrapper.unmount();
+        const { wrapper, store } = await mountWizard(ct);
+        vi.spyOn(store, 'saveAccess').mockRejectedValueOnce(new Error('network'));
+        await wrapper.find('[data-test=kind-new] input').setValue(true);
+        await wrapper.find('[data-test=group-name]').setValue('Verworfen');
+        await click(wrapper, '[data-test=group-submit]');
+        answerConfirm({ confirmed: true });
+        await settle();
+        await wrapper.find(`[data-test=suggestion-${TECHNIK}] input`).setValue(true);
+        await click(wrapper, '[data-test=group-submit]');
+        await click(wrapper, '[data-test=group-submit]');
+        await click(wrapper, '[data-test=api-user-submit]');
+        await click(wrapper, '[data-test=settings-submit]');
+        await finish(wrapper);
+        expect(plain(wrapper.find('[data-test=leftovers]').text())).toMatch(/Verworfen \(ID \d+\)/);
         wrapper.unmount();
     });
 

@@ -349,6 +349,7 @@ const en: Messages<typeof de> = {
             running: 'Granting the rights and saving the settings …',
             missing: 'These rights aren’t effective in ChurchTools yet. The settings weren’t saved. Wait a moment and try again.',
             finished: 'ct-radius is set up.',
+            leftovers: 'A change that stopped may have given these groups rights for ct-radius already, but they aren’t used: {groups}. Revoke the rights in ChurchTools.',
             others: 'The rights check also found {n} deviation. You find it under Settings → Access. | The rights check also found {n} deviations. You find them under Settings → Access.',
             toGuests: 'To the WiFi guests',
             conflict: 'Someone changed the settings since you opened step 6. Nothing was overwritten. Reload the settings and check them again.',

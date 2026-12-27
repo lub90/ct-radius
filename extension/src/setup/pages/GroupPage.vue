@@ -5,11 +5,11 @@
  * offered first; any other group can be named by its ID. A new admin group gets the operator as its first member; a new
  * managers group starts empty. An existing group is used as it is (members, type and status unchanged).
  *
- * On a re-run the stored group is offered first and chosen; confirming it writes nothing. On a finished installation
- * another group is a „Gruppe ändern“ (#108): the same question, then `changeGroup` grants, saves and revokes at once.
+ * On a re-run the stored group is offered first and chosen; confirming it writes nothing. Once settings are
+ * stored, another group is a „Gruppe ändern“ (#108): the same question, then `changeGroup` grants, saves and revokes at once.
  *
  * Written at once: the admin group goes into the session (or straight into `access` when `access` holds a managers
- * group that still exists); the managers group writes `access` with both groups. Before the installation is set up, rights are granted only in step 7.
+ * group that still exists); the managers group writes `access` with both groups. On a first setup, rights are granted only in step 7.
  * A group created by a failed try is reused by its name on the next one (never created twice).
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue';
@@ -19,17 +19,17 @@ import { Banner, ChoiceCard, Field, StatusLine, isolate, useConfirm } from 'ct-e
 import { useServices } from '@/app/services';
 import type { SetupContext } from '../facts';
 import { groupInfo } from '../grants';
-import { changeGroup, GroupChangeError } from '../group-change';
+import { AccessChangedError, changeGroup, GroupChangeError } from '../group-change';
 import { adminsGroupId, type SetupFacts } from '../plan';
 import { categoryIds } from '../provision/categories';
-import { ensureGroup, GroupWithoutRolesError, suggestGroups, writeAccess, type GroupChoice, type GroupOption } from '../provision/groups';
-import { findCreated, type CreatedObject, type SetupSession } from '../session';
-import { useGroupChangeTexts } from '../useGroupChangeTexts';
+import { ensureGroup, GroupWithoutRolesError, suggestGroups, TEAM_GROUP_TYPE, writeAccess, type GroupChoice, type GroupOption } from '../provision/groups';
+import { findCreated, type CreatedObject, type LeftoverGroup, type SetupSession } from '../session';
+import { isStale, useGroupChangeTexts } from '../useGroupChangeTexts';
 
 type Role = 'admins' | 'guestManagers';
 const props = defineProps<{ role: Role; facts: SetupFacts; context: SetupContext; session: SetupSession; recheck: () => Promise<boolean> }>();
-/** `admins`: step 3's group, kept in the session until `access` is written. */
-const emit = defineEmits<{ created: [object: CreatedObject]; admins: [groupId: number]; done: [] }>();
+/** `admins`: step 3's group, kept in the session until `access` is written. `leftover`: may hold rights of a stopped change. */
+const emit = defineEmits<{ created: [object: CreatedObject]; admins: [groupId: number]; leftover: [group: LeftoverGroup]; done: [] }>();
 const { t } = useI18n();
 const { ct, store } = useServices();
 const confirm = useConfirm();
@@ -122,17 +122,18 @@ const valid = computed(() => !loadingStored.value && (existingId.value === null 
 /** The stored group while another one is chosen. */
 const previous = computed(() => (storedGroup.value && existingId.value !== storedGroup.value.id ? storedGroup.value : null));
 
-/** Both stored groups when replacing one moves its rights: set up, and both still exist. Else the old one keeps them. */
+/** Both stored groups when replacing one moves its rights: both still exist, and it isn't the first setup. Else the old
+ *  one keeps them. Only missing settings count as a first setup: admins may write an unreadable value, not delete it. */
 const movable = computed(() => {
     const groups = props.facts.access?.groups;
-    if (!previous.value || props.facts.settings !== 'ok' || !groups) return null;
+    if (!previous.value || props.facts.settings === 'missing' || !groups) return null;
     const bothExist = [groups.admins.groupId, groups.guestManagers.groupId].every((id) => props.facts.existingGroupIds.includes(id));
     return bothExist && (props.role === 'admins' || groups.admins.groupId === adminsId.value) ? groups : null;
 });
 
 const running = ref(false);
 const error = ref<string | null>(null);
-type Move = { target: GroupChoice; shown: NonNullable<typeof movable.value>; oldName: string };
+type Move = { target: GroupChoice; name: string; reused: boolean; shown: NonNullable<typeof movable.value>; oldName: string };
 /** `access` holds the new group already; the revoke on the old one is left. */
 const remaining = shallowRef<Move | null>(null);
 /** The rights moved, but the old group holds some for all categories: said before the next step. */
@@ -140,9 +141,11 @@ const kept = ref<string | null>(null);
 
 /** Asks like „Gruppe ändern“. `null`: not confirmed, or nothing that could be asked. */
 async function askMove(old: GroupOption, shown: Move['shown']): Promise<Move | null> {
+    if (old.id !== shown[props.role].groupId) throw new AccessChangedError();
     const other: Role = props.role === 'admins' ? 'guestManagers' : 'admins';
     const otherId = shown[other].groupId;
-    const id = existingId.value ?? findCreated(props.session, 'group', choice.name.trim())?.id;
+    const reused = existingId.value === null ? findCreated(props.session, 'group', choice.name.trim()) : undefined;
+    const id = existingId.value ?? reused?.id;
     if (id === otherId) {
         error.value = t('access.change.other', { role: t(`access.roles.${other}`) });
         return null;
@@ -161,12 +164,19 @@ async function askMove(old: GroupOption, shown: Move['shown']): Promise<Move | n
     if (!alive) return null;
     const answer = await confirm(question(props.role, { target: { name, ...(id === undefined ? {} : { id }) }, old, other: { id: otherId, name: otherName } }));
     if (!answer.confirmed || !alive) return null;
-    return { target: id === undefined ? { kind: 'new', name } : { kind: 'existing', groupId: id }, shown, oldName: old.name };
+    return { target: id === undefined ? { kind: 'new', name } : { kind: 'existing', groupId: id }, name, reused: reused !== undefined, shown, oldName: old.name };
+}
+
+/** A group created by a failed try may lack its first member: a new admin group has the operator in it. */
+async function addOperator(groupId: number): Promise<void> {
+    if (props.role === 'admins') await ct.addMember(groupId, props.context.me.id, await ct.defaultRole(TEAM_GROUP_TYPE));
 }
 
 /** Grant, save and revoke, or what is left of them. `true` when the page is done. */
-async function move({ target, shown, oldName }: Move): Promise<boolean> {
+async function move(plan: Move): Promise<boolean> {
+    const { target, shown, oldName } = plan;
     try {
+        if (plan.reused && target.kind === 'existing') await addOperator(target.groupId);
         const ids = { catalog: await ct.permissionDefinitions(), categories: await categoryIds(ct, props.context.moduleId), managersGroupId: shown.guestManagers.groupId };
         const members = target.kind === 'new' && props.role === 'admins' ? [props.context.me.id] : [];
         const { access, keptForAll } = await changeGroup(ct, store, props.role, target, ids, { shown, members });
@@ -178,18 +188,35 @@ async function move({ target, shown, oldName }: Move): Promise<boolean> {
         if (e instanceof GroupChangeError) {
             // Listed as created; the next try finds it there by its name.
             if (e.createdGroupId !== undefined && target.kind === 'new') emit('created', { type: 'group', name: target.name, id: e.createdGroupId });
-            if (e.step === 'revoke' && e.newGroupId !== undefined) remaining.value = { target: { kind: 'existing', groupId: e.newGroupId }, shown, oldName };
+            if (e.step === 'revoke' && e.newGroupId !== undefined) remaining.value = { ...plan, target: { kind: 'existing', groupId: e.newGroupId }, reused: false };
+            if ((e.step === 'grant' || e.step === 'save') && e.newGroupId !== undefined) emit('leftover', { id: e.newGroupId, name: plan.name });
         }
         error.value = failureText(props.role, e, oldName);
+        // The old group still has its rights, also when continuing stops because `access` changed.
+        if (remaining.value && isStale(e)) error.value += ` ${t('access.change.failedRevoke', { role: t(`access.roles.${props.role}`), old: isolate(oldName) })}`;
     }
     return false;
+}
+
+/** Nothing is written over groups the operator hasn't seen. */
+async function ensureShown(): Promise<void> {
+    const shown = props.facts.access?.groups;
+    const read = await store.readAccess();
+    const now = read.state === 'ok' ? read.value.groups : undefined;
+    if (now?.admins.groupId !== shown?.admins.groupId || now?.guestManagers.groupId !== shown?.guestManagers.groupId) throw new AccessChangedError();
+    // Step 3 confirmed another admin group than the one stored now, and that one could have been moved: it changed since.
+    const bothExist = shown && [shown.admins.groupId, shown.guestManagers.groupId].every((id) => props.facts.existingGroupIds.includes(id));
+    if (props.role === 'guestManagers' && bothExist && props.facts.settings !== 'missing' && shown.admins.groupId !== adminsId.value) throw new AccessChangedError();
 }
 
 async function resolve(): Promise<number> {
     if (existingId.value !== null && existingId.value !== undefined) return (await ensureGroup(ct, { kind: 'existing', groupId: existingId.value }, [])).groupId;
     const name = choice.name.trim();
     const before = findCreated(props.session, 'group', name);
-    if (before) return (await ensureGroup(ct, { kind: 'existing', groupId: before.id }, [])).groupId;
+    if (before) {
+        await addOperator(before.id);
+        return (await ensureGroup(ct, { kind: 'existing', groupId: before.id }, [])).groupId;
+    }
     const members = props.role === 'admins' ? [props.context.me.id] : [];
     return (await ensureGroup(ct, { kind: 'new', name }, members, (id) => emit('created', { type: 'group', name, id }))).groupId;
 }
@@ -210,6 +237,7 @@ async function submit(): Promise<void> {
             if (plan && (await move(plan))) emit('done');
             return;
         }
+        await ensureShown();
         const groupId = await resolve();
         if (props.role === 'admins') {
             const managers = props.facts.access?.groups.guestManagers.groupId;
@@ -231,6 +259,7 @@ async function submit(): Promise<void> {
         emit('done');
     } catch (e) {
         if (e instanceof GroupWithoutRolesError) error.value = t('setup.group.noRoles');
+        else if (e instanceof AccessChangedError) error.value = t('access.change.conflict');
         else if (e instanceof CtForbiddenError) error.value = t('setup.forbidden');
         else error.value = t('setup.failed');
     } finally {

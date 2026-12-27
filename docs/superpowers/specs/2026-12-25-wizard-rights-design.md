@@ -13,11 +13,13 @@ operators are members right now.
 
 Steps 3 to 5 are always shown and confirmed once per run, prefilled with the stored groups and person. Confirming an
 unchanged value writes nothing. A group picked in step 3 counts from then on, also over the stored one. When another
-group is picked on a finished installation, the step does what "Gruppe ändern" on the access page does (#108): the same
+group is picked once settings are stored (readable or not), the step does what "Gruppe ändern" on the access page does (#108): the same
 question naming the groups, then `changeGroup` (grant, save, revoke), with the same way to continue after a failure. The
-state shown is the state changed; if the stored groups differ meanwhile, nothing is granted or revoked. Before the
-installation is set up, or when the other role's group is gone, there is nothing to move with: a previous group keeps
-rights it already has, and a warning says so. Another API user: the previous one keeps the read rights on purpose, since
+state shown is the state changed; if the stored groups differ meanwhile, nothing is granted or revoked. On a
+first setup (no settings yet), or when the other role's group is gone, there is nothing to move with: a previous group keeps
+rights it already has, and a warning says so. Each step starts from groups read after the step before, and
+nothing is written over stored groups that differ from the shown ones. A group that a stopped change may have given
+rights and that isn't used in the end is named in step 7. Another API user: the previous one keeps the read rights on purpose, since
 the server may still use its token; a warning says to switch the server and then revoke them on the access page.
 
 ## Confirming a grant

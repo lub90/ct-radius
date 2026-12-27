@@ -19,7 +19,7 @@ import GroupPage from './pages/GroupPage.vue';
 import RequirementsPage from './pages/RequirementsPage.vue';
 import SettingsPage from './pages/SettingsPage.vue';
 import { nextStep, STEPS, type SetupFacts, type StepId } from './plan';
-import { newSession, type CreatedObject, type SetupSession, type SettingsDraft } from './session';
+import { newSession, type CreatedObject, type LeftoverGroup, type SetupSession, type SettingsDraft } from './session';
 
 const { t } = useI18n();
 const services = useServices();
@@ -63,13 +63,18 @@ function noteCreated(object: CreatedObject): void {
     session.created.push(object);
 }
 
+function noteLeftover(group: LeftoverGroup): void {
+    if (!session.leftovers.some((g) => g.id === group.id)) session.leftovers.push(group);
+}
+
 function adminsChosen(groupId: number): void {
     session.admins = { groupId };
 }
 
-/** Steps 3 to 5: confirmed in this run; the facts then show what the page wrote. */
+/** Steps 3 to 5: confirmed in this run. The next page waits for new facts: it must not ask about groups read earlier. */
 function confirmed(id: keyof SetupSession['confirmed']): void {
     session.confirmed[id] = true;
+    facts.value = null;
     void refresh();
 }
 
@@ -167,6 +172,7 @@ onBeforeUnmount(() => (alive = false));
                 :recheck="recheck"
                 @created="noteCreated"
                 @admins="adminsChosen"
+                @leftover="noteLeftover"
                 @done="confirmed(step)"
             />
             <ApiUserPage
