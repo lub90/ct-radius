@@ -390,13 +390,30 @@ Adjust the network settings or other settings for your container if necessary to
 
 ### Load ChurchTools changes at once (`refresh-now.sh`)
 
-The `ct-radius-refresh` service loads the people, their groups and the guests from ChurchTools every 15 minutes. A login never loads ChurchTools for a username it doesn't know (anyone in reach of your WiFi can send any username), so a new person or guest, a changed username or a changed guest password reaches the WiFi with the next run of the service. To load everything at once, run in the container's folder:
+The `ct-radius-refresh` service loads the people, their groups and the guests from ChurchTools every 15 minutes. A login never loads ChurchTools for a username it doesn't know (anyone in reach of your WiFi can send any username), so a new person or guest, a changed username or a new guest password reaches the WiFi with the next run of the service. To load everything at once, run in the container's folder:
 
 ```bash
 sudo ./refresh-now.sh
 ```
 
 It runs the service's refresh command in `ct-radius-refresh` (as the service user) and prints its messages; a refresh that is already running is waited for. Exit code 0 means every module's list was loaded. `generate-necessary-files.sh` copies the script into the folder; for an existing folder copy `setup/refresh-now.sh` there yourself.
+
+This loads what is new. What FreeRADIUS answered in the last 15 minutes stays in its memory, so a removed person or an old password can still work for that long: see the next section.
+
+### Lock someone out at once
+
+After a lost device, a leaked password or a person who must no longer get in. Do all steps, in this order; without them it takes [up to about 4.5 hours](./ct-groups.md#how-long-changes-take).
+
+1. **Take the access away** in ChurchTools:
+   - a member: remove the person from every group in `wifiAccessGroups` and `vlanMapping`. If only the password leaked, set a new one in ct-pass-store instead.
+   - a guest: delete the guest in the extension, or give the guest a new password.
+2. **Load the lists:** `sudo ./refresh-now.sh` in the container's folder. It must report `succeeded` for every module; if it fails, the old list still lets the person in.
+3. **Drop the cached answers:** `sudo docker compose restart ct-radius-server`. Only after step 2: a login in between would be cached again. For a few seconds nobody can log in; connected devices aren't affected.
+4. **Disconnect the device** in your access point's management. Until then it stays online, up to `sessionTimeoutSeconds` (4 hours by default).
+
+If ChurchTools can't be reached, step 2 fails. Then block the device in the access point's management, or stop all logins with `sudo docker compose stop ct-radius-server` until ChurchTools is back.
+
+If the person was a WiFi manager or an admin, they may know guests' passwords too: see [Before you remove a WiFi manager](./ct-guests.md#before-you-remove-a-wifi-manager).
 
 ### Is the refresh working? (healthcheck)
 

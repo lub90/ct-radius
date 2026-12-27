@@ -95,7 +95,7 @@ Guests are created in the list under "WLAN-Gäste"; the guest form offers perman
 
 See the [extension's changelog](../extension/CHANGELOG.md#known-limitations).
 
-Note: FreeRADIUS caches a successful answer per username for 15 minutes (see the answer cache in [ct-groups](ct-groups.md)). A deleted guest can therefore still connect for up to 15 minutes after their last successful login (see [How long changes take](ct-groups.md#how-long-changes-take)); restart the container to drop all cached answers immediately.
+Note: FreeRADIUS caches a successful answer per username for 15 minutes (see the answer cache in [ct-groups](ct-groups.md)). Together with the refresh job, a deleted guest or an old password can therefore still connect for up to about 30 minutes (see [How long changes take](#how-long-changes-take)). To lock a guest out sooner, follow [Lock someone out at once](setup.md#lock-someone-out-at-once).
 
 ## Usernames
 
@@ -108,11 +108,25 @@ The guest list is reloaded every 15 minutes by the refresh job; a login never lo
 | Change | Takes effect |
 | --- | --- |
 | New guest | up to 15 min (refresh job), or at once with `refresh-now.sh` |
-| Password or username changed | up to 15 min (refresh job), or at once with `refresh-now.sh`; the old password works until then |
-| Validity (`valid.from`/`valid.to`) changed | up to 15 min (refresh job), or at once with `refresh-now.sh` |
+| New password or username works | up to 15 min (refresh job), or at once with `refresh-now.sh` |
+| Old password or username stops working | up to ~30 min (refresh job 15 + FreeRADIUS 15); the old password sooner if the new one is used first |
+| Validity extended (later end, earlier start) | up to 15 min (refresh job), or at once with `refresh-now.sh` |
+| Validity shortened (earlier end, later start) | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
+| VLAN changed | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
 | Guest deleted | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
 
+The 15 minutes of FreeRADIUS are its [answer cache](ct-groups.md#answer-cache-in-freeradius). **`refresh-now.sh` alone doesn't clear it**: only a restart of `ct-radius-server` does. If something must stop at once, follow [Lock someone out at once](setup.md#lock-someone-out-at-once).
+
 The end date itself needs no waiting: the cached answer and the session of a guest end with it, if the access point follows `Session-Timeout` (see [Session length](setup.md#session-length)). A new end date, a deletion or a new password reaches a connected device when its session ends, after 4 hours by default. See the [full table](ct-groups.md#how-long-changes-take).
+
+## Before you remove a WiFi manager
+
+WiFi managers and admins can read the passwords of all guests. Whoever leaves the group no longer sees the guest list, but still knows what they noted or remember. So before you remove someone:
+
+1. Go through the **permanent guests** in the guest list. Delete those nobody needs; give the others a new password and enter it on the device. A guest you don't recognise may be one the person created for themselves.
+2. Do the same for guests that are still valid for a long time.
+3. Then remove the person from the group in ChurchTools.
+4. If it has to happen at once, continue with step 2 of [Lock someone out at once](setup.md#lock-someone-out-at-once).
 
 ## Permanent access
 

@@ -129,7 +129,7 @@ describe('GuestListView', () => {
 
     it('footer note and navigation buttons', async () => {
         const { wrapper, router } = await mountList();
-        expect(wrapper.text()).toContain('Ein gelöschter Gast kann sich noch bis zu 30 Minuten verbinden.');
+        expect(wrapper.text()).toContain('Ein gelöschter Gast oder ein altes Passwort kommt noch bis zu 30 Minuten ins WLAN');
         await wrapper.findAll('button').find((b) => b.text() === '+ Gast anlegen')!.trigger('click');
         await flushPromises();
         expect(router.currentRoute.value.path).toBe('/guests/new');

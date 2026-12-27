@@ -14,6 +14,7 @@ have; see [docs/ct-guests.md](../docs/ct-guests.md#the-access-page).
 - Two guests can't get the same username any more, not even when two people save at the same moment. Existing duplicates
   are marked in the guest list (#57).
 - The guest form always shows a guest's stored VLAN and keeps it, also when the settings offer no VLANs (#53).
+- The hint below the guest list names all delays, not only the one of a deleted guest (#66).
 
 ## 1.0.1 (2026-12-25)
 
