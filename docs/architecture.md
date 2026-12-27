@@ -144,7 +144,7 @@ in `typescript/`.
 | A login never loads ChurchTools for a name that isn't in the list. | `run-eap-tests.sh --real` (scenario 5) |
 | `ct-radius-refresh` gets the ChurchTools URL and token and no other secret. | `tests/guards/healthcheck.test.ts`, `docker/compose-login-test.sh` |
 | Secrets come from the environment; `config.json` with one is refused. Key files must be encrypted. | `CtGroupsModule.constructor.test.ts`, `tests/guards/configs.test.ts` |
-| ChurchTools and the backend are called over `https` only, with certificate checks on. | `CtGroupsModule.constructor.test.ts`, `tests/guards/configs.test.ts` |
+| ChurchTools and the backend are called over `https` only, with certificate checks on. | `AppConfigSchema.test.ts`, `CtGroupsModule.constructor.test.ts`, `tests/guards/configs.test.ts` |
 | The cache files are readable by the service user only. | `tests/core/cache/restrictCacheFile.test.ts`, `tests/guards/leakSweep.test.ts` |
 | A guest's VLAN must be in the server's `allowedVlans`. | `CtGuestsModule.vlanRules.test.ts` |
 | The extension grants only the rights in `extension/src/setup/rights.ts`. | `extension/tests/setup/rights.test.ts` |
