@@ -37,9 +37,19 @@ describe("ChallengeResponse", () => {
     expect(() => new ChallengeResponse("GoodPass123!")).not.toThrow();
   });
 
-  it("accepts a password of up to 256 characters", () => {
+  it("accepts a password of 256 characters", () => {
     expect(new ChallengeResponse("a".repeat(256)).toString()).toBe(`Cleartext-Password := "${"a".repeat(256)}"`);
-    expect(() => new ChallengeResponse("a".repeat(257))).toThrow(/longer than 256 characters/);
+  });
+
+  it("refuses a longer password without naming it", () => {
+    expect(() => new ChallengeResponse("a".repeat(257))).toThrow(new Error("Cleartext password is longer than 256 characters"));
+  });
+
+  it("the longest answer stays short", () => {
+    const vlan = { tunnelType: 13, tunnelMediumType: 6, tunnelPrivateGroupId: Number.MAX_SAFE_INTEGER };
+    const r = new ChallengeResponse("a".repeat(256), vlan, new Date("2999-12-31T00:00:00Z")).decidedFor("a".repeat(5000));
+    r.limitSession(Number.MAX_SAFE_INTEGER);
+    expect(Buffer.byteLength(r.toString())).toBeLessThan(600);
   });
 
   it("ChallengeResponse with VLAN 0 prints the group id line", () => {

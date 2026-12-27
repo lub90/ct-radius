@@ -449,23 +449,21 @@ describe("CtGuestsModule.authorize()", () => {
       await expect(module.authorize(req)).rejects.toThrow();
     });
 
-    it("handles very long passwords", async () => {
-      const longPassword = "x".repeat(5000);
-
-      mockGet.mockResolvedValue({
+    it("answers with a password of 256 characters and refuses a longer one", async () => {
+      const guest = (length: number) => ({
         username: "alice",
-        password: longPassword,
-        valid: {
-          from: new Date("2025-01-01"),
-          to: new Date("2099-12-31"),
-        },
+        password: "x".repeat(length),
+        valid: { from: new Date("2025-01-01"), to: new Date("2099-12-31") }
       });
-
       const req: UserRequest = { username: "alice", requestedVlanId: undefined };
-      const result = await module.authorize(req);
 
+      mockGet.mockResolvedValue(guest(256));
+      const result = await module.authorize(req);
       expect(result).toBeInstanceOf(ChallengeResponse);
-      expect(result.cleartextPassword).toBe(longPassword);
+      expect(result.cleartextPassword).toBe("x".repeat(256));
+
+      mockGet.mockResolvedValue(guest(257));
+      await expect(module.authorize(req)).rejects.toThrow(/longer than 256 characters/);
     });
   });
 
