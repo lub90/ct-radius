@@ -119,14 +119,14 @@ The 15 minutes of FreeRADIUS are its [answer cache](ct-groups.md#answer-cache-in
 
 The end date itself needs no waiting: the cached answer and the session of a guest end with it, if the access point follows `Session-Timeout` (see [Session length](setup.md#session-length)). A new end date, a deletion or a new password reaches a connected device when its session ends, after 4 hours by default. See the [full table](ct-groups.md#how-long-changes-take).
 
-## Before you remove a WiFi manager
+## Removing a WiFi manager
 
-WiFi managers and admins can read the passwords of all guests. Whoever leaves the group no longer sees the guest list, but still knows what they noted or remember. So before you remove someone:
+WiFi managers and admins can read the passwords of all guests and create guests. Whoever leaves the group no longer sees the guest list, but still knows what they noted or remember. So take the rights away first; as long as the person has them, they can read every new password, too:
 
-1. Go through the **permanent guests** in the guest list. Delete those nobody needs; give the others a new password and enter it on the device. A guest you don't recognise may be one the person created for themselves.
-2. Do the same for guests that are still valid for a long time.
-3. Then remove the person from the group in ChurchTools.
-4. If it has to happen at once, continue with step 2 of [Lock someone out at once](setup.md#lock-someone-out-at-once).
+1. Remove the person from the managers and the admins group in ChurchTools. Let the operator open the [access page](#the-access-page): the rights check lists rights the person holds in another way.
+2. Go through the **permanent guests** in the guest list. Delete those nobody needs; give the others a new password and enter it on the device. A guest you don't recognise may be one the person created for themselves.
+3. Do the same for guests that are still valid for a long time.
+4. If it has to take effect at once, continue with step 2 of [Lock someone out at once](setup.md#lock-someone-out-at-once).
 
 ## Permanent access
 

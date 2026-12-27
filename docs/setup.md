@@ -406,14 +406,14 @@ After a lost device, a leaked password or a person who must no longer get in. Do
 
 1. **Take the access away** in ChurchTools:
    - a member: remove the person from every group in `wifiAccessGroups` and `vlanMapping`. If only the password leaked, set a new one in ct-pass-store instead.
+   - a WiFi manager or an admin of the extension: also follow [Removing a WiFi manager](./ct-guests.md#removing-a-wifi-manager), steps 1 to 3, before you go on: they know guests' passwords.
    - a guest: delete the guest in the extension, or give the guest a new password.
-2. **Load the lists:** `sudo ./refresh-now.sh` in the container's folder. It must report `succeeded` for every module; if it fails, the old list still lets the person in.
+2. **Load the lists:** `sudo ./refresh-now.sh` in the container's folder. It must report `succeeded` for every module; if it fails, the old list still lets the person in. If it says `Another process refreshed ... meanwhile`, run it again: that refresh may have started before step 1.
 3. **Drop the cached answers:** `sudo docker compose restart ct-radius-server`. Only after step 2: a login in between would be cached again. For a few seconds nobody can log in; connected devices aren't affected.
-4. **Disconnect the device** in your access point's management. Until then it stays online, up to `sessionTimeoutSeconds` (4 hours by default).
+4. **Disconnect the device** in your access point's management. Until then it stays online, up to `sessionTimeoutSeconds` (4 hours by default). Check that it doesn't come back: some access points let a device rejoin for a while without asking the RADIUS server. If it does, block the device there.
 
 If ChurchTools can't be reached, step 2 fails. Then block the device in the access point's management, or stop all logins with `sudo docker compose stop ct-radius-server` until ChurchTools is back.
 
-If the person was a WiFi manager or an admin, they may know guests' passwords too: see [Before you remove a WiFi manager](./ct-guests.md#before-you-remove-a-wifi-manager).
 
 ### Is the refresh working? (healthcheck)
 
