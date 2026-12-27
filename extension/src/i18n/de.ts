@@ -304,6 +304,7 @@ export default {
             current: 'bisher ausgewählt',
             previousMoves: 'Nach „Weiter“ fragt der Assistent nach. Dann bekommt die neue Gruppe die Rechte sofort, und die bisherige Gruppe „{name}“ verliert sie.',
             keptForAll: 'Die neue Gruppe hat die Rechte. Die bisherige Gruppe „{name}“ hat aber für alle Kategorien weiterhin: {rights}. Das wurde von Hand vergeben. Entziehe es ihr in ChurchTools.',
+            mayHoldRights: 'Die neue Gruppe „{name}“ hat vielleicht schon Rechte für ct-radius. Soll sie sie nicht behalten, entziehe sie ihr in ChurchTools.',
             previousMayKeep: 'Hat die bisherige Gruppe „{name}“ schon Rechte für ct-radius, behält sie diese: Der Assistent entzieht sie ihr nicht. Soll sie sie nicht behalten, entziehe sie ihr nach der Einrichtung in ChurchTools.',
             suggested: 'Vorhandene Gruppe verwenden: Diese Gruppen haben schon Rechte für ct-radius.',
             suggestionHelp: 'Mitglieder und Typ bleiben unverändert.',

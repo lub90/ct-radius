@@ -10,7 +10,7 @@ import GroupPage from '@/setup/pages/GroupPage.vue';
 import type { SetupFacts } from '@/setup/plan';
 import { writeAccess } from '@/setup/provision/groups';
 import { newSession, type SetupSession } from '@/setup/session';
-import { RadiusStore } from '@/store/repository';
+import { ConflictError, RadiusStore } from '@/store/repository';
 import { ACCESS, ADMINS, API_USER, MANAGERS, OPERATOR, OTHER, auth, granted, instance } from './rights-fixture';
 
 beforeEach(() => {
@@ -150,6 +150,7 @@ describe('GroupPage moves the rights on a finished installation', () => {
         const { ct, wrapper, groups, pick, submit, answer } = await open(role);
         const { old, role: oldRole } = TABLE_ROLES[role];
         expect(await ct.domainPermissions('group_role', oldRole)).not.toEqual([]);
+        const add = vi.spyOn(ct, 'addMember');
         await pick(OTHER);
         await submit();
         expect(pendingConfirm.value?.subject).toMatchObject({ name: 'Technik', detail: `ID ${OTHER}` });
@@ -161,6 +162,7 @@ describe('GroupPage moves the rights on a finished installation', () => {
         expect((await groups())[role].groupId).toBe(OTHER);
         expect(await ct.domainPermissions('group_role', oldRole)).toEqual([]);
         expect(wrapper.emitted('done')).toHaveLength(1);
+        expect(add).not.toHaveBeenCalled(); // an existing group is used as it is
     });
 
     it('a cancelled question changes nothing and stays on the page', async () => {
@@ -213,6 +215,7 @@ describe('GroupPage moves the rights on a finished installation', () => {
         expect(wrapper.text()).toContain('eingetragen ist aber noch die alte');
         expect(wrapper.emitted('done')).toBeUndefined();
         expect(apply).toHaveBeenCalledTimes(1);
+        expect(wrapper.emitted('leftover')).toEqual([[{ id: session.created[0]!.id, name: 'WLAN-Admins' }]]);
 
         await submit();
         await answer(true);
@@ -267,18 +270,32 @@ describe('GroupPage moves the rights on a finished installation', () => {
         expect(wrapper.emitted('done')).toHaveLength(1);
     });
 
-    it('an admin group whose first member couldn’t be added gets them on the next try', async () => {
-        const { ct, session, wrapper, groups, submit, answer } = await open('admins');
+    it('a conflict while saving names the new group, which may hold rights already', async () => {
+        const { ct, store, wrapper, groups, pick, submit, answer } = await open('admins');
+        vi.spyOn(store, 'saveAccess').mockRejectedValueOnce(new ConflictError('changed'));
+        await pick(OTHER);
+        await submit();
+        await answer(true);
+        expect((await groups()).admins.groupId).toBe(ADMINS);
+        expect(await ct.domainPermissions('group_role', 120)).not.toEqual([]);
+        expect(plain(wrapper.text())).toContain('Jemand hat den Zugriff inzwischen geändert');
+        expect(plain(wrapper.text())).toContain('Die neue Gruppe „Technik“ hat vielleicht schon Rechte');
+    });
+
+    it.each(['ok', 'missing'] as const)('settings %s: an admin group whose first member couldn’t be added gets them on the next try', async (settings) => {
+        const { ct, session, wrapper, groups, submit, answer } = await open('admins', { facts: { settings } });
+        const asks = settings === 'ok';
         const create = vi.spyOn(ct, 'createGroup');
         const add = vi.spyOn(ct, 'addMember').mockRejectedValueOnce(new Error('network'));
         await wrapper.find('[data-test=kind-new] input').setValue(true);
         await submit();
-        await answer(true);
+        if (asks) await answer(true);
         expect(session.created).toHaveLength(1);
+        expect(wrapper.emitted('leftover')).toBeUndefined(); // nothing was granted yet
         const id = session.created[0]!.id;
         expect((await groups()).admins.groupId).toBe(ADMINS);
         await submit();
-        await answer(true);
+        if (asks) await answer(true);
         expect(create).toHaveBeenCalledTimes(1);
         expect(add.mock.lastCall?.slice(0, 2)).toEqual([id, OPERATOR]);
         expect((await ct.group(id)).memberCount).toBe(1);
@@ -373,13 +390,73 @@ describe('GroupPage moves the rights on a finished installation', () => {
         expect((await groups()).admins.groupId).toBe(ADMINS);
     });
 
-    it('confirming the stored group stops when somebody changed the groups meanwhile', async () => {
-        const { store, wrapper, groups, submit } = await open('guestManagers');
-        await writeAccess(store, { groups: { admins: { groupId: ADMINS }, guestManagers: { groupId: 77 } } });
+    it.each([
+        ['admins', 'ok', false],
+        ['guestManagers', 'ok', false],
+        ['admins', 'missing', true],
+        ['guestManagers', 'missing', true],
+    ] as const)('%s changed meanwhile, settings %s, another group picked %s: nothing is written over it', async (changed, settings, other) => {
+        const { store, wrapper, groups, pick, submit } = await open('guestManagers', { facts: { settings } });
+        const now = { ...ACCESS.groups, [changed]: { groupId: 77 } };
+        await writeAccess(store, { groups: now });
+        if (other) await pick(OTHER);
         await submit();
         expect(wrapper.text()).toContain('Jemand hat den Zugriff inzwischen geändert');
-        expect((await groups()).guestManagers.groupId).toBe(77);
+        expect(await groups()).toEqual(now);
         expect(wrapper.emitted('done')).toBeUndefined();
+    });
+
+    it('step 4 after a new admin group in step 3 while the managers group is gone: stores both', async () => {
+        const { wrapper, groups, submit } = await open('guestManagers', { facts: { existingGroupIds: [ADMINS, OTHER] }, session: { admins: { groupId: OTHER } } });
+        await wrapper.find('[data-test=kind-new] input').setValue(true);
+        await submit();
+        const now = await groups();
+        expect(now.admins.groupId).toBe(OTHER);
+        expect([ADMINS, MANAGERS, OTHER]).not.toContain(now.guestManagers.groupId);
+        expect(wrapper.emitted('done')).toHaveLength(1);
+    });
+
+    it('a new managers group gets no member, not even on the next try', async () => {
+        const { ct, wrapper, submit, answer } = await open('guestManagers');
+        const add = vi.spyOn(ct, 'addMember');
+        vi.spyOn(ct, 'applyPermissions').mockRejectedValueOnce(new Error('network'));
+        await wrapper.find('[data-test=kind-new] input').setValue(true);
+        await submit();
+        await answer(true);
+        await submit();
+        await answer(true);
+        expect(wrapper.emitted('done')).toHaveLength(1);
+        expect(add).not.toHaveBeenCalled();
+    });
+
+    it('continuing clears the error and still names what the old group holds for all categories', async () => {
+        const { ct, wrapper, pick, submit, answer } = await open('admins');
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 100, operation: 'save', authId: auth('ctradius:view custom data'), dataId: [-1] }]);
+        const apply = ct.applyPermissions.bind(ct);
+        let fail = true;
+        vi.spyOn(ct, 'applyPermissions').mockImplementation(async (c) => {
+            if (fail && c.some((x) => x.operation === 'delete')) throw new Error('network');
+            return apply(c);
+        });
+        await pick(OTHER);
+        await submit();
+        await answer(true);
+        fail = false;
+        await submit();
+        expect(wrapper.find('[data-test=kept-rights]').exists()).toBe(true);
+        expect(wrapper.find('.ceu-banner--error').exists()).toBe(false);
+        expect(wrapper.find('[data-test=group-submit]').text()).toBe('Weiter');
+    });
+
+    it('never asks with a group name that isn’t the one that would lose its rights', async () => {
+        const { ct, wrapper, pick, submit } = await open('admins');
+        const apply = vi.spyOn(ct, 'applyPermissions');
+        await wrapper.setProps({ facts: facts({ existingGroupIds: [77, MANAGERS, OTHER], access: { ...ACCESS, groups: { ...ACCESS.groups, admins: { groupId: 77 } } } }) });
+        await pick(OTHER);
+        await submit();
+        expect(pendingConfirm.value).toBeNull();
+        expect(apply).not.toHaveBeenCalled();
+        expect(wrapper.text()).toContain('Jemand hat den Zugriff inzwischen geändert');
     });
 
     it('step 4 stops when the stored admin group is not the one confirmed in step 3', async () => {

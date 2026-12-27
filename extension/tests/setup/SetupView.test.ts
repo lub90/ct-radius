@@ -299,26 +299,69 @@ describe('SetupView: migrating an existing installation', () => {
         again.wrapper.unmount();
     });
 
-    it('step 7 names a group that a stopped change may have given rights', async () => {
+    it('step 4 opens only with groups read after step 3', async () => {
         const ct = legacyInstance();
         const first = await mountWizard(ct);
         await toStep7(first.wrapper);
         await finish(first.wrapper);
         first.wrapper.unmount();
         const { wrapper, store } = await mountWizard(ct);
-        vi.spyOn(store, 'saveAccess').mockRejectedValueOnce(new Error('network'));
+        const late = await ct.createGroup('Spontan', 2);
+        const readAccess = store.readAccess.bind(store);
+        let reads = 0;
+        let release = () => {};
+        vi.spyOn(store, 'readAccess').mockImplementation(async () => {
+            // The first read is step 3's own check, the second one loads the next step.
+            if (++reads === 2) {
+                await new Promise<void>((resolve) => (release = resolve));
+                const read = await readAccess();
+                if (read.state !== 'ok') throw new Error(read.state);
+                return { ...read, value: { ...read.value, groups: { ...read.value.groups, guestManagers: { groupId: late } } } };
+            }
+            return readAccess();
+        });
+        await click(wrapper, '[data-test=group-submit]');
+        expect(reads).toBe(2);
+        expect(wrapper.find('[data-test=group-submit]').exists()).toBe(false);
+        release();
+        await settle();
+        expect(title(wrapper)).toBe('Schritt 4 von 7: WLAN-Verwalter-Gruppe');
+        expect(wrapper.find(`[data-test=suggestion-${late}]`).text()).toContain('bisher');
+        wrapper.unmount();
+    });
+
+    it.each([
+        ['another group is chosen afterwards: step 7 names it once', false],
+        ['the same group is used in the end: step 7 says nothing', true],
+    ])('a change stopped twice while saving, %s', async (_, sameGroup) => {
+        const ct = legacyInstance();
+        const first = await mountWizard(ct);
+        await toStep7(first.wrapper);
+        await finish(first.wrapper);
+        first.wrapper.unmount();
+        const { wrapper, store } = await mountWizard(ct);
+        const move = async () => {
+            await click(wrapper, '[data-test=group-submit]');
+            answerConfirm({ confirmed: true });
+            await settle();
+        };
+        vi.spyOn(store, 'saveAccess').mockRejectedValueOnce(new Error('network')).mockRejectedValueOnce(new Error('network'));
         await wrapper.find('[data-test=kind-new] input').setValue(true);
         await wrapper.find('[data-test=group-name]').setValue('Verworfen');
-        await click(wrapper, '[data-test=group-submit]');
-        answerConfirm({ confirmed: true });
-        await settle();
-        await wrapper.find(`[data-test=suggestion-${TECHNIK}] input`).setValue(true);
-        await click(wrapper, '[data-test=group-submit]');
+        await move();
+        await move();
+        if (sameGroup) await move();
+        else {
+            await wrapper.find(`[data-test=suggestion-${TECHNIK}] input`).setValue(true);
+            await click(wrapper, '[data-test=group-submit]');
+        }
         await click(wrapper, '[data-test=group-submit]');
         await click(wrapper, '[data-test=api-user-submit]');
         await click(wrapper, '[data-test=settings-submit]');
         await finish(wrapper);
-        expect(plain(wrapper.find('[data-test=leftovers]').text())).toMatch(/Verworfen \(ID \d+\)/);
+        expect(wrapper.find('[data-test=finished]').exists()).toBe(true);
+        if (sameGroup) expect(wrapper.find('[data-test=leftovers]').exists()).toBe(false);
+        else expect(plain(wrapper.find('[data-test=leftovers]').text()).match(/Verworfen \(ID \d+\)/g)).toHaveLength(1);
         wrapper.unmount();
     });
 
@@ -333,6 +376,9 @@ describe('SetupView: migrating an existing installation', () => {
         await click(wrapper, '[data-test=group-submit]');
         await wrapper.find('[data-test=kind-new] input').setValue(true);
         await wrapper.find('[data-test=group-name]').setValue('Neue Verwalter');
+        const stored = await store.readAccess();
+        if (stored.state !== 'ok') throw new Error(stored.state);
+        const oldRoles = (await ct.groupRoles(stored.value.groups.guestManagers.groupId)).map((r) => r.id);
         expect(plain(wrapper.find('[data-test=previous-group]').text())).toBe(
             'Nach „Weiter“ fragt der Assistent nach. Dann bekommt die neue Gruppe die Rechte sofort, und die bisherige Gruppe „WLAN-Verwalter“ verliert sie.',
         );
@@ -352,6 +398,8 @@ describe('SetupView: migrating an existing installation', () => {
         expect(access.value.groups.admins.groupId).toBe(TECHNIK);
         expect(access.value.apiUser).toEqual({ personId: 4 });
         expect((await ct.groupDetails(access.value.groups.guestManagers.groupId)).name).toBe('Neue Verwalter');
+        expect(oldRoles).not.toEqual([]);
+        for (const role of oldRoles) expect(await ct.domainPermissions('group_role', role)).toEqual([]);
 
         await click(wrapper, '[data-test=settings-submit]');
         const asked = await finish(wrapper);

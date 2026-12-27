@@ -192,6 +192,8 @@ async function move(plan: Move): Promise<boolean> {
             if ((e.step === 'grant' || e.step === 'save') && e.newGroupId !== undefined) emit('leftover', { id: e.newGroupId, name: plan.name });
         }
         error.value = failureText(props.role, e, oldName);
+        // Reloading drops the session, so step 7 couldn't name the new group.
+        if (isStale(e) && e instanceof GroupChangeError && (e.step === 'grant' || e.step === 'save')) error.value += ` ${t('setup.group.mayHoldRights', { name: isolate(plan.name) })}`;
         // The old group still has its rights, also when continuing stops because `access` changed.
         if (remaining.value && isStale(e)) error.value += ` ${t('access.change.failedRevoke', { role: t(`access.roles.${props.role}`), old: isolate(oldName) })}`;
     }

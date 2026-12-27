@@ -308,6 +308,7 @@ const en: Messages<typeof de> = {
             current: 'current choice',
             previousMoves: 'After "Next" the wizard asks you to confirm. Then the new group gets the rights right away, and the previous group "{name}" loses them.',
             keptForAll: 'The new group has the rights. But the previous group "{name}" still has for all categories: {rights}. That was granted by hand. Revoke it in ChurchTools.',
+            mayHoldRights: 'The new group "{name}" may have rights for ct-radius already. If it shouldn’t keep them, revoke them in ChurchTools.',
             previousMayKeep: 'If the previous group "{name}" already has rights for ct-radius, it keeps them: the wizard doesn’t revoke them. If it shouldn’t keep them, revoke them in ChurchTools after the setup.',
             suggested: 'Use an existing group: these groups have rights for ct-radius already.',
             suggestionHelp: 'Members and type stay as they are.',
