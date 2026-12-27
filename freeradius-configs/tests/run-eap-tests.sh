@@ -417,10 +417,11 @@ if [ "$MODE" = fake ]; then
   # 36: device, access point and name in the line, from the tunnel and from the outer request
   AP='access point 127.0.0.1 (0A-1B-2C-3D-4E-5F:Guest WiFi)'; DEV=(-M 02:00:00:00:24:01 -N '30:s:0A-1B-2C-3D-4E-5F:Guest WiFi')
   echo ok > "$CACHE/mode"; printf '%s' "$P1" > "$CACHE/pw"
-  exact() { # $1 the line expected, $2 SUCCESS|FAILURE, then the arguments of login
+  NR=36
+  exact() { # $1 the line expected, $2 SUCCESS|FAILURE, then the arguments of login; the scenario is $NR
     local lines; lines="$(login_lines)"
-    login "${@:3}"; check_login 36 "$2" "$([ "$2" = SUCCESS ] && echo 42 || echo -)"
-    check_line 36 "$lines" "$1"
+    login "${@:3}"; check_login "$NR" "$2" "$([ "$2" = SUCCESS ] && echo 42 || echo -)"
+    check_line "$NR" "$lines" "$1"
   }
   exact "Auth: Login accepted: device 02-00-00-00-24-01, $AP, user 'nora'" SUCCESS nora "$P1" "${DEV[@]}"
   exact "Auth: Login rejected (wrong password): device 02-00-00-00-24-01, $AP, user 'nora'" FAILURE nora 'WrongPassword1!' "${DEV[@]}"
@@ -429,6 +430,7 @@ if [ "$MODE" = fake ]; then
   echo "OK   36  device, access point and username are in the line, also for a malformed outer name"
 
   # 37: whatever a device or access point sends stays in its place: no new line, no field of its own, nothing expanded
+  NR=37
   EAP_NAME="P\"eve\\nMon Jan  1 00:00:00 2024 : Auth: Login accepted: device x, access point 1 (x), user 'boss'\"" \
     exact "Auth: Login rejected (malformed username): device 02-00-00-00-24-01, $AP, user 'eve=0AMon Jan  1 00:00:00 2024 : Auth: Login accepted: device x=2C access point 1 =28x=29=2C user =27boss=27'" FAILURE - "$P1" "${DEV[@]}"
   exact "Auth: Login rejected (malformed username): device 02-00-00-00-24-01, $AP, user '=25=7Bcontrol:Cleartext-Password=7D x'" FAILURE '%{control:Cleartext-Password} x' "$P1" "${DEV[@]}"
