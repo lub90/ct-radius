@@ -124,5 +124,41 @@ export const ctCases: ContractCase<CtTarget>[] = [
       });
       assert.ok(usernames.includes(guestValueName), "the guest is among the values");
     }
+  },
+  {
+    name: "a stored guest text comes back with the same content, new and changed",
+    async run({ client, extensionKey, guestCategoryShorty, guestValueName, storeGuestText, deleteGuestValue }) {
+      const api = createCtApi(client, extensionKey);
+      const moduleId = await api.moduleId(extensionKey);
+      assert.ok(moduleId !== null);
+      const category = (await api.categories(moduleId)).find((c) => c.name === guestCategoryShorty);
+      assert.ok(category, "guest category is listed");
+      const stored = async (id: number) => {
+        const value = (await api.values(moduleId, category.id)).find((v) => v.id === id);
+        assert.ok(value, "the value is listed");
+        // as the extension's saveGuest compares: whitespace and escapes may differ, content and key order may not
+        return JSON.stringify(JSON.parse(value.value));
+      };
+      // What a manager may type into the comment: markup, quotes, line breaks, umlauts, emoji, spaces at the ends
+      const text = (comment: string) =>
+        JSON.stringify({
+          username: guestValueName,
+          password: "Contract!@$%&*-_+=?.1",
+          valid: { from: "2020-01-01T00:00:00.000Z", to: "2020-01-02T00:00:00.000Z" },
+          assignedVlan: 0,
+          comment
+        });
+      const first = text(' <b>Zoë & "Jürgen"</b> \\ / \'x\' 100 % 😀\r\n\tline 2  ');
+      const changed = text("&amp; &lt;i&gt; \\u00e4 \\n + ß € ");
+      const id = await storeGuestText(first);
+      try {
+        assert.equal(await stored(id), first);
+        assert.equal(await storeGuestText(changed, id), id, "a change keeps the value's ID");
+        assert.equal(await stored(id), changed);
+      } finally {
+        await deleteGuestValue(id);
+      }
+      assert.ok(!(await api.values(moduleId, category.id)).some((v) => v.id === id), "the deleted value is gone");
+    }
   }
 ];

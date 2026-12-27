@@ -103,9 +103,14 @@ class FakeAdmin implements AdminApi {
       this.values.push(v);
       return ok(v, 201);
     }
-    if ((m = p.match(/^\/custommodules\/\d+\/customdatacategories\/\d+\/customdatavalues\/(\d+)$/)) && method === "DELETE") {
+    if ((m = p.match(/^\/custommodules\/\d+\/customdatacategories\/\d+\/customdatavalues\/(\d+)$/)) && (method === "DELETE" || method === "PUT")) {
       const id = Number(m[1]);
-      if (!this.values.some((v) => v.id === id)) return notFound;
+      const stored = this.values.find((v) => v.id === id);
+      if (!stored) return notFound;
+      if (method === "PUT") {
+        stored.value = body.value;
+        return ok(stored);
+      }
       this.values = this.values.filter((v) => v.id !== id);
       return { status: 204, json: undefined };
     }
@@ -163,6 +168,19 @@ describe("prepareInstance", () => {
     expect(await cleanup.run()).toEqual([]);
     expect(admin.modules).toEqual([]);
     expect(admin.groups.size).toBe(0);
+  });
+
+  it("a guest text a case stored is removed by the cleanup, also when the case did not; another name is refused", async () => {
+    const admin = new FakeAdmin();
+    const cleanup = new Cleanup();
+    const prepared = await prepareInstance(admin, cleanup, { activePersonId: 21, waitingPersonId: 22 });
+    const text = (comment: string) => JSON.stringify({ username: TEMP_NAME, comment });
+    const id = await prepared.storeGuestText(text("a"));
+    expect(await prepared.storeGuestText(text("b"), id)).toBe(id);
+    expect(admin.values.find((v) => v.id === id)?.value).toBe(text("b"));
+    await expect(prepared.storeGuestText(JSON.stringify({ username: "real-guest" }))).rejects.toThrow(/must be named/);
+    expect(await cleanup.run()).toEqual([]);
+    expect(admin.values).toEqual([]);
   });
 
   it("a leftover found after cleanup is a failure", async () => {

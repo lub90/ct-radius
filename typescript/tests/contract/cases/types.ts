@@ -21,6 +21,9 @@ export interface CtTarget {
   guestCategoryShorty: string;
   /** The username of a guest that exists in that category. */
   guestValueName: string;
+  /** Stores a guest's text as the extension does: a new value, or over the value `id`. Answers the value's ID. */
+  storeGuestText(text: string, id?: number): Promise<number>;
+  deleteGuestValue(id: number): Promise<void>;
   /** The person field that carries the username. */
   usernameFieldName: string;
 }

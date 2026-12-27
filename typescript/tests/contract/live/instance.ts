@@ -206,8 +206,8 @@ async function categoryId(admin: AdminApi, moduleId: number, name: string): Prom
   return c.id;
 }
 
-async function createValue(admin: AdminApi, cleanup: Cleanup, moduleId: number, catId: number, label: string, value: Json): Promise<number> {
-  const a = await ok(admin, "POST", valuesPath(moduleId, catId), { json: { dataCategoryId: catId, value: JSON.stringify(value) }, ...write });
+async function createValue(admin: AdminApi, cleanup: Cleanup, moduleId: number, catId: number, label: string, text: string): Promise<number> {
+  const a = await ok(admin, "POST", valuesPath(moduleId, catId), { json: { dataCategoryId: catId, value: text }, ...write });
   const id = positiveId(dataOf(a).id);
   cleanup.add(`${label} ${id} deleted`, () => deleteValue(admin, moduleId, catId, id));
   return id;
@@ -220,6 +220,9 @@ export interface PreparedInstance {
   guestValueName: string;
   moduleId: number;
   moduleCreated: boolean;
+  /** Stores a text in the guest category: a new value (removed by `cleanup`), or over the value `id`. */
+  storeGuestText(text: string, id?: number): Promise<number>;
+  deleteGuestValue(id: number): Promise<void>;
 }
 
 /**
@@ -240,16 +243,16 @@ export async function prepareInstance(
   const { moduleId, created } = await ensureModule(admin, cleanup);
   const settingsId = await categoryId(admin, moduleId, SETTINGS_CATEGORY);
   if ((await values(admin, moduleId, settingsId)).length === 0) {
-    await createValue(admin, cleanup, moduleId, settingsId, "temporary settings value", { usernamePrefix: "", createdBy: TEMP_NAME });
+    await createValue(admin, cleanup, moduleId, settingsId, "temporary settings value", JSON.stringify({ usernamePrefix: "", createdBy: TEMP_NAME }));
   }
   const guestsId = await categoryId(admin, moduleId, GUEST_CATEGORY);
   const now = Date.now();
-  await createValue(admin, cleanup, moduleId, guestsId, "temporary guest value", {
+  await createValue(admin, cleanup, moduleId, guestsId, "temporary guest value", JSON.stringify({
     username: TEMP_NAME,
     password: crypto.randomBytes(12).toString("hex"),
     valid: { from: new Date(now - 3600_000).toISOString(), to: new Date(now + 86_400_000).toISOString() },
     comment: TEMP_NAME
-  });
+  }));
 
   // The service user is a member too: it reads the groups as ct-radius' service user reads its configured groups
   // (measured: without a right on the group it gets 403 "Forbidden to see group", also for a deleted one).
@@ -263,7 +266,15 @@ export async function prepareInstance(
   const deletedGroupId = await createTempGroup(admin, cleanup, service);
   await deleteGroup(admin, deletedGroupId);
 
-  return { groupId, deletedGroupId, guestValueName: TEMP_NAME, moduleId, moduleCreated: created };
+  const storeGuestText = async (text: string, id?: number): Promise<number> => {
+    // Only values the clean-up recognizes as this run's
+    if (!isOurGuest(JSON.parse(text) as Json)) throw new Error(`a guest of the contract run must be named "${TEMP_NAME}"`);
+    if (id === undefined) return createValue(admin, cleanup, moduleId, guestsId, "temporary guest value", text);
+    const a = await ok(admin, "PUT", `${valuesPath(moduleId, guestsId)}/${id}`, { json: { dataCategoryId: guestsId, value: text }, ...write });
+    return positiveId(dataOf(a).id);
+  };
+  const deleteGuestValue = (id: number) => deleteValue(admin, moduleId, guestsId, id);
+  return { groupId, deletedGroupId, guestValueName: TEMP_NAME, moduleId, moduleCreated: created, storeGuestText, deleteGuestValue };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

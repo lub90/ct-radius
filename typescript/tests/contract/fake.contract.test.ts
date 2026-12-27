@@ -25,7 +25,9 @@ beforeAll(async () => {
   fake.addModule("ctradius", 5);
   fake.addCategory(5, { id: 50, shorty: "guests", name: "guests" });
   fake.addCategory(5, { id: 51, shorty: "settings", name: "settings" });
-  fake.setValues(5, 50, [{ id: 500, value: JSON.stringify({ username: "guest1" }) }]);
+  const guests = new Map([[500, JSON.stringify({ username: "guest1" })]]);
+  const publish = () => fake.setValues(5, 50, [...guests].map(([id, value]) => ({ id, value })));
+  publish();
   fake.setValues(5, 51, [{ id: 510, value: JSON.stringify({ usernamePrefix: "guest-" }) }]);
   target = {
     client: createChurchToolsClient(fake.url, TOKEN),
@@ -35,6 +37,15 @@ beforeAll(async () => {
     extensionKey: "ctradius",
     guestCategoryShorty: "guests",
     guestValueName: "guest1",
+    async storeGuestText(text, id = 501) {
+      guests.set(id, text);
+      publish();
+      return id;
+    },
+    async deleteGuestValue(id) {
+      guests.delete(id);
+      publish();
+    },
     usernameFieldName: "cmsUserId"
   };
 });
