@@ -130,6 +130,6 @@ WORKDIR /
 # because root could read and write everything.
 # -f: foreground. FreeRADIUS logs to /var/log/freeradius/radius.log (the package's radiusd.conf); the compose file
 # bind-mounts that file to radius.log in the container's folder.
-CMD ["/bin/sh", "-c", "setpriv --reuid=freerad --regid=freerad --init-groups node /ct-radius/dist/index.js check --config /ct-radius/config.json --env /ct-radius/.env --log /ct-radius/authorize.log; exec freeradius -f"]
+CMD ["/bin/sh", "-c", "setpriv --reuid=freerad --regid=freerad --init-groups --no-new-privs node /ct-radius/dist/index.js check --config /ct-radius/config.json --env /ct-radius/.env --log /ct-radius/authorize.log; exec freeradius -f"]
 
 

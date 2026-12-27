@@ -79,6 +79,27 @@ describe("runCheck (start check of ct-radius-server)", () => {
       expect(out.join("")).toContain("ct-radius check: OK");
     });
 
+    it.skipIf(process.getuid?.() === 0)("reports a log file without write permission, e.g. after a rotation", async () => {
+      const log = path.join(dir, "authorize.log");
+      fs.writeFileSync(log, "old\n", { mode: 0o444 });
+      expect(await runCheck(["--config", "c.json", "--log", log])).toBe(1);
+      expect(err).toHaveLength(1);
+      expect(err[0]).toContain("can't be written (EACCES");
+    });
+
+    it("the image runs the check with the log file of the logins, as their user", () => {
+      const repo = path.resolve(__dirname, "..", "..");
+      const cmd = fs.readFileSync(path.join(repo, "docker", "Dockerfile"), "utf8").match(/^CMD .*$/m)![0];
+      const shell = (JSON.parse(cmd.slice(4)) as string[])[2];
+      const [check, radius] = shell.split(";").map((s) => s.trim());
+      expect(check).toMatch(/^setpriv --reuid=freerad --regid=freerad --init-groups --no-new-privs node \/ct-radius\/dist\/index\.js check /);
+      const log = check.match(/--log (\S+)/)?.[1];
+      expect(log).toBeDefined();
+      const logins = fs.readFileSync(path.join(repo, "freeradius-configs", "inner-tunnel"), "utf8").match(/index\.js --log \S+/g)!;
+      expect(new Set(logins)).toEqual(new Set([`index.js --log ${log}`]));
+      expect(radius).toBe("exec freeradius -f");
+    });
+
     it("reports both: the log file and a key that doesn't load", async () => {
       checkCredentials.mockRejectedValue(new Error("no key"));
       expect(await runCheck(["--config", "c.json", "--log", path.join(dir, "missing", "a.log")])).toBe(1);

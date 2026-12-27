@@ -76,6 +76,7 @@ async function safeExit(logger: pino.Logger, code: number) {
  * lines, and FreeRADIUS waits for it to exit. A pino.transport worker thread cost ~210 ms between the answer and
  * the exit (measured in the contract run's timing case); a synchronous write costs microseconds and loses nothing.
  * A log file that can't be opened must not reject logins: the lines then go to stderr (stdout is FreeRADIUS' answer).
+ * FreeRADIUS shows stderr only in debug mode; in production the start check (`check --log`) reports such a file.
  */
 export function createLogger(logPath: string = "./authorize.log") {
     let fd = 2;
