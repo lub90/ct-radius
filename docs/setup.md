@@ -185,6 +185,16 @@ cd setup
 
 The script builds one image, `ct-radius-server:latest`, for the architecture of the machine (amd64 or arm64). On small hardware the first build can take a while. It needs internet access (Ubuntu packages, the Node image, npm and the ct-utils git dependency).
 
+### Updates of Ubuntu and FreeRADIUS
+
+The image holds Ubuntu and FreeRADIUS packages, and a running container never updates them. **Rebuild the image once a month**, and at once when a security update of FreeRADIUS or OpenSSL is announced for Ubuntu 24.04. No new ct-radius version is needed for this:
+
+1. Build the image: `./build-docker.sh` in the `setup` directory (as above). Each build fetches the current Ubuntu image and installs the current packages; a second build on the same day reuses the first one's (`./build-docker.sh --no-cache` doesn't).
+2. In your container's folder, start the containers with the new image: `sudo docker compose up -d`. WiFi logins fail for the few seconds of the restart.
+3. Check that it runs: `sudo docker compose ps` and `sudo docker compose logs ct-radius-server`. The installed version: `sudo docker compose exec ct-radius-server freeradius -v`.
+
+`docker image prune` removes the old image. Node and the npm packages are pinned; their updates come with a new ct-radius version.
+
 
 
 ## Generate the files

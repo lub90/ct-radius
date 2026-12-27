@@ -13,7 +13,12 @@ FROM ubuntu:24.04 AS base
 
 ARG DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+# Changes with every day of a build (setup/build-docker.sh), so that this layer and all after it, the FreeRADIUS package
+# included, are built again with the current updates instead of coming from Docker's cache.
+ARG PACKAGES_DATE=unset
+
+RUN echo "Packages as of $PACKAGES_DATE" && apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 # Node comes from the official image instead of a curl | bash setup script; the binary is self-contained.
