@@ -29,7 +29,7 @@ flowchart LR
 | `ct-radius-server` | `freeradius-configs/`, `docker/`, `typescript/` | FreeRADIUS ends the TLS tunnel, checks the password (MSCHAPv2) and answers the access point. For the password and the VLAN it starts the Node program `ct-radius`. |
 | ct-radius (Node) | `typescript/src/` | One process per login. Finds the username in the lists, gets the password, answers with password, VLAN and session length. The same program has the commands `refresh`, `health`, `check` and `keygen`. |
 | `ct-radius-refresh` | the same image, `setup/docker-compose.yml` | Loads the lists from ChurchTools every 15 minutes. Its healthcheck reports lists that are too old. |
-| Cache volume | `ct-radius-cache` | One SQLite file per module, each with one snapshot: the whole list and the time it was loaded. |
+| Cache volume | `ct-radius-cache` | One SQLite file per module, with the list and the time it was loaded. |
 | Extension | `extension/` | Runs in ChurchTools in the browser: guests, settings, roles, setup wizard, rights check. Never talks to the server. |
 | ChurchTools | outside | Persons, groups, rights, and the extension's data. |
 | ct-pass-store backend | outside | Hands out members' secondary passwords, encrypted. |
@@ -47,19 +47,17 @@ A new module is a class with the interface `AuthModule` and an entry in `ModuleR
 ## A login
 
 1. The device opens a PEAP tunnel to FreeRADIUS and answers an MSCHAPv2 challenge in it.
-2. FreeRADIUS checks its [limits of failed logins](./setup.md#limits-of-failed-logins), then looks for the username in
-   its answer cache (memory only).
-3. Not cached: FreeRADIUS runs ct-radius once with the username.
-4. ct-radius takes a requested VLAN off the name (`alice#30`), trims and lowercases it, and asks the modules. They read
-   the snapshots; a login of a known name makes no ChurchTools call.
+2. FreeRADIUS checks its [limits of failed logins](./setup.md#limits-of-failed-logins), then looks for a
+   stored answer (memory only).
+3. No stored answer: FreeRADIUS runs ct-radius once with the username.
+4. ct-radius works out the username and a requested VLAN (`alice#30`) and asks the modules. They read the snapshots; a login of a known name makes no ChurchTools call.
    - Member: ct-radius signs a token with the machine client key, gets the encrypted password from the backend and
      decrypts it with the decryption key.
    - Guest: ct-radius checks the validity period and the VLAN.
 5. ct-radius writes the password, the VLAN and the session length to its standard output. FreeRADIUS checks the MSCHAPv2
    answer with them.
-6. A wrong answer with a cached password: FreeRADIUS drops the entry and asks ct-radius once more, so a changed
-   password works at once.
-7. Success: the answer goes into the cache, the VLAN and `Session-Timeout` into the Access-Accept.
+6. If a stored answer doesn't fit, FreeRADIUS asks ct-radius once more, so a new password works at once.
+7. Success: the answer is stored for a while, the VLAN and `Session-Timeout` into the Access-Accept.
 
 A login refreshes a snapshot itself only when it is missing, older than `maxSnapshotAgeSeconds` or made for other
 groups. This is the fallback for a refresh service that doesn't run. A lock file makes sure that only one process
@@ -140,14 +138,14 @@ in `typescript/`.
 | Invariant | Guard |
 | --- | --- |
 | No log, error or console output of ct-radius holds a password, token, key or passphrase. (A username is logged, whatever was typed into that field.) | `tests/guards/leakSweep.test.ts`, `run-eap-tests.sh --real` |
-| Any doubt rejects: an error, a timeout or an unclear answer never lets someone in. | `tests/authenticateUser.test.ts`, `run-eap-tests.sh` |
+| Any doubt rejects: an error, a timeout or an unclear answer never lets someone in. | `CtAuthProvider.authorize.test.ts`, `tests/authenticateUser.test.ts`, `tests/guards/leakSweep.test.ts`, `run-eap-tests.sh --real` |
 | A login never loads ChurchTools for a name that isn't in the list. | `run-eap-tests.sh --real` (scenario 5) |
 | `ct-radius-refresh` gets the ChurchTools URL and token and no other secret. | `tests/guards/healthcheck.test.ts`, `docker/compose-login-test.sh` |
-| Secrets come from the environment; `config.json` with one is refused. Key files must be encrypted. | `CtGroupsModule.constructor.test.ts`, `tests/guards/configs.test.ts` |
-| ChurchTools and the backend are called over `https` only, with certificate checks on. | `AppConfigSchema.test.ts`, `CtGroupsModule.constructor.test.ts`, `tests/guards/configs.test.ts` |
+| Secrets come from the environment; `config.json` with one is refused. The machine client key and the decryption key must be encrypted. | `tests/guards/leakSweep.test.ts`, `CtGroupsModule.constructor.test.ts`, `tests/guards/configs.test.ts` |
+| ChurchTools and the backend are called over `https` only; with `ct-groups`, switched-off certificate checks are refused. | `AppConfigSchema.test.ts`, `CtGroupsModule.constructor.test.ts`, `tests/guards/configs.test.ts` |
 | The cache files are readable by the service user only. | `tests/core/cache/restrictCacheFile.test.ts`, `tests/guards/leakSweep.test.ts` |
 | A guest's VLAN must be in the server's `allowedVlans`. | `CtGuestsModule.vlanRules.test.ts` |
-| The extension grants only the rights in `extension/src/setup/rights.ts`. | `extension/tests/setup/rights.test.ts` |
+| The extension grants only the rights in `extension/src/setup/rights.ts`, plus, for the operator, seeing all categories of the module. | in `extension/tests/setup/`: `rights.test.ts`, `finish.test.ts`, `repair.test.ts`, `group-change.test.ts`, `categories.test.ts` |
 
 ## Decisions that stay
 

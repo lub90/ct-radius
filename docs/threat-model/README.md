@@ -4,8 +4,8 @@ What ct-radius protects, from whom, how, and which risks are accepted. The parts
 [architecture.md](../architecture.md), every pair of secret and place it could leak to in the
 [leak sweep](../security/leak-sweep.md).
 
-A scenario is added here once a released version has its defense. Found something that is missing? Please report it as
-described in [SECURITY.md](../../SECURITY.md), not as a public issue.
+This page is not complete. Found something that is missing? Please report it as described in
+[SECURITY.md](../../SECURITY.md), not as a public issue.
 
 ## Assets
 
@@ -30,6 +30,8 @@ described in [SECURITY.md](../../SECURITY.md), not as a public issue.
 | A member or guest | log in with their own name, ask for a VLAN |
 | A WiFi manager | write any guest record, also past the form, through the ChurchTools API |
 | An admin of the extension | the same, and change the settings |
+| Someone who finds a guest's slip or gets the shared text | read the guest's username and password |
+| Someone who controls a package or a build source | put code into the image or the extension |
 | Someone with a copy of a log, backup or the repository | read it at leisure |
 | Someone who took over `ct-radius-refresh` | use its token, write the cache volume |
 | Someone between the server and ChurchTools or the backend | read and change the traffic |
@@ -59,38 +61,37 @@ Paths starting with `tests/` are in `typescript/`; `eap` is `freeradius-configs/
 
 | Attack | Defense | Test |
 | --- | --- | --- |
-| Log in with a wrong password, an unknown name, or as an expired guest | rejected; every error and timeout rejects too | `eap`, `eap --real` |
+| Log in with a wrong password or an unknown name | rejected; every error and timeout rejects too | `eap`, `eap --real`, `tests/guards/leakSweep.test.ts`, `CtAuthProvider.authorize.test.ts` |
 | Flood ChurchTools with made-up names | a login never loads ChurchTools for an unknown name | `eap --real` (scenario 5) |
-| Ask for a VLAN one isn't entitled to (`name#30`) | only the default VLAN and those mapped to the person's groups; guests only their own, and only from `allowedVlans` | `CtGroupsModule.authorize.test.ts`, `CtGuestsModule.vlanRules.test.ts` |
+| Ask for a VLAN one isn't entitled to (`name#30`) | only the default VLAN and those mapped to the person's groups; guests only their own, and only from `allowedVlans` | `CtGroupsModule.authorize.test.ts`, `CtGuestsModule.authorize.test.ts`, `CtGuestsModule.vlanRules.test.ts` |
 | Smuggle attributes into the answer through a password | passwords with other characters than the allowed ones are refused | `tests/types/ChallengeResponse.test.ts`, `tests/guards/leakSweep.test.ts` |
-| Take a member's place with a guest of the same name | `ct-groups` is asked first; a guest name that exists twice is ignored | `CtAuthProvider.authorize.test.ts`, `loadGuestsSnapshot.test.ts` |
+| Take a member's place with a guest of the same name | `ct-groups` is asked first; a guest name that exists twice is ignored | `CtAuthProvider.authorize.test.ts`, `tests/guards/configs.test.ts`, `loadGuestsSnapshot.test.ts` |
 
 ### Secrets and data
 
 | Attack | Defense | Test |
 | --- | --- | --- |
 | Find a secret in a log, an error or the repository | errors are stripped, logs carry names and IDs only; gitleaks and the privacy check on every push | `tests/guards/leakSweep.test.ts`, `extension/tests/guards/`, `secrets.yml` |
-| Pose as ChurchTools or the backend | `https` only, certificate checks can't be switched off for the backend; the token for the backend is bound to its URL and valid for 60 seconds | `tests/guards/configs.test.ts`, `MachineToken.test.ts` |
+| Pose as ChurchTools or the backend | `https` only, certificate checks can't be switched off for the backend; the token for the backend is bound to its URL and valid for 60 seconds | `AppConfigSchema.test.ts`, `CtGroupsModule.constructor.test.ts`, `tests/guards/configs.test.ts`, `MachineToken.test.ts` |
 | Read the guests' passwords from the cache volume | files readable by the service user only | `restrictCacheFile.test.ts`, `eap --real` |
 | Use `ct-radius-refresh` to get members' passwords | it has no key, no passphrase and no `.env` | `tests/guards/healthcheck.test.ts`, `docker/compose-login-test.sh` |
-| Use a stolen key file | keys must be encrypted, an unencrypted one is refused | `tests/guards/configs.test.ts` |
+| Use a stolen machine client key or decryption key | both must be encrypted, an unencrypted one is refused | `tests/guards/configs.test.ts` |
+| Slip a changed package into a build | lockfiles fix the versions and allow `https` sources only; the Node image is pinned by digest | `scripts/check-lockfiles.test.mjs`, `ct-radius.yml`, `extension.yml` |
 
 ### Extension
 
 | Attack | Defense | Test |
 | --- | --- | --- |
-| Use the extension without being an admin or manager | ChurchTools checks every call; the page shows what the rights allow | `role.test.ts`, `rights.test.ts` |
-| Keep a right that was granted by hand | the rights check compares with the rights table and lists what is additional | `check-rights.test.ts` |
-| Stop all guests with one faulty record | a faulty record is skipped and logged, the others load | `loadGuestsSnapshot.test.ts` |
+| Use the extension without being an admin or manager | ChurchTools checks every call (its part, not tested here); the page shows what the rights allow | `role.test.ts`, `app-state.test.ts`, `App.test.ts` |
 
 ## Accepted risks
 
-The owner confirmed these. A new one is marked "proposed" until the owner confirms it.
+The owner confirmed all that are not marked "proposed".
 
 | ID | Risk |
 | --- | --- |
 | `server-cache/removal-delay` | After a removal, new logins remain possible for up to about 30 minutes while the refresh works. |
-| `server-cache/outage-list` | During a ChurchTools outage logins use the last list, up to a maximum age. |
+| `server-cache/outage-list` | During a ChurchTools outage logins use the last list, but only up to a maximum age (`rejectAfterSnapshotAgeSeconds`). |
 | `server-cache/refresh-writes-lists` | `ct-radius-refresh` writes the lists that logins trust: whoever takes it over can let someone in. |
 | `server/cleartext-passwords` | Guests' passwords are stored in cleartext, and members' passwords are in the server's memory: MSCHAPv2 needs them. |
 | `system/trusted-operators` | Root on the host, a ChurchTools super admin and whoever controls the ct-pass-store backend can grant access or read secrets. |
@@ -102,6 +103,9 @@ The owner confirmed these. A new one is marked "proposed" until the owner confir
 | `extension/settings-not-atomic` | Settings are compared before saving, but not atomically. |
 | `tests/public-test-keys` | The test keys in the repository are public, and contract runs trust the pinned ct-pass-store commit. |
 | `docker/update-window` (proposed) | The system packages in the image are as current as its last build; the operator rebuilds it. |
+| `extension/slip-holder` (proposed) | Whoever has a guest's slip or shared text can log in as that guest. |
+| `server/keys-next-to-passphrases` (proposed) | The encrypted keys and `.env` with their passphrases are in the same folder: whoever copies the whole folder has both. |
+| `server/log-retention` (proposed) | The logs hold usernames and login times and grow without limit; the operator rotates and deletes them (see [Rotate the log files](../setup.md#rotate-the-log-files)). |
 
 ## Files
 

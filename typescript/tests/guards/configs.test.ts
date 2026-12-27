@@ -144,6 +144,11 @@ describe("committed config files", () => {
     expect(guests.allowedVlans.filter((v) => members.includes(v))).toEqual([]);
   });
 
+  it("setup/config.json asks ct-groups before ct-guests: a member's name always means the member", () => {
+    const { modules } = JSON.parse(read(path.join(setupDir, "config.json"))) as { modules: string[] };
+    expect(modules).toEqual(["ct-groups", "ct-guests"]);
+  });
+
   it("the example in docs/ct-guests.md has the same guest VLAN rules", () => {
     const doc = read(path.join(setupDir, "..", "docs", "ct-guests.md"));
     const block = [...doc.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]!).find((b) => b.includes('"ct-guests"'))!;
