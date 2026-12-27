@@ -26,6 +26,7 @@ The ct-radius server. The ChurchTools extension has its own changelog: [extensio
   named in the refresh log a VLAN, or they are rejected. See
   [docs/ct-guests.md](docs/ct-guests.md#the-extension-form) for what each combination of settings means.
 - With `vlansRequired: false`, each refresh logs one line naming the guests without a VLAN (#53).
+- A password longer than 256 characters is refused, the most MSCHAPv2 allows; the refresh log names such a guest (#104).
 
 ## 1.1.1 (2026-12-25)
 

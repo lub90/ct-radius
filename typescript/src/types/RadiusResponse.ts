@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { containsUnsafeChars } from "./isAllowedString.js";
+import { containsUnsafeChars, MAX_PASSWORD_LENGTH } from "./isAllowedString.js";
 
 export interface VlanAttributes {
   tunnelType: number;
@@ -82,6 +82,9 @@ export class ChallengeResponse extends RadiusResponse {
       throw new Error(
         "Cleartext password contains unsafe characters for RADIUS configuration"
       );
+    }
+    if (this.cleartextPassword.length > MAX_PASSWORD_LENGTH) {
+      throw new Error(`Cleartext password is longer than ${MAX_PASSWORD_LENGTH} characters`);
     }
   }
 

@@ -201,7 +201,8 @@ if [ "$MODE" = fake ]; then
   scenario 10 novlan  "$P2" "$P2"              SUCCESS 1 -  13
   scenario 11 ok      "$P2" "$P2"              SUCCESS 0 -
   # VLAN 0 must reach the Access-Accept; a new password forces a cache miss
-  P3='Vlan0Pass9012!z'
+  # and is as long as ct-radius allows (256 characters)
+  P3="$(printf 'Vlan0Pass9012!z%.0s' {1..17})x"
   scenario 12 vlan0   "$P3" "$P3"              SUCCESS 1 0
   check_session 12 -
 

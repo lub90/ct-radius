@@ -166,12 +166,19 @@ describe("login against the fakes (ct-groups with the ct-pass-store backend)", (
       });
       expect(res.status).toBe(200);
     };
-    await set(unsafe);
+    const long = sentinel("long-pw").padEnd(257, "x");
     try {
-      const r = await login(anna);
-      expect(r.code).toBe(1);
-      expect(r.stdout).toBe("Auth-Type := Reject");
-      expectNoSecret(r.log + r.console, [unsafe, unsafe.split('"')[0]!], "unsafe password");
+      for (const [password, parts, reason] of [
+        [unsafe, [unsafe, unsafe.split('"')[0]!], /unsafe characters/],
+        [long, [long, long.slice(0, 20)], /longer than 256 characters/]
+      ] as const) {
+        await set(password);
+        const r = await login(anna);
+        expect(r.code).toBe(1);
+        expect(r.stdout).toBe("Auth-Type := Reject");
+        expect(r.log).toMatch(reason);
+        expectNoSecret(r.log + r.console, [...parts], "refused password");
+      }
     } finally {
       await set(secrets.annaPassword!);
     }

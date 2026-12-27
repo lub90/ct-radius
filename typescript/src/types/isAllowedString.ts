@@ -4,6 +4,9 @@ export const SYMBOLS = "!@$%&*-_+=?.";
 
 export const ALLOWED_CHARS = LETTERS + DIGITS + SYMBOLS;
 
+/** The longest password MSCHAPv2 knows (RFC 2759). */
+export const MAX_PASSWORD_LENGTH = 256;
+
 /**
  * Returns true if the string contains ONLY allowed characters.
  */

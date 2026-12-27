@@ -231,6 +231,19 @@ describe("loadGuestsSnapshot refresh warnings, extra cases", () => {
     expect(msgs.some((m: string) => m.includes("fine"))).toBe(false);
     expect(msgs.some((m: string) => m.includes("pässword"))).toBe(false);
   });
+
+  it("warns about a password of more than 256 characters, without logging it", async () => {
+    const logger = makeLogger();
+    const guest = (id: number, username: string, length: number) => ({
+      id,
+      value: JSON.stringify({ username, password: "p".repeat(length), valid: { from: "2025-01-01T00:00:00Z", to: "2099-12-31T00:00:00Z" } })
+    });
+    await loadGuestsSnapshot(makeClient({ values: [guest(1, "longest", 256), guest(2, "too-much", 257)] }), logger, noRules);
+    const msgs = logger.warn.mock.calls.map((c: any[]) => JSON.stringify(c));
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]).toMatch(/too-much.*longer than 256 characters/);
+    expect(msgs[0]).not.toContain("pppp");
+  });
 });
 
 describe("loadGuestsSnapshot permanent guests", () => {
