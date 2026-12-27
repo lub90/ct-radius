@@ -432,11 +432,11 @@ describe("shipped FreeRADIUS configs, Docker files and scripts", () => {
     const log = code(read(LOGIN_LOG)).join("\n");
     expect(log.match(/\blinelog\b/g)).toHaveLength(1);
     expect(log.match(/^\s*(format|messages|reference)\b.*/gm)).toEqual([
-      '    format = "%t : Auth: Login %{control:Ct-Login-Result}: device %{control:Ct-Login-Device}, access point %{control:Ct-Login-Ap}, user %{User-Name}"'
+      '    format = "%t : Auth: Login %{control:Ct-Login-Result}: device %{control:Ct-Login-Device}, access point %{control:Ct-Login-Ap}, user \'%{escape:%{User-Name}}\'"'
     ]);
     // What the configs put into these attributes
     const allowed = [
-      "control:Ct-Login-Reason", "outer.request:Calling-Station-Id", "outer.request:Called-Station-Id",
+      "escape", "control:Ct-Login-Reason", "outer.request:Calling-Station-Id", "outer.request:Called-Station-Id",
       "outer.request:Packet-Src-IP-Address", "Calling-Station-Id", "Called-Station-Id", "Packet-Src-IP-Address"
     ];
     let assignments = 0;
@@ -444,6 +444,8 @@ describe("shipped FreeRADIUS configs, Docker files and scripts", () => {
       for (const line of code(read(f)).filter((l) => /&Ct-Login-(Result|Reason|Device|Ap)\b/.test(l) && !/!\* ANY/.test(l))) {
         assignments++;
         expect(line, f).toMatch(/&Ct-Login-\w+ := "[^"`]*"\s*$/);
+        // What a device or access point sends is escaped, so it can't start a new line or look like another field
+        for (const x of line.match(/%\{%\{[^{}]*(Calling|Called)-Station-Id\}/g) ?? []) expect(line, f).toContain(`%{escape:${x}`);
         for (const x of expansions(line)) expect(allowed, `${f}: ${line.trim()}`).toContain(x);
       }
     }

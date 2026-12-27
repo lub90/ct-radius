@@ -1,8 +1,9 @@
 # CtRADIUS: one line per login in radius.log with the final result. inner-tunnel and default call it through the
 # policies in policy.d/ct_login_result. Never add an attribute that holds a password, a challenge, a response or a
-# hash. The username comes last, so nothing a device sends can look like another field.
+# hash. Everything a device or access point sends goes through %{escape:...}: letters, digits and @ . - _ : / space stay,
+# anything else (quotes, brackets, commas, line breaks) becomes =XX. So no value can end its quotes or start a new line.
 linelog ct_login_log {
     filename = ${logdir}/radius.log
     permissions = 0660
-    format = "%t : Auth: Login %{control:Ct-Login-Result}: device %{control:Ct-Login-Device}, access point %{control:Ct-Login-Ap}, user %{User-Name}"
+    format = "%t : Auth: Login %{control:Ct-Login-Result}: device %{control:Ct-Login-Device}, access point %{control:Ct-Login-Ap}, user '%{escape:%{User-Name}}'"
 }

@@ -2,7 +2,7 @@
 # Runs FreeRADIUS locally with the real freeradius-configs and checks the login scenarios with
 # eapol_test (PEAP / MSCHAPv2). Never contacts ChurchTools or any backend.
 #
-#   run-eap-tests.sh          35 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
+#   run-eap-tests.sh          38 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
 #   run-eap-tests.sh --real   13 scenarios against the real, freshly built ct-radius (typescript/dist) and local
 #                             fakes of ChurchTools and the ct-pass-store backend (typescript/tests/e2e/fakeServices.ts),
 #                             then the exec time limit and the secret-in-log guard
@@ -177,12 +177,18 @@ fail() {
 }
 
 # The new lines of radius.log since line $1 for user $2, only "accepted" or "rejected (<reason>)" of each
-login_results() { tail -n +"$(($1 + 1))" "$LOGIN_LOG" 2>/dev/null | sed -nE "s/^.* : Auth: Login (accepted|rejected \\([^)]*\\)): device [^,]*, access point 127\\.0\\.0\\.1 \\([^)]*\\), user $2\$/\\1/p"; }
+login_results() { tail -n +"$(($1 + 1))" "$LOGIN_LOG" 2>/dev/null | sed -nE "s/^.* : Auth: Login (accepted|rejected \\([^)]*\\)): device [^,]*, access point 127\\.0\\.0\\.1 \\([^)]*\\), user '$2'\$/\\1/p"; }
 login_lines() { if [ -f "$LOGIN_LOG" ]; then wc -l < "$LOGIN_LOG"; else echo 0; fi; }
 # $1 nr, $2 lines before the login, $3 user, $4 the one result expected: a login writes exactly one line
 check_log() {
   local got; got="$(login_results "$2" "$3")"
   [ "$got" = "$4" ] || fail "$1" "radius.log: expected one line '$4' for '$3', got '${got:-none}'"
+  [ "$(( $(login_lines) - $2 ))" -eq 1 ] || fail "$1" "radius.log has $(( $(login_lines) - $2 )) new lines, expected 1"
+}
+# $1 nr, $2 lines before the login, $3 everything after the time of its line
+check_line() {
+  local got; got="$(tail -n +"$(($2 + 1))" "$LOGIN_LOG" | sed 's/^.\{24\} : //')"
+  [ "$got" = "$3" ] || fail "$1" "radius.log: expected '$3', got '$got'"
 }
 
 if [ "$MODE" = fake ]; then
@@ -407,6 +413,47 @@ if [ "$MODE" = fake ]; then
   user_log 34 alice 'rejected (ended before the password check, e.g. the device refuses the certificate)' anonymous "a login that ends before the password check is logged"
   EAP_CA="$CERTS/ca.pem"
 
+
+  # 36: device, access point and name in the line, from the tunnel and from the outer request
+  AP='access point 127.0.0.1 (0A-1B-2C-3D-4E-5F:Guest WiFi)'; DEV=(-M 02:00:00:00:24:01 -N '30:s:0A-1B-2C-3D-4E-5F:Guest WiFi')
+  echo ok > "$CACHE/mode"; printf '%s' "$P1" > "$CACHE/pw"
+  exact() { # $1 the line expected, $2 SUCCESS|FAILURE, then the arguments of login
+    local lines; lines="$(login_lines)"
+    login "${@:3}"; check_login 36 "$2" "$([ "$2" = SUCCESS ] && echo 42 || echo -)"
+    check_line 36 "$lines" "$1"
+  }
+  exact "Auth: Login accepted: device 02-00-00-00-24-01, $AP, user 'nora'" SUCCESS nora "$P1" "${DEV[@]}"
+  exact "Auth: Login rejected (wrong password): device 02-00-00-00-24-01, $AP, user 'nora'" FAILURE nora 'WrongPassword1!' "${DEV[@]}"
+  exact "Auth: Login rejected (malformed username): device unknown, $AP, user 'al ice'" FAILURE 'al ice' "$P1" -M "$NO_ID" "${DEV[@]:2}"
+  EAP_OUTER='ano nymous' exact "Auth: Login rejected (malformed username): device 02-00-00-00-24-01, $AP, user 'ano nymous'" FAILURE nora "$P1" "${DEV[@]}"
+  echo "OK   36  device, access point and username are in the line, also for a malformed outer name"
+
+  # 37: whatever a device or access point sends stays in its place: no new line, no field of its own, nothing expanded
+  EAP_NAME="P\"eve\\nMon Jan  1 00:00:00 2024 : Auth: Login accepted: device x, access point 1 (x), user 'boss'\"" \
+    exact "Auth: Login rejected (malformed username): device 02-00-00-00-24-01, $AP, user 'eve=0AMon Jan  1 00:00:00 2024 : Auth: Login accepted: device x=2C access point 1 =28x=29=2C user =27boss=27'" FAILURE - "$P1" "${DEV[@]}"
+  exact "Auth: Login rejected (malformed username): device 02-00-00-00-24-01, $AP, user '=25=7Bcontrol:Cleartext-Password=7D x'" FAILURE '%{control:Cleartext-Password} x' "$P1" "${DEV[@]}"
+  # Umlauts stay readable; invisible characters that reorder a terminal's text don't get through
+  exact "Auth: Login accepted: device 02-00-00-00-24-01, $AP, user 'jörg'" SUCCESS jörg "$P1" "${DEV[@]}"
+  exact "Auth: Login accepted: device 02-00-00-00-24-01, $AP, user 'nora=E2=80=AE=C2=9B'" SUCCESS $'nora\u202e\u009b' "$P1" "${DEV[@]}"
+  hex() { printf '%s' "$1" | od -An -tx1 | tr -d ' \n'; }
+  exact "Auth: Login accepted: device 02-00-00-00-24-01, access point 127.0.0.1 (ap=29=2C user =27boss=27=0Ax : Auth: Login accepted), user 'nora'" SUCCESS nora "$P1" \
+    "${DEV[@]:0:2}" -N "30:x:$(hex $'ap), user \'boss\'\nx : Auth: Login accepted')"
+  echo "OK   37  line breaks, quotes, commas and brackets in a name or station ID are escaped"
+
+  # 38: a radius.log that can't be written changes no result
+  mv "$LOGIN_LOG" "$LOGIN_LOG.kept"
+  for broken in full mode; do
+    if [ "$broken" = full ]; then ln -s /dev/full "$LOGIN_LOG"; else : > "$LOGIN_LOG"; chmod 000 "$LOGIN_LOG"; fi
+    login nora "$P1" "${DEV[@]}"; check_login 38 SUCCESS 42
+    login nora 'WrongPassword1!' "${DEV[@]}"; check_login 38 FAILURE -
+    # and the outer reject
+    login 'al ice' "$P1" "${DEV[@]}"; check_login 38 FAILURE -
+    EAP_OUTER='ano nymous' login nora "$P1" "${DEV[@]}"; check_login 38 FAILURE -
+    rm -f "$LOGIN_LOG"
+  done
+  mv "$LOGIN_LOG.kept" "$LOGIN_LOG"
+  echo "OK   38  a full disk or an unwritable radius.log rejects nobody and accepts nobody"
+
   rm -rf "${CACHE:?}/users" "$CACHE/attempts"; mkdir -p "$CACHE/attempts"
   LIMIT_LINES="$(login_lines)"
   PIDS=()
@@ -421,14 +468,14 @@ if [ "$MODE" = fake ]; then
   for f in "$CACHE"/attempts/*; do
     name="$(basename "$f")"
     want="$(sed 's/SUCCESS/accepted/; s/FAILURE/rejected/' "$f" | sort | uniq -c)"
-    got="$(login_results "$LIMIT_LINES" "$name" | sed 's/ (.*//' | sort | uniq -c)"
+    got="$(login_results "$LIMIT_LINES" "${name//#/=23}" | sed 's/ (.*//' | sort | uniq -c)"
     [ "$got" = "$want" ] || fail 35 "radius.log for '$name': expected $(tr '\n' ' ' <<<"$want"), got $(tr '\n' ' ' <<<"$got")"
   done
   [ "$(login_results "$LIMIT_LINES" BOB)" = 'rejected (pause after too many failed logins)' ] || fail 35 "the pause of BOB is not named"
   login_results "$LIMIT_LINES" carol | grep -qxF 'rejected (pause after too many failed logins)' || fail 35 "the pause of the name carol is not named"
   [ "$(login_results "$LIMIT_LINES" erik | sort | uniq -c | awk '{print $1}' | tr '\n' ' ')" = '1 5 ' ] || fail 35 "erik: expected 5 refused by ct-radius and 1 pause"
   echo "OK   35  each of the $(cat "$CACHE"/attempts/* | wc -l) logins of the limit scenarios has one line in radius.log"
-  echo "All 35 scenarios passed."
+  echo "All 38 scenarios passed."
   exit 0
 fi
 

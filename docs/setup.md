@@ -430,11 +430,11 @@ Docker only reports the status; it doesn't restart the service or notify anyone.
 `radius.log` in the container's folder (read it with `sudo`) has one line for every login with its final result, also for logins from FreeRADIUS' answer cache:
 
 ```
-Sun Dec 27 19:30:01 2026 : Auth: Login accepted: device 02-00-00-00-00-01, access point 192.0.2.10 (02-00-00-00-00-AA:Church), user anna
-Sun Dec 27 19:30:09 2026 : Auth: Login rejected (wrong password): device 02-00-00-00-00-02, access point 192.0.2.10 (02-00-00-00-00-AA:Church), user ben
+Sun Dec 27 19:30:01 2026 : Auth: Login accepted: device 02-00-00-00-00-01, access point 192.0.2.10 (02-00-00-00-00-AA:Church), user 'anna'
+Sun Dec 27 19:30:09 2026 : Auth: Login rejected (wrong password): device 02-00-00-00-00-02, access point 192.0.2.10 (02-00-00-00-00-AA:Church), user 'ben'
 ```
 
-The device and the name behind the access point's address are what the access point sends (`Calling-Station-Id`, `Called-Station-Id`). The reasons for a reject:
+The device and the name behind the access point's address are what the access point sends (`Calling-Station-Id`, `Called-Station-Id`). In these and in the username, every character that isn't a letter, a digit, a space or one of `@ . - _ : /` is written as `=XX` (its code), so a device can't fake a line. A script that evaluates the file must compare from the start of the line, because a username can still contain words like `Login accepted`. The reasons for a reject:
 
 | Reason | Meaning |
 | --- | --- |
@@ -454,8 +454,9 @@ The device and the name behind the access point's address are what the access po
 
 ```
 /path/to/your/folder/radius.log /path/to/your/folder/authorize.log {
-    weekly
-    rotate 8
+    daily
+    maxsize 50M
+    rotate 30
     compress
     delaycompress
     missingok
@@ -464,7 +465,7 @@ The device and the name behind the access point's address are what the access po
 }
 ```
 
-`copytruncate` copies the file and then empties it in place; lines written between the copy and the truncation are lost. Accounting writes no log files (FreeRADIUS answers the access points' Accounting-Requests without storing them).
+`copytruncate` copies the file and then empties it in place; lines written between the copy and the truncation are lost. Every login attempt adds a line, also one without a valid name, so keep `maxsize`; it only works as often as logrotate runs (once a day by default), so let its timer run hourly if someone floods the log. Accounting writes no log files (FreeRADIUS answers the access points' Accounting-Requests without storing them).
 
 
 
