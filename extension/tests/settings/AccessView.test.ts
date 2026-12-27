@@ -499,6 +499,30 @@ describe('AccessView', () => {
             expect(ct.memberRoles(groupId).map((m) => m.personId)).toEqual([OPERATOR]);
         });
 
+        it('an existing group that was picked gets no new member', async () => {
+            const { ct, store } = await ask('admins');
+            const add = vi.spyOn(ct, 'addMember');
+            const before = ct.memberRoles(OTHER);
+            answerConfirm({ confirmed: true });
+            await flushPromises();
+            expect((await readAccess(store)).groups.admins.groupId).toBe(OTHER);
+            expect(add).not.toHaveBeenCalled();
+            expect(ct.memberRoles(OTHER)).toEqual(before);
+        });
+
+        it('a new managers group doesn’t get the operator as a member', async () => {
+            const { wrapper, ct, store } = await setup({ operator: true });
+            const card = wrapper.find('[data-test=group-guestManagers]');
+            await card.findAll('button').find((b) => b.text() === 'Gruppe ändern')!.trigger('click');
+            await wrapper.find('[data-test=group-guestManagers] [data-test=group-name]').setValue('Neue Verwalter');
+            await wrapper.find('[data-test=group-guestManagers] [data-test=change-submit]').trigger('click');
+            answerConfirm({ confirmed: true });
+            await flushPromises();
+            const { groupId } = (await readAccess(store)).groups.guestManagers;
+            expect(groupId).not.toBe(ACCESS.groups.guestManagers.groupId);
+            expect(ct.memberRoles(groupId)).toEqual([]);
+        });
+
         it('"Abbrechen" with steps left shows the groups as stored', async () => {
             const { wrapper, ct, card } = await ask('admins');
             const apply = ct.applyPermissions.bind(ct);
