@@ -41,7 +41,7 @@ export const SNAPSHOT_MAX_AGE_SECONDS = 10;
 const PROBE_NAMES = [
   "jörg", "JÖRG2", "a.b", "o'neil", "a%b", "a$b", "a@b.de", "a@b.c.de",
   "a b", "a#b", "a#40", 'a"b', "a\\b", "a..b", "ab.", "a@b", "a@.b.de", "a@b@c.de", "a@b.de.",
-  "a\u00a0b", "a\u200bb", "a\u0001b", "a\u0085b", "a\tb"
+  "a\u00a0b", "a\u200bb", "a\u0001b", "a\u0085b", "a\tb", "a\u007fb"
 ].map((n) => `wlan-${n}`);
 
 const DAY_MS = 24 * 60 * 60 * 1000;

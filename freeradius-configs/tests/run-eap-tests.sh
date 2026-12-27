@@ -539,7 +539,7 @@ done < <("$NODE" --input-type=module -e '
   const { usernameProblem } = await import(process.argv[1]);
   for (const n of JSON.parse(readFileSync(process.argv[2], "utf8")).probeNames) console.log((usernameProblem(n) ? "FAILURE" : "SUCCESS") + "\t" + n);
 ' "$REPO/typescript/dist/types/isAllowedString.js" "$RUN/seed.json")
-[ "$probes" -ge 19 ] && [ "$rejected" -ge 11 ] || fail 14 "only $probes names tried, $rejected of them refused by the form"
+[ "$probes" -ge 25 ] && [ "$rejected" -ge 14 ] || fail 14 "only $probes names tried, $rejected of them refused by the form"
 finish 14 "$(( $(grep -c '^start ' "$RUN/exec-times.log") - runs ))" "$probes usernames: $((probes - rejected)) get in, the $rejected the form refuses don't"
 
 # 6) Time limit: every ct-radius run under the limit
