@@ -60,8 +60,12 @@ describe('GroupChangePanel', () => {
         const spy = vi.spyOn(ct, 'applyPermissions').mockImplementation(async (c) => (c.some((x) => x.operation === 'delete') ? Promise.reject(new Error('network')) : apply(c)));
         answerConfirm({ confirmed: true });
         await flushPromises();
-        spy.mockImplementation(apply);
         await wrapper.setProps({ access: await stored(store), oldName: 'Technik' });
+        await wrapper.findAll('button').find((b) => b.text() === 'Fortsetzen')!.trigger('click');
+        await flushPromises();
+        expect(plain(wrapper.text())).toContain('„WLAN Admins“');
+        expect(plain(wrapper.text())).not.toContain('„Technik“');
+        spy.mockImplementation(apply);
         await wrapper.findAll('button').find((b) => b.text() === 'Fortsetzen')!.trigger('click');
         await flushPromises();
         expect(await ct.domainPermissions('group_role', 100)).toEqual([{ authId: EDIT, dataId: [-1] }]);

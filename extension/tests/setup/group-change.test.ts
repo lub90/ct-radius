@@ -281,16 +281,23 @@ describe('changeGroup', () => {
         expect(log).not.toContain('revoke');
     });
 
-    it('takes from the old admins group what version 1.0.x granted it on access, and nothing of the managers', async () => {
+    it('takes from the old admins group what version 1.0.x granted it on access', async () => {
         const { ct, store } = await setup();
         const edit = auth('ctradius:edit custom data');
-        for (const domainId of [100, 101, 110]) await ct.applyPermissions([{ domainType: 'group_role', domainId, operation: 'save', authId: edit, dataId: [2] }]);
+        for (const domainId of [100, 101]) await ct.applyPermissions([{ domainType: 'group_role', domainId, operation: 'save', authId: edit, dataId: [2] }]);
         await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS, SHOWN);
         expect(await ct.domainPermissions('group_role', 100)).toEqual([]);
         expect(await ct.domainPermissions('group_role', 101)).toEqual([]);
-        expect((await ct.domainPermissions('group_role', 110)).find((r) => r.authId === edit)?.dataId).toEqual(expect.arrayContaining([2, 3]));
         // The new group never gets it.
         expect((await ct.domainPermissions('group_role', 120)).find((r) => r.authId === edit)?.dataId).not.toContain(2);
+    });
+
+    it('moving the managers leaves a right on access that somebody granted them by hand', async () => {
+        const { ct, store } = await setup();
+        const edit = auth('ctradius:edit custom data');
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 110, operation: 'save', authId: edit, dataId: [2] }]);
+        await changeGroup(ct, store, 'guestManagers', { kind: 'existing', groupId: OTHER }, IDS, SHOWN);
+        expect(await ct.domainPermissions('group_role', 110)).toEqual([{ authId: edit, dataId: [2] }]);
     });
 
     it('a new group whose member couldn’t be added gets it on the next try; an existing one keeps its members', async () => {
