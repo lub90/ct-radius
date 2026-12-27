@@ -110,7 +110,7 @@ describe("backend client: redirect", () => {
     for (const from of [redirecting, sameHost]) {
       const error = await clients["backend client"](from.url).then(() => null, (e: unknown) => e);
       expect(error).toBeInstanceOf(BackendError);
-      expect(String((error as Error).message)).not.toMatch(/timeout|timed out/i);
+      expect(String((error as Error).message)).toMatch(/is not reachable/);
       expect(from.seen).toHaveLength(1);
     }
     expect(target.seen).toEqual([]);
