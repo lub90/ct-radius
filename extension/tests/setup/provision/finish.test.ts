@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ChurchToolsKv, type PermissionChange } from 'ct-utils';
+import { ChurchToolsKv, CtForbiddenError, type PermissionChange } from 'ct-utils';
 import { saveApiUser } from '@/setup/provision/api-user';
 import { grantOperator } from '@/setup/provision/categories';
 import { finishSetup, RightsMissingError, type SettingsInput } from '@/setup/provision/finish';
@@ -120,6 +120,15 @@ describe('finishSetup', () => {
         expect((error as RightsMissingError).findings.some((f) => f.kind === 'missing')).toBe(true);
         expect(log.some((x) => x.startsWith('write'))).toBe(false);
         expect((await store.readSettings()).state).toBe('legacy');
+    });
+
+    it('a 403 right after the operator got the rights (rights cache): the grants are tried again', async () => {
+        vi.useFakeTimers();
+        const { ct, store } = await setup();
+        vi.mocked(ct.applyPermissions).mockRejectedValueOnce(new CtForbiddenError());
+        const done = finishSetup(ct, store, MODULE, DRAFT, await access(store)).catch((e: unknown) => e);
+        await vi.runAllTimersAsync();
+        expect(await done).toMatchObject({ settings: { revision: 1 } });
     });
 
     it('access changed since the grants were confirmed: nothing is granted or written', async () => {

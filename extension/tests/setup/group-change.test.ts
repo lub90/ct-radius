@@ -89,6 +89,19 @@ describe('changeGroup', () => {
         expect((await accessOf(store)).groups.admins.groupId).toBe(OTHER);
     });
 
+    it('a 403 on the grant is tried again', async () => {
+        vi.useFakeTimers();
+        try {
+            const { ct, store, applySpy } = await setup();
+            applySpy.mockRejectedValueOnce(new CtForbiddenError());
+            const run = changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS, SHOWN).catch((e: unknown) => e);
+            await vi.runAllTimersAsync();
+            expect(await run).toMatchObject({ access: { groups: { admins: { groupId: OTHER } } } });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('a 403 on a revoke retries only the delete: an over-removal answered with 403 is still read back and granted back', async () => {
         vi.useFakeTimers();
         try {
