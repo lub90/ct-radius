@@ -515,6 +515,7 @@ describe('GroupPage moves the rights on a finished installation', () => {
         expect(apply).not.toHaveBeenCalled();
         expect((await groups())[changed].groupId).toBe(77);
         expect(wrapper.text()).toContain('Jemand hat den Zugriff inzwischen geändert');
+        expect(wrapper.emitted('leftover')).toBeUndefined(); // it stopped before any grant
         expect(wrapper.emitted('done')).toBeUndefined();
     });
 });
