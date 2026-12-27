@@ -37,10 +37,11 @@ beforeAll(async () => {
     extensionKey: "ctradius",
     guestCategoryShorty: "guests",
     guestValueName: "guest1",
+    // The fake has no writes: this only checks the case itself; whether ChurchTools keeps the text shows the live run
     async storeGuestText(text, id = 501) {
       guests.set(id, text);
       publish();
-      return id;
+      return { id, value: text };
     },
     async deleteGuestValue(id) {
       guests.delete(id);

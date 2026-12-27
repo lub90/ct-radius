@@ -206,11 +206,11 @@ async function categoryId(admin: AdminApi, moduleId: number, name: string): Prom
   return c.id;
 }
 
-async function createValue(admin: AdminApi, cleanup: Cleanup, moduleId: number, catId: number, label: string, text: string): Promise<number> {
+async function createValue(admin: AdminApi, cleanup: Cleanup, moduleId: number, catId: number, label: string, text: string): Promise<{ id: number; value: string }> {
   const a = await ok(admin, "POST", valuesPath(moduleId, catId), { json: { dataCategoryId: catId, value: text }, ...write });
   const id = positiveId(dataOf(a).id);
   cleanup.add(`${label} ${id} deleted`, () => deleteValue(admin, moduleId, catId, id));
-  return id;
+  return { id, value: String(dataOf(a).value) };
 }
 
 export interface PreparedInstance {
@@ -220,8 +220,9 @@ export interface PreparedInstance {
   guestValueName: string;
   moduleId: number;
   moduleCreated: boolean;
-  /** Stores a text in the guest category: a new value (removed by `cleanup`), or over the value `id`. */
-  storeGuestText(text: string, id?: number): Promise<number>;
+  /** Stores a text in the guest category: a new value (removed by `cleanup`), or over the value `id` stored here before. */
+  storeGuestText(text: string, id?: number): Promise<{ id: number; value: string }>;
+  /** Only for a value `storeGuestText` made. */
   deleteGuestValue(id: number): Promise<void>;
 }
 
@@ -266,14 +267,26 @@ export async function prepareInstance(
   const deletedGroupId = await createTempGroup(admin, cleanup, service);
   await deleteGroup(admin, deletedGroupId);
 
-  const storeGuestText = async (text: string, id?: number): Promise<number> => {
+  const own = new Set<number>();
+  const assertOwn = (id: number) => {
+    if (!own.has(id)) throw new Error(`guest value ${id} was not made by this run`);
+  };
+  const storeGuestText = async (text: string, id?: number): Promise<{ id: number; value: string }> => {
     // Only values the clean-up recognizes as this run's
     if (!isOurGuest(JSON.parse(text) as Json)) throw new Error(`a guest of the contract run must be named "${TEMP_NAME}"`);
-    if (id === undefined) return createValue(admin, cleanup, moduleId, guestsId, "temporary guest value", text);
+    if (id === undefined) {
+      const created = await createValue(admin, cleanup, moduleId, guestsId, "temporary guest value", text);
+      own.add(created.id);
+      return created;
+    }
+    assertOwn(id);
     const a = await ok(admin, "PUT", `${valuesPath(moduleId, guestsId)}/${id}`, { json: { dataCategoryId: guestsId, value: text }, ...write });
-    return positiveId(dataOf(a).id);
+    return { id: positiveId(dataOf(a).id), value: String(dataOf(a).value) };
   };
-  const deleteGuestValue = (id: number) => deleteValue(admin, moduleId, guestsId, id);
+  const deleteGuestValue = async (id: number) => {
+    assertOwn(id);
+    await deleteValue(admin, moduleId, guestsId, id);
+  };
   return { groupId, deletedGroupId, guestValueName: TEMP_NAME, moduleId, moduleCreated: created, storeGuestText, deleteGuestValue };
 }
 

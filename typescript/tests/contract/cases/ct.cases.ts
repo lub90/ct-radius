@@ -133,11 +133,12 @@ export const ctCases: ContractCase<CtTarget>[] = [
       assert.ok(moduleId !== null);
       const category = (await api.categories(moduleId)).find((c) => c.name === guestCategoryShorty);
       assert.ok(category, "guest category is listed");
+      // as the extension's saveGuest compares: whitespace and escapes may differ, content and key order may not
+      const content = (value: string) => JSON.stringify(JSON.parse(value));
       const stored = async (id: number) => {
         const value = (await api.values(moduleId, category.id)).find((v) => v.id === id);
         assert.ok(value, "the value is listed");
-        // as the extension's saveGuest compares: whitespace and escapes may differ, content and key order may not
-        return JSON.stringify(JSON.parse(value.value));
+        return content(value.value);
       };
       // What a manager may type into the comment: markup, quotes, line breaks, umlauts, emoji, spaces at the ends
       const text = (comment: string) =>
@@ -150,11 +151,15 @@ export const ctCases: ContractCase<CtTarget>[] = [
         });
       const first = text(' <b>Zoë & "Jürgen"</b> \\ / \'x\' 100 % 😀\r\n\tline 2  ');
       const changed = text("&amp; &lt;i&gt; \\u00e4 \\n + ß € ");
-      const id = await storeGuestText(first);
+      // saveGuest compares the list with the answer to its own write, so both must have the content
+      const { id, value } = await storeGuestText(first);
       try {
-        assert.equal(await stored(id), first);
-        assert.equal(await storeGuestText(changed, id), id, "a change keeps the value's ID");
-        assert.equal(await stored(id), changed);
+        assert.equal(content(value), first, "the answer to the new value");
+        assert.equal(await stored(id), first, "the new value in the list");
+        const answer = await storeGuestText(changed, id);
+        assert.equal(answer.id, id, "a change keeps the value's ID");
+        assert.equal(content(answer.value), changed, "the answer to the change");
+        assert.equal(await stored(id), changed, "the changed value in the list");
       } finally {
         await deleteGuestValue(id);
       }

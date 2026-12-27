@@ -21,8 +21,11 @@ export interface CtTarget {
   guestCategoryShorty: string;
   /** The username of a guest that exists in that category. */
   guestValueName: string;
-  /** Stores a guest's text as the extension does: a new value, or over the value `id`. Answers the value's ID. */
-  storeGuestText(text: string, id?: number): Promise<number>;
+  /**
+   * Stores a guest's text as the extension does: a new value, or over the value `id`. Resolves to the value as
+   * ChurchTools answers the write.
+   */
+  storeGuestText(text: string, id?: number): Promise<{ id: number; value: string }>;
   deleteGuestValue(id: number): Promise<void>;
   /** The person field that carries the username. */
   usernameFieldName: string;
