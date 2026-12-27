@@ -37,6 +37,11 @@ describe("ChallengeResponse", () => {
     expect(() => new ChallengeResponse("GoodPass123!")).not.toThrow();
   });
 
+  it("accepts a password of up to 256 characters", () => {
+    expect(new ChallengeResponse("a".repeat(256)).toString()).toBe(`Cleartext-Password := "${"a".repeat(256)}"`);
+    expect(() => new ChallengeResponse("a".repeat(257))).toThrow(/longer than 256 characters/);
+  });
+
   it("ChallengeResponse with VLAN 0 prints the group id line", () => {
     const out = new ChallengeResponse("Test1234!pass", { tunnelType: 13, tunnelMediumType: 6, tunnelPrivateGroupId: 0 }).toString();
     expect(out).toContain("Ct-Tunnel-Private-Group-Id := 0");

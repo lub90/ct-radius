@@ -5,7 +5,7 @@ import { createCtApi, type CtValue } from "ct-utils";
 import { CtStepError, ctStep } from "../../ctStep.js";
 import type { GuestUser } from "./GuestUser.js";
 import { GuestUserSchema } from "./GuestUser.js";
-import { isAllowedString } from "../../../types/isAllowedString.js";
+import { isAllowedString, MAX_PASSWORD_LENGTH } from "../../../types/isAllowedString.js";
 import { CT_GUESTS } from "./constants.js";
 import { field } from "../../field.js";
 
@@ -79,10 +79,12 @@ function warnAboutVlanRules(guest: GuestUser, rules: VlanRules, logger: pino.Log
   }
 }
 
-/** Warns when ct-radius' password charset refuses the password (login would fail). Never logs the password. */
-function warnAboutPasswordChars(guest: GuestUser, logger: pino.Logger): void {
+/** Warns when ct-radius refuses the password (login would fail). Never logs the password. */
+function warnAboutPassword(guest: GuestUser, logger: pino.Logger): void {
   if (!isAllowedString(guest.password)) {
     logger.warn(`Guest '${guest.username}' has a password with characters ct-radius does not accept: this guest cannot log in`);
+  } else if (guest.password.length > MAX_PASSWORD_LENGTH) {
+    logger.warn(`Guest '${guest.username}' has a password longer than ${MAX_PASSWORD_LENGTH} characters: this guest cannot log in`);
   }
 }
 
@@ -174,7 +176,7 @@ export async function loadGuestsSnapshot(
     entries[name] = guest;
     valueIds[name] = id;
     warnAboutVlanRules(guest, rules, logger);
-    warnAboutPasswordChars(guest, logger);
+    warnAboutPassword(guest, logger);
   }
   noteGuestsWithoutVlan(Object.values(entries), rules, logger);
   return { entries, meta: { valueIds } };
