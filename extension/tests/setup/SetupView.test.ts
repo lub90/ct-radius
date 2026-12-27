@@ -246,7 +246,7 @@ describe('SetupView: migrating an existing installation', () => {
         wrapper.unmount();
     });
 
-    it('a re-run can swap the admin group: the old one is said to keep its rights', async () => {
+    it('a re-run can swap the admin group: asks, and the old one loses its rights', async () => {
         const ct = legacyInstance();
         const first = await mountWizard(ct);
         await toStep7(first.wrapper);
@@ -255,8 +255,10 @@ describe('SetupView: migrating an existing installation', () => {
         const before = await first.store.readAccess();
         const { wrapper, store } = await mountWizard(ct);
         await wrapper.find('[data-test=kind-new] input').setValue(true);
-        expect(wrapper.find('[data-test=previous-keeps]').text()).toContain('Technik');
+        expect(wrapper.find('[data-test=previous-group]').text()).toContain('Technik');
         await click(wrapper, '[data-test=group-submit]');
+        answerConfirm({ confirmed: true });
+        await settle();
         expect(title(wrapper)).toBe('Schritt 4 von 7: WLAN-Verwalter-Gruppe');
         const access = await store.readAccess();
         if (access.state !== 'ok' || before.state !== 'ok') throw new Error(access.state);
@@ -266,7 +268,7 @@ describe('SetupView: migrating an existing installation', () => {
         wrapper.unmount();
     });
 
-    it('a re-run that changes the managers group and the API user: says who keeps rights, stores both, asks about the new ones', async () => {
+    it('a re-run that changes the managers group and the API user: moves the group’s rights, says that the API user keeps them, stores both, asks about the new ones', async () => {
         const ct = legacyInstance();
         const first = await mountWizard(ct);
         await toStep7(first.wrapper);
@@ -277,16 +279,18 @@ describe('SetupView: migrating an existing installation', () => {
         await click(wrapper, '[data-test=group-submit]');
         await wrapper.find('[data-test=kind-new] input').setValue(true);
         await wrapper.find('[data-test=group-name]').setValue('Neue Verwalter');
-        expect(plain(wrapper.find('[data-test=previous-keeps]').text())).toBe(
-            'Die bisherige Gruppe „WLAN-Verwalter“ behält ihre Rechte. Soll sie sie verlieren, wechsle die Gruppe nicht hier, sondern unter Einstellungen → Zugriff mit „Gruppe ändern“.',
+        expect(plain(wrapper.find('[data-test=previous-group]').text())).toBe(
+            'Nach „Weiter“ fragt der Assistent nach. Dann bekommt die neue Gruppe die Rechte sofort, und die bisherige Gruppe „WLAN-Verwalter“ verliert sie.',
         );
         await click(wrapper, '[data-test=group-submit]');
+        answerConfirm({ confirmed: true });
+        await settle();
 
         expect(title(wrapper)).toBe('Schritt 5 von 7: ct-radius-API-Nutzer');
         expect(wrapper.find('[data-test=previous-keeps]').exists()).toBe(false);
         await pickPerson(wrapper, 'Tina');
         expect(plain(wrapper.find('[data-test=previous-keeps]').text())).toBe(
-            '„Radius Server“ behält die Leserechte auf die Einstellungen und die Gäste. Entziehe sie nach der Einrichtung unter Einstellungen → Zugriff.',
+            '„Radius Server“ kann die Einstellungen und die Gäste mit ihren Passwörtern weiter lesen, damit der Server weiterläuft, solange er noch das alte Token nutzt. Stelle den Server auf das Token der neuen Person um und entziehe „Radius Server“ danach unter Einstellungen → Zugriff die Rechte.',
         );
         await click(wrapper, '[data-test=api-user-submit]');
         const access = await store.readAccess();

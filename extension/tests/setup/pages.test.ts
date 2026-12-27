@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
+import { answerConfirm, pendingConfirm } from 'ct-extension-utils';
 import { MemoryKv, type CtApi } from 'ct-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { SERVICES_KEY, type Services } from '@/app/services';
@@ -10,7 +11,7 @@ import type { SetupFacts } from '@/setup/plan';
 import { writeAccess } from '@/setup/provision/groups';
 import { newSession, type SetupSession } from '@/setup/session';
 import { RadiusStore } from '@/store/repository';
-import { ACCESS, ADMINS, API_USER, MANAGERS, OPERATOR, OTHER, granted, instance } from './rights-fixture';
+import { ACCESS, ADMINS, API_USER, MANAGERS, OPERATOR, OTHER, auth, granted, instance } from './rights-fixture';
 
 const facts = (over: Partial<SetupFacts> = {}): SetupFacts => ({
     operator: { operator: true } as SetupFacts['operator'],
@@ -76,15 +77,19 @@ describe('GroupPage on a re-run', () => {
     });
 
     it.each([
-        ['ok', 'mit „Gruppe ändern“'],
-        ['invalid', 'Prüfe das danach in ChurchTools.'],
-    ] as const)('replacing a group with settings %s: points to a place that can be reached', async (settings, hint) => {
+        ['ok', [ADMINS, MANAGERS], 'info', 'verliert sie'],
+        // Nothing to move with: not set up yet, or the other role's group is gone.
+        ['invalid', [ADMINS, MANAGERS], 'warning', 'entzieht sie ihr nicht'],
+        ['ok', [ADMINS], 'warning', 'entzieht sie ihr nicht'],
+    ] as const)('replacing a group with settings %s and groups %j says what happens to the old one', async (settings, existing, kind, hint) => {
         const { wrapper } = await mountGroups('admins', instance({ viewAllGroups: true }));
-        await wrapper.setProps({ facts: facts({ settings }) });
+        await wrapper.setProps({ facts: facts({ settings, existingGroupIds: [...existing] }) });
         await flushPromises();
         await wrapper.find('[data-test=kind-new] input').setValue(true);
-        expect(wrapper.find('[data-test=previous-keeps]').text()).toContain('WLAN Admins');
-        expect(wrapper.find('[data-test=previous-keeps]').text()).toContain(hint);
+        const banner = wrapper.find('[data-test=previous-group]');
+        expect(banner.classes()).toContain(`ceu-banner--${kind}`);
+        expect(banner.text()).toContain('WLAN Admins');
+        expect(banner.text()).toContain(hint);
     });
 
     it('step 4 never offers the group just picked as the admin group, not even the stored managers group', async () => {
@@ -94,6 +99,184 @@ describe('GroupPage on a re-run', () => {
         await flushPromises();
         expect(wrapper.find(`[data-test=suggestion-${MANAGERS}]`).exists()).toBe(false);
         expect(checked(wrapper.findAll('input[type=radio]'))).not.toContain(`s:${MANAGERS}`);
+    });
+});
+
+describe('GroupPage moves the rights on a finished installation', () => {
+    const TABLE_ROLES = { admins: { old: ADMINS, role: 100 }, guestManagers: { old: MANAGERS, role: 110 } } as const;
+
+    async function open(role: 'admins' | 'guestManagers', prepare: (ct: ReturnType<typeof instance>) => void = () => {}) {
+        const ct = instance({ viewAllGroups: true });
+        await granted(ct);
+        prepare(ct);
+        const { global, store } = await services(ct);
+        const session = newSession();
+        const context = { moduleId: 7, me: { id: OPERATOR } } as unknown as SetupContext;
+        const wrapper = mount(GroupPage, {
+            props: { role, facts: facts({ existingGroupIds: [ADMINS, MANAGERS, OTHER] }), context, session, recheck: async () => true, onCreated: (o) => session.created.push(o) },
+            global,
+        });
+        await flushPromises();
+        const groups = async () => {
+            const read = await store.readAccess();
+            if (read.state !== 'ok') throw new Error(read.state);
+            return read.value.groups;
+        };
+        const pick = async (id: number) => {
+            await wrapper.find('[data-test=kind-other] input').setValue(true);
+            await wrapper.find('[data-test=group-id]').setValue(String(id));
+            await wrapper.find('[data-test=lookup]').trigger('click');
+            await flushPromises();
+        };
+        const submit = async () => {
+            await wrapper.find('[data-test=group-submit]').trigger('click');
+            await flushPromises();
+        };
+        const answer = async (confirmed: boolean) => {
+            answerConfirm({ confirmed });
+            await flushPromises();
+        };
+        return { ct, store, wrapper, session, groups, pick, submit, answer };
+    }
+
+    it.each(['admins', 'guestManagers'] as const)('%s: asks naming both groups, then grants, saves and revokes', async (role) => {
+        const { ct, wrapper, groups, pick, submit, answer } = await open(role);
+        const { old, role: oldRole } = TABLE_ROLES[role];
+        expect(await ct.domainPermissions('group_role', oldRole)).not.toEqual([]);
+        await pick(OTHER);
+        await submit();
+        expect(pendingConfirm.value?.subject).toMatchObject({ name: 'Technik', detail: `ID ${OTHER}` });
+        expect(pendingConfirm.value?.text).toContain(role === 'admins' ? 'WLAN Admins' : 'WLAN-Verwalter');
+        const other = role === 'admins' ? 'WLAN-Verwalter' : 'WLAN Admins';
+        expect(pendingConfirm.value?.text).toContain(other);
+        expect((await groups())[role].groupId).toBe(old);
+        await answer(true);
+        expect((await groups())[role].groupId).toBe(OTHER);
+        expect(await ct.domainPermissions('group_role', oldRole)).toEqual([]);
+        expect(wrapper.emitted('done')).toHaveLength(1);
+    });
+
+    it('a cancelled question changes nothing and stays on the page', async () => {
+        const { ct, wrapper, groups, pick, submit, answer } = await open('admins');
+        const apply = vi.spyOn(ct, 'applyPermissions');
+        const create = vi.spyOn(ct, 'createGroup');
+        await wrapper.find('[data-test=kind-new] input').setValue(true);
+        await submit();
+        await answer(false);
+        await pick(OTHER);
+        await submit();
+        await answer(false);
+        expect(apply).not.toHaveBeenCalled();
+        expect(create).not.toHaveBeenCalled();
+        expect((await groups()).admins.groupId).toBe(ADMINS);
+        expect(wrapper.emitted('done')).toBeUndefined();
+        expect(wrapper.find('[data-test=group-submit]').attributes('disabled')).toBeUndefined();
+    });
+
+    it('refuses the other role’s group before asking', async () => {
+        const { wrapper, pick, submit } = await open('admins');
+        await pick(MANAGERS);
+        await submit();
+        expect(pendingConfirm.value).toBeNull();
+        expect(wrapper.text()).toContain('Das ist die Gruppe der WLAN-Verwalter');
+        expect(wrapper.emitted('done')).toBeUndefined();
+    });
+
+    it('a new admin group: the operator is its member, it is listed as created', async () => {
+        const { ct, wrapper, session, groups, submit, answer } = await open('admins');
+        const add = vi.spyOn(ct, 'addMember');
+        await wrapper.find('[data-test=kind-new] input').setValue(true);
+        await submit();
+        await answer(true);
+        const id = (await groups()).admins.groupId;
+        expect(id).not.toBe(ADMINS);
+        expect(add.mock.calls.map(([group, person]) => [group, person])).toEqual([[id, OPERATOR]]);
+        expect(session.created).toEqual([{ type: 'group', name: 'WLAN-Admins', id }]);
+        expect(await ct.domainPermissions('group_role', 100)).toEqual([]);
+    });
+
+    it('a failed grant keeps the old group; the next try uses the group already created', async () => {
+        const { ct, wrapper, session, groups, submit, answer } = await open('admins');
+        const create = vi.spyOn(ct, 'createGroup');
+        const apply = vi.spyOn(ct, 'applyPermissions').mockRejectedValueOnce(new Error('network'));
+        await wrapper.find('[data-test=kind-new] input').setValue(true);
+        await submit();
+        await answer(true);
+        expect((await groups()).admins.groupId).toBe(ADMINS);
+        expect(wrapper.text()).toContain('eingetragen ist aber noch die alte');
+        expect(wrapper.emitted('done')).toBeUndefined();
+        expect(apply).toHaveBeenCalledTimes(1);
+
+        await submit();
+        await answer(true);
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(session.created).toHaveLength(1);
+        expect((await groups()).admins.groupId).toBe(session.created[0]!.id);
+        expect(wrapper.emitted('done')).toHaveLength(1);
+    });
+
+    it('a failed revoke says what is left; "Fortsetzen" finishes it without asking again', async () => {
+        const { ct, wrapper, groups, pick, submit, answer } = await open('admins');
+        const apply = ct.applyPermissions.bind(ct);
+        let fail = true;
+        vi.spyOn(ct, 'applyPermissions').mockImplementation(async (c) => {
+            if (fail && c.some((x) => x.operation === 'delete')) throw new Error('network');
+            return apply(c);
+        });
+        await pick(OTHER);
+        await submit();
+        await answer(true);
+        expect((await groups()).admins.groupId).toBe(OTHER);
+        expect(wrapper.text()).toContain('konnten die Rechte noch nicht entzogen werden');
+        expect(wrapper.emitted('done')).toBeUndefined();
+        expect(wrapper.find('[data-test=kind-new]').exists()).toBe(false);
+        expect(wrapper.find('[data-test=group-submit]').text()).toBe('Fortsetzen');
+        fail = false;
+        await submit();
+        expect(pendingConfirm.value).toBeNull();
+        expect(await ct.domainPermissions('group_role', 100)).toEqual([]);
+        expect(wrapper.emitted('done')).toHaveLength(1);
+    });
+
+    it('rights the old group holds for all categories are named before the next step', async () => {
+        const { ct, wrapper, pick, submit, answer } = await open('admins');
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 100, operation: 'save', authId: auth('ctradius:view custom data'), dataId: [-1] }]);
+        await pick(OTHER);
+        await submit();
+        await answer(true);
+        const text = wrapper.find('[data-test=kept-rights]').text();
+        expect(text).toContain('WLAN Admins');
+        expect(text).toContain('ctradius:view custom data');
+        expect(wrapper.emitted('done')).toBeUndefined();
+        await submit();
+        expect(wrapper.emitted('done')).toHaveLength(1);
+    });
+
+    it('asks nothing when the other role’s group can’t be named', async () => {
+        const { ct, wrapper, pick, submit } = await open('admins');
+        const group = ct.group.bind(ct);
+        vi.spyOn(ct, 'group').mockImplementation(async (id) => {
+            if (id === MANAGERS) throw new Error('offline');
+            return group(id);
+        });
+        await pick(OTHER);
+        await submit();
+        expect(pendingConfirm.value).toBeNull();
+        expect(wrapper.find('.ceu-banner--error').exists()).toBe(true);
+        expect(wrapper.emitted('done')).toBeUndefined();
+    });
+
+    it.each(['admins', 'guestManagers'] as const)('groups changed since the page loaded (%s): nothing is granted or revoked', async (changed) => {
+        const { ct, store, wrapper, groups, pick, submit, answer } = await open('admins');
+        await pick(OTHER);
+        await submit();
+        await writeAccess(store, { groups: { ...ACCESS.groups, [changed]: { groupId: 77 } } });
+        const apply = vi.spyOn(ct, 'applyPermissions');
+        await answer(true);
+        expect(apply).not.toHaveBeenCalled();
+        expect((await groups())[changed].groupId).toBe(77);
+        expect(wrapper.text()).toContain('Jemand hat den Zugriff inzwischen geändert');
+        expect(wrapper.emitted('done')).toBeUndefined();
     });
 });
 

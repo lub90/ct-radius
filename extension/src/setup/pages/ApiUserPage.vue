@@ -69,7 +69,7 @@ async function submit(): Promise<void> {
     />
     <Banner
         v-if="previous"
-        kind="info"
+        kind="warning"
         data-test="previous-keeps"
     >
         <p>{{ t('setup.apiUser.previousKeeps', { name: isolate(previous.name) }) }}</p>
