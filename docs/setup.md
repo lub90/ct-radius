@@ -185,6 +185,16 @@ cd setup
 
 The script builds one image, `ct-radius-server:latest`, for the architecture of the machine (amd64 or arm64). On small hardware the first build can take a while. It needs internet access (Ubuntu packages, the Node image, npm and the ct-utils git dependency).
 
+### Updates of Ubuntu and FreeRADIUS
+
+The image holds Ubuntu and FreeRADIUS packages, and a running container never updates them. **Rebuild the image once a month**, and at once when a security update of FreeRADIUS or OpenSSL is announced for Ubuntu 24.04. No new ct-radius version is needed for this:
+
+1. Build the image: `./build-docker.sh` in the `setup` directory (as above). Each build fetches the current Ubuntu image and installs the current packages; a second build on the same day reuses the first one's (`./build-docker.sh --no-cache` doesn't).
+2. In your container's folder, start the containers with the new image: `sudo docker compose up -d`. WiFi logins fail for the few seconds of the restart.
+3. Check that it runs: `sudo docker compose ps` and `sudo docker compose logs ct-radius-server`. The installed version: `sudo docker compose exec ct-radius-server freeradius -v`.
+
+`docker image prune` removes the old image. Node and the npm packages are pinned; their updates come with a new ct-radius version.
+
 
 
 ## Generate the files
@@ -442,14 +452,38 @@ sudo docker compose exec -u 65998:65998 ct-radius-refresh node /ct-radius/dist/i
 
 Docker only reports the status; it doesn't restart the service or notify anyone. A monitoring tool that reads Docker's health status (for example Uptime Kuma, Portainer or a `docker inspect` script) can alert you; notifications by ct-radius itself are planned ([issue #4](https://github.com/lub90/ct-radius/issues/4)).
 
+### See who logged in
+
+`radius.log` in the container's folder (read it with `sudo`) has one line for every login with its final result, also for logins from FreeRADIUS' answer cache:
+
+```
+Sun Dec 27 19:30:01 2026 : Auth: Login accepted: device 02-00-00-00-00-01, access point 192.0.2.10 (02-00-00-00-00-AA:Church), user 'anna'
+Sun Dec 27 19:30:09 2026 : Auth: Login rejected (wrong password): device 02-00-00-00-00-02, access point 192.0.2.10 (02-00-00-00-00-AA:Church), user 'ben'
+```
+
+The device and the name behind the access point's address are what the access point sends (`Calling-Station-Id`, `Called-Station-Id`). In these and in the username, every character that isn't a letter, a digit, a space or one of `@ . - _ : /` is written as `=XX` (its code), so a device can't fake a line. A script that evaluates the file must compare from the start of the line, because a username can still contain words like `Login accepted`. The reasons for a reject:
+
+| Reason | Meaning |
+| --- | --- |
+| `wrong password` | the username is known, the password doesn't match |
+| `pause after too many failed logins` | see [Limits of failed logins](#limits-of-failed-logins) |
+| `refused by ct-radius, see authorize.log` | e.g. an unknown username, an expired guest or a VLAN that isn't allowed |
+| `ct-radius failed, see authorize.log` | a technical failure, e.g. the ct-pass-store backend can't be reached |
+| `the guest's end date has passed` | the guest expired just now |
+| `malformed username` | FreeRADIUS refuses the name before ct-radius runs, e.g. because of a space |
+| `ended before the password check, ...` | usually the device doesn't trust the server certificate; the user is the outer name, often `anonymous` |
+
+`authorize.log` has ct-radius' own lines. ct-radius never learns whether the password was right and doesn't run for a login from the cache, so use it only for the details of a refused login. Both files name persons and their devices: keep them only as long as you need them.
+
 ### Rotate the log files
 
-`radius.log` (FreeRADIUS) and `authorize.log` (one line per login) in the container's folder are bind-mounted single files and grow without limit. Rotate them on the host with `logrotate`, using `copytruncate`: a rotation that renames the file would leave the container writing into the renamed file, because the bind mount points to the file, not to its name. For example `/etc/logrotate.d/ct-radius` (with your folder's path):
+`radius.log` (FreeRADIUS, with one line per login) and `authorize.log` (ct-radius) in the container's folder are bind-mounted single files and grow without limit. Rotate them on the host with `logrotate`, using `copytruncate`: a rotation that renames the file would leave the container writing into the renamed file, because the bind mount points to the file, not to its name. For example `/etc/logrotate.d/ct-radius` (with your folder's path):
 
 ```
 /path/to/your/folder/radius.log /path/to/your/folder/authorize.log {
-    weekly
-    rotate 8
+    daily
+    maxsize 50M
+    rotate 30
     compress
     delaycompress
     missingok
@@ -458,7 +492,7 @@ Docker only reports the status; it doesn't restart the service or notify anyone.
 }
 ```
 
-`copytruncate` copies the file and then empties it in place; lines written between the copy and the truncation are lost. Accounting writes no log files (FreeRADIUS answers the access points' Accounting-Requests without storing them).
+`copytruncate` copies the file and then empties it in place; lines written between the copy and the truncation are lost. Every login attempt adds a line, also one without a valid name, so keep `maxsize`; it only works as often as logrotate runs (once a day by default), so let its timer run hourly if someone floods the log. Accounting writes no log files (FreeRADIUS answers the access points' Accounting-Requests without storing them).
 
 
 
@@ -477,7 +511,7 @@ Every accept carries `Session-Timeout` (4 hours by default, `sessionTimeoutSecon
 Two things to check on your access points or switches:
 
 - **They have to follow the RADIUS attribute.** Many do so by default; on some it is an option of the WLAN or port (often called "session timeout", "reauthentication" or "AAA override"). If the hardware ignores it, set a reauthentication interval there.
-- **Test it once**: set `sessionTimeoutSeconds` to `900`, connect a device and look for a second login of it in the access point's log (or event list) after 15 minutes. `radius.log` doesn't list logins.
+- **Test it once**: set `sessionTimeoutSeconds` to `900`, connect a device and look for a second login of it in the access point's log (or event list) after 15 minutes, or for its second line in `radius.log` (see [See who logged in](#see-who-logged-in)).
 
 A shorter time takes effect sooner but costs more logins, and **while the ct-pass-store backend is down, a member whose session ends can't log in again**. `0` sends no limit (only guests with an end date get one).
 
@@ -494,7 +528,7 @@ FreeRADIUS counts failed logins and pauses them before ct-radius runs:
 - The pause starts with the last counted failure. A login during the pause is rejected, also with the right password, and doesn't extend it. A successful login clears the device's count.
 - **After a password change**, a device that still has the old password stored reaches the limit quickly. Once the new password is entered there, it can take up to 5 minutes until the device gets in.
 - The device is the `Calling-Station-Id` the access point sends. If yours sends none, only the limit per username applies, for all devices. The ID isn't proof of a device: someone nearby can send another device's ID, so a pause doesn't always mean that the owner typed a wrong password.
-- A pause isn't written to a log. If a user can't log in although the password is right and `authorize.log` has no new line for the attempt (with a VLAN after the name, `name#30`, there can be one), it is most likely a pause: wait 5 minutes or restart `ct-radius-server`.
+- `radius.log` names the pause for each login it rejects (see [See who logged in](#see-who-logged-in)). Wait 5 minutes or restart `ct-radius-server`.
 - The counters are in memory: a restart of `ct-radius-server` clears them. The values are fixed (`freeradius-configs/ct_login_limits`).
 
 FreeRADIUS handles at most 8 requests at a time; more wait. While the ct-pass-store backend doesn't answer, member logins hold a place for about 3 seconds each, so other logins can be slow, too. `docker-compose.yml` limits `ct-radius-server` to 1 GB of memory and 300 processes. If you keep your own `docker-compose.yml`, copy `mem_limit` and `pids_limit` over.
