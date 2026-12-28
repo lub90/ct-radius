@@ -264,10 +264,10 @@ describe('SetupView: migrating an existing installation', () => {
         const access = await store.readAccess();
         if (access.state !== 'ok' || before.state !== 'ok') throw new Error(access.state);
         expect(access.value.groups.admins.groupId).not.toBe(TECHNIK);
-        // Only what the table gives; rights granted by hand outside it are listed by the rights check.
+        // Nothing is left on the old group, including the right only extension 1.0.x gave.
         const left = await ct.domainPermissions('group_role', 120);
         const keyOf = new Map([...(await ct.permissionDefinitions())].map(([k, id]) => [id, k]));
-        expect(left.map((r) => keyOf.get(r.authId)).filter((k) => k !== 'ctradius:edit custom data')).toEqual([]);
+        expect(left.map((r) => keyOf.get(r.authId))).toEqual([]);
         expect(access.value.groups.guestManagers).toEqual(before.value.groups.guestManagers);
         expect(access.value.apiUser).toEqual({ personId: API_USER });
         wrapper.unmount();
