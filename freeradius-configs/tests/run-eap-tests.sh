@@ -147,6 +147,23 @@ if [ "$MODE" = fake ]; then
   grep -q '02-00-00-00-00-FF' "$RADDB/sites-enabled/default" || { echo "the test device without an ID was not added"; exit 2; }
 fi
 
+# Fake mode: before each login's key is built, fill the buffer FreeRADIUS hands to functions like %{tolower:...} with
+# backslashes and free it. With one function inside another FreeRADIUS 3.2.5 also reads the unused rest of that buffer, and
+# a backslash in its last byte makes the result empty. In operation that byte is random: a few logins in a thousand fail.
+if [ "$MODE" = fake ]; then
+  fill="$(printf '%%{control:Tmp-String-9}%.0s' {1..9})"
+  cat > "$CACHE/fill-buffer" <<EOF
+    update control {
+        &Tmp-String-9 := "$(printf '\\\\%.0s' {1..240})"
+    }
+    if ("%{tolower:$fill}" == "") {
+        noop
+    }
+EOF
+  sed -i "/^ct_login_limits {$/r $CACHE/fill-buffer" "$RADDB/policy.d/ct_login_limits"
+  grep -qF "%{tolower:$fill}" "$RADDB/policy.d/ct_login_limits" || { echo "the buffer is not filled before a login"; exit 2; }
+fi
+
 # 4) Start the server. The fake run logs debug output like -X, but keeps the threads. The real run logs as in production (no debug output): FreeRADIUS' debug log shows
 #    ct-radius' answer, the cleartext password, and its log is searched for secrets below.
 : > "$CACHE/server.log"

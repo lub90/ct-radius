@@ -50,7 +50,12 @@ ct_login_check_limits {
 # Before ct-radius runs: the name as sent, in lower case
 ct_login_limits {
     update control {
-        &Ct-Fail-Key := "%{sha256:%{tolower:%{User-Name}}}"
+        &Ct-Fail-Key := "%{tolower:%{User-Name}}"
+    }
+    # In two steps: with one function inside another, FreeRADIUS 3.2.5 now and then returns an empty text, which would
+    # reject the login
+    update control {
+        &Ct-Fail-Key := "%{sha256:%{control:Ct-Fail-Key}}"
     }
     ct_login_check_limits
 }
