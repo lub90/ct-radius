@@ -16,6 +16,7 @@ have; see [docs/ct-guests.md](../docs/ct-guests.md#the-access-page).
 - The guest form always shows a guest's stored VLAN and keeps it, also when the settings offer no VLANs (#53).
 - The guest form and the prefix setting refuse usernames that can't log in: with a space, `#`, `"`, `\`, two dots in a
   row, a dot at the end or an `@` without a domain (#61). An existing guest with such a name needs a new one.
+- The hint below the guest list names all delays, not only the one of a deleted guest (#66).
 
 ## 1.0.1 (2026-12-25)
 

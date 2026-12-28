@@ -17,7 +17,13 @@ server default {
     # Authorization phase: determine how to handle incoming requests
     authorize {
         # Sanitize User-Name input
+        update control {
+            &Ct-Login-Reason := "malformed username"
+        }
         filter_username
+        update control {
+            &Ct-Login-Reason !* ANY
+        }
 
         # Preprocess attributes (e.g. hints, huntgroups)
         preprocess
@@ -93,6 +99,12 @@ server default {
 
     # Post-authentication phase: modify reply or handle failures
     post-auth {
+        # Normally the tunnel has logged the login already
+        update control {
+            &Ct-Login-Result := "accepted"
+        }
+        ct_login_log_outer
+
         # Remove duplicate User-Name if identical to request
         if (session-state:User-Name && reply:User-Name && request:User-Name && (reply:User-Name == request:User-Name)) {
             update reply {
@@ -117,6 +129,10 @@ server default {
         Post-Auth-Type REJECT {
             # CtRADIUS: Not used — SQL logging disabled
             # -sql
+            update control {
+                &Ct-Login-Result := "rejected (%{%{control:Ct-Login-Reason}:-ended before the password check, e.g. the device refuses the certificate})"
+            }
+            ct_login_log_outer
             attr_filter.access_reject
             eap
             remove_reply_message_if_eap

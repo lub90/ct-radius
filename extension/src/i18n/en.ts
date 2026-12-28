@@ -57,7 +57,7 @@ const en: Messages<typeof de> = {
         deleteText: 'The access is deleted and cannot be restored.',
         deleteConfirm: 'Delete',
         deleteCancel: 'Cancel',
-        footer: 'A deleted guest can still connect for up to 30 minutes.',
+        footer: 'New guests and changes take up to 15 minutes. A deleted guest or an old password can still connect for up to 30 minutes; a connected device usually stays online for up to 4 hours after that.',
     },
     username: {
         invisible: 'invisible character',

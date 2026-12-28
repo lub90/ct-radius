@@ -10,11 +10,13 @@ shipped Docker setup (see `docs/testing.md`).
 
     bash freeradius-configs/tests/run-eap-tests.sh
 
-ct-radius is replaced by `fake-ct-radius.sh`. Exit code 0 and `All 12 scenarios passed.` prove that:
+ct-radius is replaced by `fake-ct-radius.sh`. Exit code 0 and `All 38 scenarios passed.` prove that:
 
 - one login runs ct-radius exactly once (on a cache miss), and a repeat login within the TTL runs it 0 times
 - a wrong password is rejected, and a changed password is picked up (cached answer fails, one retry)
 - a reject or an error from ct-radius rejects the login, and nothing is cached for it
+- every login has exactly one line with its result, device, access point and username in `radius.log`; nothing a device
+  sends can fake a line or a field, and a log that can't be written changes no result
 - the VLAN attributes reach the final Access-Accept (VLAN 0 too), and users without a VLAN get none
 
 ## `--real`: the login path end to end
