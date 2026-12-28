@@ -37,8 +37,11 @@ const { question, failureText } = useGroupChangeTexts();
 let alive = true;
 onBeforeUnmount(() => {
     alive = false;
-    // Left before the old group lost its rights, e.g. for the requirements page.
-    if (remaining.value) emit('leftover', { id: remaining.value.shown[props.role].groupId, name: remaining.value.oldName });
+    // Left before the old group lost its rights, e.g. for the requirements page. Step 7 leaves out the one in use.
+    const open = remaining.value;
+    if (!open) return;
+    emit('leftover', { id: open.shown[props.role].groupId, name: open.oldName });
+    if (open.target.kind === 'existing') emit('leftover', { id: open.target.groupId, name: open.name });
 });
 
 const key = computed(() => (props.role === 'admins' ? 'admins' : 'managers'));

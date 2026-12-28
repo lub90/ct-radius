@@ -277,8 +277,11 @@ describe('GroupPage moves the rights on a finished installation', () => {
         expect(wrapper.emitted('done')).toHaveLength(1);
     });
 
-    it('continuing fails before the revoke: still says that the new group is stored; leaving then names the old one', async () => {
-        const { ct, left, wrapper, pick, submit, answer } = await open('admins');
+    it.each([
+        ['admins', 'WLAN Admins'],
+        ['guestManagers', 'WLAN-Verwalter'],
+    ] as const)('%s: continuing fails before the revoke: still says that the new group is stored; leaving then names both', async (role, oldName) => {
+        const { ct, left, wrapper, pick, submit, answer } = await open(role);
         const apply = ct.applyPermissions.bind(ct);
         let failAll = false;
         vi.spyOn(ct, 'applyPermissions').mockImplementation(async (c) => {
@@ -290,11 +293,11 @@ describe('GroupPage moves the rights on a finished installation', () => {
         await answer(true);
         failAll = true;
         await submit();
-        expect(plain(wrapper.text())).toContain('nutzen jetzt die neue Gruppe. Der alten Gruppe „WLAN Admins“ konnten');
+        expect(plain(wrapper.text())).toContain(`nutzen jetzt die neue Gruppe. Der alten Gruppe „${oldName}“ konnten`);
         expect(wrapper.text()).not.toContain('eingetragen ist aber noch die alte');
         expect(left).toEqual([]);
         wrapper.unmount();
-        expect(left).toEqual([{ id: ADMINS, name: 'WLAN Admins' }]);
+        expect(left).toEqual([{ id: TABLE_ROLES[role].old, name: oldName }, { id: OTHER, name: 'Technik' }]);
     });
 
     it('a conflict while saving names the new group, which may hold rights already', async () => {
