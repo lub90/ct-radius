@@ -12,12 +12,15 @@ have; see [docs/ct-guests.md](../docs/ct-guests.md#the-access-page).
 - Running the wizard again shows all steps, prefilled with what is stored (#52). Choosing another group there moves the
   rights to it like "Gruppe ändern": the replaced group loses them (#108).
 - "Gruppe ändern" works on exactly the groups its question names, which now also lists the other role's group; when
-  someone changed them meanwhile, it stops and changes nothing. Rights the old group keeps for all categories are
-  reported (#68).
+  someone changed them meanwhile, it stops. Rights the old group keeps for all categories are reported (#68).
+- The rights check also lists who can change or delete the categories themselves (#58).
 - Saving a guest that somebody else changed or deleted meanwhile saves nothing, says so and offers to reload (#56).
 - Two guests can't get the same username any more, not even when two people save at the same moment. Existing duplicates
   are marked in the guest list (#57).
 - The guest form always shows a guest's stored VLAN and keeps it, also when the settings offer no VLANs (#53).
+- The guest form and the prefix setting refuse usernames that can't log in: with a space, `#`, `"`, `\`, two dots in a
+  row, a dot at the end or an `@` without a domain (#61). An existing guest with such a name needs a new one.
+- The hint below the guest list names all delays, not only the one of a deleted guest (#66).
 
 ## 1.0.1 (2026-12-25)
 

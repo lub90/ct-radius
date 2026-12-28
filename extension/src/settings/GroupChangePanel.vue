@@ -37,10 +37,17 @@ const choice = reactive({
     idText: '',
     found: null as { id: number; name: string; memberCount: number } | 'missing' | 'failed' | 'bad' | null,
 });
+/** What the question named: the groups the change starts from and the old one's name, whatever the page loads meanwhile. */
+interface Start {
+    shown: Access['groups'];
+    oldName: string;
+}
 const running = ref(false);
 const error = ref<string | null>(null);
 /** `access` holds the new group already; the revoke on the old one is left. */
-const remaining = shallowRef<{ shown: Access['groups']; to: number } | null>(null);
+const remaining = shallowRef<{ start: Start; to: number } | null>(null);
+/** A new group an earlier try created: it may lack its members. */
+let createdId: number | undefined;
 /** `access` isn't what this page shows any more. */
 const stale = ref(false);
 
@@ -82,19 +89,21 @@ async function rightIds(shown: Access['groups']): Promise<RightIds> {
     return { catalog: await ct.permissionDefinitions(), categories: props.categories, managersGroupId: shown.guestManagers.groupId };
 }
 
-async function run(target: GroupChoice, shown: Access['groups']): Promise<void> {
+async function run(target: GroupChoice, start: Start): Promise<void> {
     running.value = true;
     error.value = null;
     try {
-        const members = target.kind === 'new' && props.role === 'admins' ? [(await ct.whoami()).id] : [];
-        const { keptForAll } = await changeGroup(ct, store, props.role, target, await rightIds(shown), { shown, members });
+        const created = target.kind === 'new' || target.groupId === createdId;
+        const members = created && props.role === 'admins' ? [(await ct.whoami()).id] : [];
+        const { keptForAll } = await changeGroup(ct, store, props.role, target, await rightIds(start.shown), { shown: start.shown, members });
         remaining.value = null;
-        emit('done', texts.keptText(keptForAll, props.oldName));
+        emit('done', texts.keptText(keptForAll, start.oldName));
     } catch (e) {
-        error.value = texts.failureText(props.role, e, props.oldName);
+        error.value = texts.failureText(props.role, e, start.oldName);
         stale.value ||= isStale(e);
+        if (e instanceof GroupChangeError) createdId = e.createdGroupId ?? createdId;
         if (e instanceof GroupChangeError && e.step === 'revoke' && e.newGroupId !== undefined) {
-            remaining.value = { shown, to: e.newGroupId };
+            remaining.value = { start, to: e.newGroupId };
         } else if (e instanceof GroupChangeError && e.createdGroupId !== undefined) {
             // The next try uses the group created now instead of creating a second one.
             const name = newName.value;
@@ -112,23 +121,22 @@ async function submit(): Promise<void> {
     if (!valid.value || running.value) return;
     const name = newName.value;
     const target: GroupChoice = choice.kind === 'new' ? { kind: 'new', name } : { kind: 'existing', groupId: found.value!.id };
-    // The groups the question names are the ones the change starts from, whatever the page loads meanwhile.
-    const shown = props.access.groups;
+    const start: Start = { shown: props.access.groups, oldName: props.oldName };
     const answer = await confirm(
         texts.question(props.role, {
             target: { name, ...(target.kind === 'existing' ? { id: target.groupId } : {}) },
-            old: { id: shown[props.role].groupId, name: props.oldName },
-            other: { id: shown[other.value].groupId, name: props.otherName },
+            old: { id: start.shown[props.role].groupId, name: start.oldName },
+            other: { id: start.shown[other.value].groupId, name: props.otherName },
         }),
     );
     if (!answer.confirmed) return;
-    await run(target, shown);
+    await run(target, start);
 }
 
 async function resume(): Promise<void> {
     const left = remaining.value;
     if (!left || running.value) return;
-    await run({ kind: 'existing', groupId: left.to }, left.shown);
+    await run({ kind: 'existing', groupId: left.to }, left.start);
 }
 </script>
 

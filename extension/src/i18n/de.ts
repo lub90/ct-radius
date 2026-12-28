@@ -53,7 +53,13 @@ export default {
         deleteText: 'Der Zugang wird gelöscht und kann nicht wiederhergestellt werden.',
         deleteConfirm: 'Löschen',
         deleteCancel: 'Abbrechen',
-        footer: 'Ein gelöschter Gast kann sich noch bis zu 30 Minuten verbinden.',
+        footer: 'Neue Gäste und Änderungen gelten nach bis zu 15 Minuten. Ein gelöschter Gast oder ein altes Passwort kommt noch bis zu 30 Minuten ins WLAN; ein verbundenes Gerät bleibt danach meist noch bis zu 4 Stunden online.',
+    },
+    username: {
+        invisible: 'unsichtbares Zeichen',
+        chars: 'Diese Zeichen funktionieren bei der Anmeldung nicht: {chars}',
+        dots: 'Zwei Punkte hintereinander oder ein Punkt am Ende funktionieren bei der Anmeldung nicht.',
+        at: `Nach einem {'@'} muss eine Domain folgen, zum Beispiel „name{'@'}example.org“. Sonst funktioniert die Anmeldung nicht.`,
     },
     guestForm: {
         titleNew: 'Gast anlegen',
@@ -236,6 +242,7 @@ export default {
             resume: 'Fortsetzen',
             reused: 'Die neue Gruppe „{name}“ ist schon angelegt. Der nächste Versuch verwendet sie.',
             conflict: 'Jemand hat den Zugriff inzwischen geändert. Lade die Seite neu.',
+            conflictAfterGrant: 'Jemand hat den Zugriff inzwischen geändert. Die neue Gruppe hat vielleicht schon Rechte, eingetragen ist sie nicht. Lade die Seite neu und sieh in der Rechteprüfung nach.',
         },
     },
     setup: {

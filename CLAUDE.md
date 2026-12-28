@@ -15,6 +15,8 @@ guest access (`extension/`).
 
 ## Project rules
 
+- Architecture, time limits and security invariants: `docs/architecture.md`. Attacks, defenses and accepted risks:
+  `docs/threat-model/README.md`. Keep both current when a change touches them.
 - Test layers, what CI runs and what is run by hand: `docs/testing.md`. The contract runs talk to a real
   ChurchTools instance: only the test instance, never a production one.
 - `typescript/` and `extension/` are separate npm packages: run the tests, the type check and `npm run lint` in

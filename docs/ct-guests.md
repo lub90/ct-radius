@@ -71,7 +71,7 @@ An installation with the old extension (settings without a `schema`, guests, no 
 
 ### The access page
 
-Einstellungen, then "Zugriff": both groups (name, member count, link to ChurchTools, "Gruppe ändern" for the operator), the API user and the **rights check**. For the operator the check compares the real rights with the table above and lists what is missing, unknown or additional (additional: reading or writing the data of a category). "Reparieren" only grants what is missing. Rights outside the table get their own button "Recht entziehen"; nothing is ever revoked automatically. A revoke removes one ID per call and is verified by reading back; anything else that vanished meanwhile is restored. "Gruppe ändern" moves the rights to another group and revokes those of the old group the same way. Its question names the new, the old and the other role's group with their IDs; if someone changed one of them meanwhile, nothing is changed. Rights somebody granted the old group by hand for all categories stay; the page names them, and you revoke them in the rights check.
+Einstellungen, then "Zugriff": both groups (name, member count, link to ChurchTools, "Gruppe ändern" for the operator), the API user and the **rights check**. For the operator the check compares the real rights with the table above and lists what is missing, unknown or additional (additional: someone else reads, creates, edits or deletes the data of a category, or edits or deletes the category itself; the operator's own rights aren't listed). Holders are found through the persons who have the right: a right on another group without members, or with only operators as members, isn't listed until someone else joins it. "Reparieren" only grants what is missing. Rights outside the table get their own button "Recht entziehen"; nothing is ever revoked automatically. A revoke removes one ID per call and is verified by reading back; anything else that vanished meanwhile is restored. "Gruppe ändern" moves the rights to another group and revokes those of the old group the same way, also the right to edit `access` that version 1.0.x granted. Its question names the new, the old and the other role's group with their IDs; if someone changed one of them meanwhile, it stops: usually before anything is changed, otherwise it says that the new group may hold rights already. Rights somebody granted the old group by hand for all categories stay; the page names them, and you revoke them in the rights check.
 
 "Reparieren" asks per recipient first (name, ID, member count, rights), like the wizard's last step. If someone changed the groups or the API user meanwhile, nothing is granted.
 
@@ -95,11 +95,13 @@ Guests are created in the list under "WLAN-Gäste"; the guest form offers perman
 
 See the [extension's changelog](../extension/CHANGELOG.md#known-limitations).
 
-Note: FreeRADIUS caches a successful answer per username for 15 minutes (see the answer cache in [ct-groups](ct-groups.md)). A deleted guest can therefore still connect for up to 15 minutes after their last successful login (see [How long changes take](ct-groups.md#how-long-changes-take)); restart the container to drop all cached answers immediately.
+Note: FreeRADIUS caches a successful answer per username for 15 minutes (see the answer cache in [ct-groups](ct-groups.md)). Together with the refresh job, a deleted guest or an old password can therefore still connect for up to about 30 minutes (see [How long changes take](#how-long-changes-take)). To lock a guest out sooner, follow [Lock someone out at once](setup.md#lock-someone-out-at-once).
 
 ## Usernames
 
 ct-radius asks its modules in the order of `modules` in `config.json`, and `ct-groups` comes first. ct-groups knows the members of the configured groups (`wifiAccessGroups` and the groups in `vlanMapping`); a ChurchTools person in none of these groups is unknown to it, so the name reaches ct-guests. **A guest whose username equals the username of a member of a configured group can't log in**: that member's entry answers first, with the member's password. Keep the username prefix in the extension's settings (Einstellungen, Gäste) so that guest names never look like ChurchTools usernames, and don't create a guest under a member's username by hand. Usernames are compared trimmed and in lower case.
+
+**Some usernames can never log in**: FreeRADIUS rejects a space, two dots in a row, a dot at the end and an `@` that isn't followed by a domain, without a line in `authorize.log`; `"` and `\` arrive changed; and `#` separates a requested VLAN (`vlanSeparator`; with another separator or `allowRequestedVlan: false` it would work, but the form refuses it everywhere). The extension's form refuses such names, and each refresh logs a `warning` for an existing guest that has one. Umlauts and all other characters work. If your `vlanSeparator` is another character, don't use that one either.
 
 ## How long changes take
 
@@ -108,11 +110,25 @@ The guest list is reloaded every 15 minutes by the refresh job; a login never lo
 | Change | Takes effect |
 | --- | --- |
 | New guest | up to 15 min (refresh job), or at once with `refresh-now.sh` |
-| Password or username changed | up to 15 min (refresh job), or at once with `refresh-now.sh`; the old password works until then |
-| Validity (`valid.from`/`valid.to`) changed | up to 15 min (refresh job), or at once with `refresh-now.sh` |
+| New password or username works | up to 15 min (refresh job), or at once with `refresh-now.sh` |
+| Old password or username stops working | up to ~30 min (refresh job 15 + FreeRADIUS 15); the old password sooner if the new one is used first |
+| Validity extended (later end, earlier start) | up to 15 min (refresh job), or at once with `refresh-now.sh` |
+| Validity shortened (earlier end, later start) | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
+| VLAN changed | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
 | Guest deleted | up to ~30 min (refresh job 15 + FreeRADIUS 15) |
 
+The 15 minutes of FreeRADIUS are its [answer cache](ct-groups.md#answer-cache-in-freeradius). **`refresh-now.sh` alone doesn't clear it**: only a restart of `ct-radius-server` does. If something must stop at once, follow [Lock someone out at once](setup.md#lock-someone-out-at-once).
+
 The end date itself needs no waiting: the cached answer and the session of a guest end with it, if the access point follows `Session-Timeout` (see [Session length](setup.md#session-length)). A new end date, a deletion or a new password reaches a connected device when its session ends, after 4 hours by default. See the [full table](ct-groups.md#how-long-changes-take).
+
+## Removing a WiFi manager
+
+WiFi managers and admins can read the passwords of all guests and create guests. Whoever leaves the group no longer sees the guest list, but still knows what they noted or remember. So take the rights away first; as long as the person has them, they can read every new password, too:
+
+1. Remove the person from the managers and the admins group in ChurchTools. Let the operator open the [access page](#the-access-page): the rights check lists rights the person holds in another way.
+2. Go through the **permanent guests** in the guest list. Delete those nobody needs; give the others a new password and enter it on the device. A guest you don't recognise may be one the person created for themselves.
+3. Do the same for guests that are still valid for a long time.
+4. If it has to take effect at once, continue with step 2 of [Lock someone out at once](setup.md#lock-someone-out-at-once).
 
 ## Permanent access
 

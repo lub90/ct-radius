@@ -100,6 +100,45 @@ describe('GuestFormView: permanent access', () => {
     });
 });
 
+describe('GuestFormView: usernames that can log in', () => {
+    it.each([
+        ['anna b', 'Diese Zeichen funktionieren bei der Anmeldung nicht: Leerzeichen'],
+        ['anna#30', 'Diese Zeichen funktionieren bei der Anmeldung nicht: #'],
+        ['anna..b', 'Zwei Punkte hintereinander'],
+        ['annabel.', 'ein Punkt am Ende'],
+        ['anna@home', 'Nach einem @ muss eine Domain folgen, zum Beispiel „name@example.org“'],
+    ])('%s is refused with a message', async (name, message) => {
+        const { wrapper, store } = await setup('/guests/new');
+        await usernameInput(wrapper).setValue(name);
+        expect(wrapper.text()).toContain(message);
+        expect(disabled(wrapper)).toBe(true);
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect(await store.listGuests()).toEqual([]);
+    });
+
+    it.each(['jörg-ä', 'anna@example.org', 'an.na.b'])('%s is accepted', async (name) => {
+        const { wrapper, store } = await setup('/guests/new');
+        await usernameInput(wrapper).setValue(name);
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect((await stored(store)).guest!.username).toBe(`guest-${name}`);
+    });
+
+    it('the whole name counts, with the prefix', async () => {
+        const { wrapper } = await setup('/guests/new', { settings: { usernamePrefix: 'guest.' } });
+        await usernameInput(wrapper).setValue('.annabel');
+        expect(wrapper.text()).toContain('Zwei Punkte hintereinander');
+        expect(disabled(wrapper)).toBe(true);
+    });
+
+    it('a stored guest with such a name says why it has to change', async () => {
+        const { wrapper } = await setup('/guests/1/edit', { values: [json({ username: 'guest-anna b' })] });
+        expect(wrapper.text()).toContain('Leerzeichen');
+        expect(disabled(wrapper)).toBe(true);
+    });
+});
+
 describe('GuestFormView: validity', () => {
     it('to <= from shows the range error and blocks saving', async () => {
         const { wrapper } = await setup('/guests/new');
