@@ -9,6 +9,8 @@ have; see [docs/ct-guests.md](../docs/ct-guests.md#the-access-page).
 - The wizard and "Reparieren" ask before they grant anything, naming each group or person with ID, member count and
   rights (#52).
 - The rights check also lists whoever else can read the data of `settings` or `guests`, e.g. a former API user (#52).
+- "Gruppe ändern" works on exactly the groups its question names, which now also lists the other role's group; when
+  someone changed them meanwhile, it stops. Rights the old group keeps for all categories are reported (#68).
 - The rights check also lists who can change or delete the categories themselves (#58).
 - Running the wizard again shows all steps, prefilled with what is stored (#52).
 - Saving a guest that somebody else changed or deleted meanwhile saves nothing, says so and offers to reload (#56).

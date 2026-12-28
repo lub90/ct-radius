@@ -3,10 +3,11 @@
 /**
  * „Gruppe ändern“ for one card of the access page (operator only). The operator creates a new group (a new admins
  * group gets them as its first member) or names an existing one by its ID, which is looked up with `ct.group`. A
- * question names the old and the new group, then `changeGroup` runs: grant → `access` → revoke on the old group.
+ * question names the old, the new and the other role's group, then `changeGroup` runs: grant → `access` → revoke on the old group.
  *
- * A failure after `access` was saved keeps the panel open with „Fortsetzen“, which runs the change again from the old
- * group (`from`); a new group created by a failed try is used as the existing group on the next one.
+ * A failure after `access` was saved keeps the panel open with „Fortsetzen“, which runs the change again with the same
+ * confirmation (`shown`); a new group created by a failed try is used as the existing group on the next one. When
+ * `access` changed since the page read it, nothing is written and the page reads again on „Abbrechen“.
  */
 import { computed, reactive, ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -14,18 +15,18 @@ import { CtForbiddenError, CtHttpError } from 'ct-utils';
 import { ChoiceCard, Field, isolate, useConfirm } from 'ct-extension-utils';
 import { useServices } from '@/app/services';
 import type { Access } from '@/model/schemas';
-import { AccessChangedError, changeGroup, GroupChangeError, InvalidTargetError, type GroupRole } from '@/setup/group-change';
+import { changeGroup, GroupChangeError, type GroupRole } from '@/setup/group-change';
 import type { GroupChoice } from '@/setup/provision/groups';
-import { RevokedMoreError } from '@/setup/repair';
 import type { RightIds } from '@/setup/rights';
-import { ConflictError } from '@/store/repository';
+import { isStale, useGroupChangeTexts } from '@/setup/useGroupChangeTexts';
 
-const props = defineProps<{ role: GroupRole; access: Access; oldName: string; categories: RightIds['categories'] | null }>();
-/** `cancel`: `stale` when `access` changed already (steps were left), so the page reads again. */
-const emit = defineEmits<{ done: []; cancel: [stale: boolean] }>();
+const props = defineProps<{ role: GroupRole; access: Access; oldName: string; otherName: string; categories: RightIds['categories'] | null }>();
+/** `done`: what the old group still has, if anything. `cancel`: `stale` when `access` changed, so the page reads again. */
+const emit = defineEmits<{ done: [warning: string | null]; cancel: [stale: boolean] }>();
 const { t } = useI18n();
 const { ct, store } = useServices();
 const confirm = useConfirm();
+const texts = useGroupChangeTexts();
 
 const other = computed<GroupRole>(() => (props.role === 'admins' ? 'guestManagers' : 'admins'));
 const roleName = (role: GroupRole) => t(`access.roles.${role}`);
@@ -36,10 +37,19 @@ const choice = reactive({
     idText: '',
     found: null as { id: number; name: string; memberCount: number } | 'missing' | 'failed' | 'bad' | null,
 });
+/** What the question named: the groups the change starts from and the old one's name, whatever the page loads meanwhile. */
+interface Start {
+    shown: Access['groups'];
+    oldName: string;
+}
 const running = ref(false);
 const error = ref<string | null>(null);
 /** `access` holds the new group already; the revoke on the old one is left. */
-const remaining = shallowRef<{ from: number; to: number } | null>(null);
+const remaining = shallowRef<{ start: Start; to: number } | null>(null);
+/** A new group an earlier try created: it may lack its members. */
+let createdId: number | undefined;
+/** `access` isn't what this page shows any more. */
+const stale = ref(false);
 
 async function lookup(): Promise<void> {
     const text = choice.idText.trim();
@@ -74,37 +84,26 @@ const refusal = computed<string | null>(() => {
 const newName = computed(() => (choice.kind === 'new' ? choice.name.trim() : (found.value?.name ?? '')));
 const valid = computed(() => props.categories !== null && (choice.kind === 'new' ? newName.value !== '' : found.value !== null && refusal.value === null));
 
-async function rightIds(): Promise<RightIds> {
+async function rightIds(shown: Access['groups']): Promise<RightIds> {
     if (!props.categories) throw new Error('The category IDs are not known');
-    return { catalog: await ct.permissionDefinitions(), categories: props.categories, managersGroupId: props.access.groups.guestManagers.groupId };
+    return { catalog: await ct.permissionDefinitions(), categories: props.categories, managersGroupId: shown.guestManagers.groupId };
 }
 
-function failureText(e: unknown): string {
-    const cause = e instanceof GroupChangeError ? e.cause : e;
-    if (cause instanceof ConflictError || cause instanceof AccessChangedError) return t('access.change.conflict');
-    if (cause instanceof InvalidTargetError) return cause.reason === 'same' ? t('access.change.same', { role: roleName(props.role) }) : t('access.change.other', { role: roleName(other.value) });
-    if (e instanceof GroupChangeError && e.step === 'revoke') {
-        const left = t('access.change.failedRevoke', { role: roleName(props.role), old: isolate(props.oldName) });
-        if (!(cause instanceof RevokedMoreError)) return left;
-        const ids = cause.ids.join(', ');
-        return `${left} ${cause.restored ? t('access.change.revokedMore', { ids }) : t('access.change.revokedMoreLost', { ids })}`;
-    }
-    if (e instanceof GroupChangeError && (e.step === 'grant' || e.step === 'save')) return t('access.change.failedGrant');
-    return t('access.change.failed');
-}
-
-async function run(target: GroupChoice, from?: number): Promise<void> {
+async function run(target: GroupChoice, start: Start): Promise<void> {
     running.value = true;
     error.value = null;
     try {
-        const members = target.kind === 'new' && props.role === 'admins' ? [(await ct.whoami()).id] : [];
-        await changeGroup(ct, store, props.role, target, await rightIds(), { members, ...(from === undefined ? {} : { from }) });
+        const created = target.kind === 'new' || target.groupId === createdId;
+        const members = created && props.role === 'admins' ? [(await ct.whoami()).id] : [];
+        const { keptForAll } = await changeGroup(ct, store, props.role, target, await rightIds(start.shown), { shown: start.shown, members });
         remaining.value = null;
-        emit('done');
+        emit('done', texts.keptText(keptForAll, start.oldName));
     } catch (e) {
-        error.value = failureText(e);
-        if (e instanceof GroupChangeError && e.step === 'revoke' && e.oldGroupId !== undefined && e.newGroupId !== undefined) {
-            remaining.value = { from: e.oldGroupId, to: e.newGroupId };
+        error.value = texts.failureText(props.role, e, start.oldName);
+        stale.value ||= isStale(e);
+        if (e instanceof GroupChangeError) createdId = e.createdGroupId ?? createdId;
+        if (e instanceof GroupChangeError && e.step === 'revoke' && e.newGroupId !== undefined) {
+            remaining.value = { start, to: e.newGroupId };
         } else if (e instanceof GroupChangeError && e.createdGroupId !== undefined) {
             // The next try uses the group created now instead of creating a second one.
             const name = newName.value;
@@ -122,21 +121,22 @@ async function submit(): Promise<void> {
     if (!valid.value || running.value) return;
     const name = newName.value;
     const target: GroupChoice = choice.kind === 'new' ? { kind: 'new', name } : { kind: 'existing', groupId: found.value!.id };
-    const answer = await confirm({
-        title: t('access.change.confirmTitle'),
-        text: t('access.change.plan', { name: isolate(name), role: roleName(props.role), old: isolate(props.oldName) }),
-        confirmLabel: t('access.change.submit'),
-        cancelLabel: t('access.change.cancel'),
-        subject: { name, ...(target.kind === 'existing' ? { detail: `ID ${target.groupId}` } : {}) },
-    });
+    const start: Start = { shown: props.access.groups, oldName: props.oldName };
+    const answer = await confirm(
+        texts.question(props.role, {
+            target: { name, ...(target.kind === 'existing' ? { id: target.groupId } : {}) },
+            old: { id: start.shown[props.role].groupId, name: start.oldName },
+            other: { id: start.shown[other.value].groupId, name: props.otherName },
+        }),
+    );
     if (!answer.confirmed) return;
-    await run(target);
+    await run(target, start);
 }
 
 async function resume(): Promise<void> {
     const left = remaining.value;
     if (!left || running.value) return;
-    await run({ kind: 'existing', groupId: left.to }, left.from);
+    await run({ kind: 'existing', groupId: left.to }, left.start);
 }
 </script>
 
@@ -248,7 +248,7 @@ async function resume(): Promise<void> {
                 type="button"
                 class="ceu-btn ceu-btn--ghost"
                 :disabled="running"
-                @click="emit('cancel', remaining !== null)"
+                @click="emit('cancel', remaining !== null || stale)"
             >
                 {{ t('access.change.cancel') }}
             </button>
