@@ -6,15 +6,18 @@
 # and define fail <scenario> <message> (it must exit). login sets OUT; OUT holds the password, never write it to a file.
 
 OUT=""
-login() { # $1 = identity, $2 = client password, more arguments go to eapol_test (e.g. -M <device>)
+# $1 = identity, $2 = client password, more arguments go to eapol_test (e.g. -M <device>)
+# EAP_OUTER: another outer identity than "anonymous". EAP_NAME: the identity in eapol_test's own P"..." notation, for
+# characters the plain one can't hold (\n); $1 is ignored then.
+login() {
   local conf="$EAP_WORK/peap.$BASHPID.conf"
   (umask 077 && cat > "$conf" <<EOC
 network={
     ssid="test"
     key_mgmt=WPA-EAP
     eap=PEAP
-    identity="$1"
-    anonymous_identity="anonymous"
+    identity=${EAP_NAME:-"\"$1\""}
+    anonymous_identity="${EAP_OUTER:-anonymous}"
     password="$2"
     phase2="auth=MSCHAPV2"
     ca_cert="$EAP_CA"

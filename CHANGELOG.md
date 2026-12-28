@@ -30,6 +30,8 @@ The ct-radius server. The ChurchTools extension has its own changelog: [extensio
 - **`build-docker.sh` always installs the current Ubuntu and FreeRADIUS packages** (#60); before, a rebuild could reuse old
   ones from Docker's cache. Rebuild once a month:
   [Updates of Ubuntu and FreeRADIUS](docs/setup.md#updates-of-ubuntu-and-freeradius).
+- **`radius.log` has one line per login with the final result** (#59) and the reason of a reject, also for wrong
+  passwords, pauses and logins from the cache: [See who logged in](docs/setup.md#see-who-logged-in).
 
 ## 1.1.1 (2026-12-25)
 
