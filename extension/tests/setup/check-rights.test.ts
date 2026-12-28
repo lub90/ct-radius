@@ -140,6 +140,63 @@ describe('checkRights', () => {
         expect(notOk(await check(ct))).toEqual([]);
     });
 
+    describe.each(['view custom data', 'create custom data', 'edit custom data', 'delete custom data', 'edit custom category', 'delete custom category'])('%s', (key) => {
+        const right = `ctradius:${key}`;
+        const grant = (domainType: 'person' | 'group_role', domainId: number, dataId: number[]) => ({ domainType, domainId, operation: 'save' as const, authId: auth(right), dataId });
+
+        it.each([['settings', 1], ['access', 2], ['guests', 3]] as const)('on %s: another group and a person are reported with a revoke of just that right', async (category, id) => {
+            const ct = instance();
+            await granted(ct);
+            await ct.applyPermissions([grant('group_role', 120, [id]), grant('person', 3, [id])]);
+            const revoke = (domainType: string, domainId: number) => ({ domainType, domainId, operation: 'delete', authId: auth(right), dataId: [id] });
+            const findings = notOk(await check(ct));
+            expect(findings).toHaveLength(2);
+            expect(findings).toEqual(
+                expect.arrayContaining([
+                    { kind: 'extra', holder: { groupId: OTHER, roleId: 120, name: 'Technik (Leiter)' }, right, category, revoke: revoke('group_role', 120) },
+                    { kind: 'extra', holder: { personId: 3, name: 'P3 X' }, right, category, revoke: revoke('person', 3) },
+                ]),
+            );
+        });
+
+        it('is not reported for the operator', async () => {
+            const ct = instance();
+            await granted(ct);
+            await ct.applyPermissions([grant('person', OPERATOR, [1, 2, 3])]);
+            expect(notOk(await check(ct))).toEqual([]);
+        });
+
+        it('whose holders can’t be read is unknown on every category', async () => {
+            const ct = instance();
+            await granted(ct);
+            const failing: CtApi = Object.create(ct);
+            failing.permissionHolders = async (authId, dataId) => {
+                if (authId === auth(right)) throw new CtForbiddenError('Missing right: administer persons', 'administer persons');
+                return ct.permissionHolders(authId, dataId);
+            };
+            expect(notOk(await check(failing)).map((f) => [f.kind, f.right, f.category])).toEqual(['settings', 'access', 'guests'].map((c) => ['unknown', right, c]));
+        });
+    });
+
+    it.each([['edit custom category'], ['delete custom category']])('%s: the table gives it to nobody, so the table’s groups and the API user are reported too', async (key) => {
+        const ct = instance();
+        await granted(ct);
+        const authId = auth(`ctradius:${key}`);
+        await ct.applyPermissions([
+            { domainType: 'group_role', domainId: 100, operation: 'save', authId, dataId: [3] },
+            { domainType: 'group_role', domainId: 110, operation: 'save', authId, dataId: [-1] },
+            { domainType: 'person', domainId: API_USER, operation: 'save', authId, dataId: [3] },
+        ]);
+        expect(notOk(await check(ct))).toHaveLength(3);
+        expect(notOk(await check(ct)).map((f) => [typeof f.holder === 'object' && f.holder.name, f.right, f.category, f.revoke?.dataId])).toEqual(
+            expect.arrayContaining([
+                ['WLAN Admins', `ctradius:${key}`, 'guests', [3]],
+                ['WLAN-Verwalter', `ctradius:${key}`, undefined, [-1]],
+                ['P9 X', `ctradius:${key}`, 'guests', [3]],
+            ]),
+        );
+    });
+
     it('an "all categories" (-1) grant: one finding revoking -1 on another group, no revoke where the table needs the right', async () => {
         const ct = instance();
         await granted(ct);
@@ -234,6 +291,7 @@ describe('checkRights', () => {
         const accessExtras = findings.filter((f) => typeof f.holder === 'object' && f.category === 'access');
         expect(accessExtras.map((f) => [f.kind, f.right])).toEqual([
             ['unknown', 'ctradius:create custom data'], ['unknown', 'ctradius:edit custom data'], ['unknown', 'ctradius:delete custom data'], ['unknown', 'ctradius:view custom data'],
+            ['unknown', 'ctradius:edit custom category'], ['unknown', 'ctradius:delete custom category'],
         ]);
         expect(findings.some((f) => f.kind === 'extra')).toBe(false);
         expect(asked.filter((d) => d === undefined)).toHaveLength(2); // only the operator check's two flag rights
@@ -270,7 +328,7 @@ describe('checkRights', () => {
             throw new TypeError('Failed to fetch');
         };
         const findings = await check(failing);
-        expect(findings.filter((f) => f.kind === 'unknown').length).toBe(12); // four rights on three categories
+        expect(findings.filter((f) => f.kind === 'unknown').length).toBe(18); // six rights on three categories
         expect(findings.filter((f) => f.kind === 'unknown').every((f) => typeof f.holder === 'object')).toBe(true);
         expect(findings.some((f) => f.kind === 'extra')).toBe(false);
     });

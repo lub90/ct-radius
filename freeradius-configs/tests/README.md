@@ -10,11 +10,13 @@ shipped Docker setup (see `docs/testing.md`).
 
     bash freeradius-configs/tests/run-eap-tests.sh
 
-ct-radius is replaced by `fake-ct-radius.sh`. Exit code 0 and `All 12 scenarios passed.` prove that:
+ct-radius is replaced by `fake-ct-radius.sh`. Exit code 0 and `All 38 scenarios passed.` prove that:
 
 - one login runs ct-radius exactly once (on a cache miss), and a repeat login within the TTL runs it 0 times
 - a wrong password is rejected, and a changed password is picked up (cached answer fails, one retry)
 - a reject or an error from ct-radius rejects the login, and nothing is cached for it
+- every login has exactly one line with its result, device, access point and username in `radius.log`; nothing a device
+  sends can fake a line or a field, and a log that can't be written changes no result
 - the VLAN attributes reach the final Access-Accept (VLAN 0 too), and users without a VLAN get none
 
 ## `--real`: the login path end to end
@@ -34,7 +36,7 @@ drops it outside debug mode); stdout stays FreeRADIUS' answer. Every secret (API
 random value per run, listed in `<run>/sentinels.json`; the decryption key and the machine key are
 generated per run, both encrypted.
 
-Exit code 0 and `All 12 real scenarios passed.` prove that:
+Exit code 0 and `All 14 real scenarios passed.` prove that:
 
 1. a member is accepted with VLAN 42; 2. a member without VLAN is accepted without Tunnel attributes
 3. a wrong password is rejected; 4. a guest is accepted (VLAN 40); 5. an unknown user (twice) and an unknown name with the guest prefix are rejected without any ChurchTools request
@@ -43,6 +45,8 @@ Exit code 0 and `All 12 real scenarios passed.` prove that:
 9. with ChurchTools down and an old snapshot, a member is accepted and an `ERROR` line is logged
 10. with the backend down the login is rejected; 11. after `dist/index.js refresh` a login needs no `/persons` call
 12. with ChurchTools down, an unknown guest name is rejected without trying ChurchTools (no error line), and the refresh job fails (its error output is searched too)
+13. after 5 rejects of an unknown or malformed name ct-radius doesn't run for it any more
+14. guests with unusual usernames (umlaut, space, `#`, `@`, dots) get in exactly when `usernameProblem`, the rule of the extension's form, accepts the name
 
 After each scenario the run checks that ct-radius itself ran (its runs and its own log lines). After
 all of them: every ct-radius run took less than 8 s (the slowest is printed), and no secret value and no
