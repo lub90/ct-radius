@@ -13,3 +13,9 @@ ATTRIBUTE	Ct-Fail-Key		3168	string
 ATTRIBUTE	Ct-Fail-Device		3169	integer
 ATTRIBUTE	Ct-Fail-Name		3170	integer
 ATTRIBUTE	Ct-Known-Device		3171	integer
+# The line per login in radius.log (ct_login_result)
+ATTRIBUTE	Ct-Login-Result		3172	string
+ATTRIBUTE	Ct-Login-Reason		3173	string
+ATTRIBUTE	Ct-Login-Device		3174	string
+ATTRIBUTE	Ct-Login-Ap		3175	string
+ATTRIBUTE	Ct-Login-Logged		3176	integer

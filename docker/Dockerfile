@@ -102,6 +102,9 @@ COPY ./freeradius-configs/ct_answer_cache /etc/freeradius/3.0/mods-enabled/ct_an
 # Limits of failed logins: the counters and the policies that use them
 COPY ./freeradius-configs/ct_login_counters /etc/freeradius/3.0/mods-enabled/ct_login_counters
 COPY ./freeradius-configs/ct_login_limits /etc/freeradius/3.0/policy.d/ct_login_limits
+# One line per login with its result in radius.log
+COPY ./freeradius-configs/ct_login_log /etc/freeradius/3.0/mods-enabled/ct_login_log
+COPY ./freeradius-configs/ct_login_result /etc/freeradius/3.0/policy.d/ct_login_result
 # At most 8 requests at a time (the package: 32), as each login can run ct-radius. More wait in FreeRADIUS' queue.
 RUN sed -i -E 's/^(\s*max_servers = )[0-9]+$/\18/' /etc/freeradius/3.0/radiusd.conf \
     && grep -qE '^\s*max_servers = 8$' /etc/freeradius/3.0/radiusd.conf

@@ -27,6 +27,8 @@ The ct-radius server. The ChurchTools extension has its own changelog: [extensio
   [docs/ct-guests.md](docs/ct-guests.md#the-extension-form) for what each combination of settings means.
 - With `vlansRequired: false`, each refresh logs one line naming the guests without a VLAN (#53).
 - A password longer than 256 characters is refused, the most MSCHAPv2 allows; the refresh log names such a guest (#104).
+- **`radius.log` has one line per login with the final result** (#59) and the reason of a reject, also for wrong
+  passwords, pauses and logins from the cache: [See who logged in](docs/setup.md#see-who-logged-in).
 
 ## 1.1.1 (2026-12-25)
 

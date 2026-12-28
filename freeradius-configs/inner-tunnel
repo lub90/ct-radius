@@ -9,10 +9,16 @@ server inner-tunnel {
 
     authorize {
         # Validate User-Name format
+        update control {
+            &Ct-Login-Reason := "malformed username"
+        }
         filter_username
 
         # Prevent spoofing between outer and inner identity
         filter_inner_identity
+        update control {
+            &Ct-Login-Reason !* ANY
+        }
 
         # Enable CHAP and MSCHAP detection
         # Ct-radius disable chap because not secure
@@ -75,6 +81,14 @@ server inner-tunnel {
                 if (&control:Auth-Type == Reject || !&control:Cleartext-Password) {
                     if (&control:Ct-Rejected) {
                         ct_login_failed
+                        update control {
+                            &Ct-Login-Reason := "refused by ct-radius, see authorize.log"
+                        }
+                    }
+                    else {
+                        update control {
+                            &Ct-Login-Reason := "ct-radius failed, see authorize.log"
+                        }
                     }
                     reject
                 }
@@ -95,6 +109,9 @@ server inner-tunnel {
                 # A fresh answer failed: the password really is wrong
                 if (&control:Tmp-String-0 == "fresh") {
                     ct_login_failed
+                    update control {
+                        &Ct-Login-Reason := "wrong password"
+                    }
                     reject
                 }
                 # 4) A cached answer failed: the password may have changed. Expire the entry and ask
@@ -125,6 +142,14 @@ server inner-tunnel {
                 if (&control:Auth-Type == Reject || !&control:Cleartext-Password) {
                     if (&control:Ct-Rejected) {
                         ct_login_failed
+                        update control {
+                            &Ct-Login-Reason := "refused by ct-radius, see authorize.log"
+                        }
+                    }
+                    else {
+                        update control {
+                            &Ct-Login-Reason := "ct-radius failed, see authorize.log"
+                        }
                     }
                     reject
                 }
@@ -133,6 +158,9 @@ server inner-tunnel {
                 }
                 if (reject) {
                     ct_login_failed
+                    update control {
+                        &Ct-Login-Reason := "wrong password"
+                    }
                     reject
                 }
                 elsif (!ok) {
@@ -152,6 +180,9 @@ server inner-tunnel {
             #    %l is the time of the request, so ct-radius' run time (10 s at most) comes on top.
             if (&control:Ct-Valid-Until) {
                 if (&control:Ct-Valid-Until <= "%l") {
+                    update control {
+                        &Ct-Login-Reason := "the guest's end date has passed"
+                    }
                     reject
                 }
             }
@@ -199,8 +230,17 @@ server inner-tunnel {
     }
 
     post-auth {
+        update control {
+            &Ct-Login-Result := "accepted"
+        }
+        ct_login_log_inner
+
         # Handle Access-Reject responses
         Post-Auth-Type REJECT {
+            update control {
+                &Ct-Login-Result := "rejected (%{%{control:Ct-Login-Reason}:-see the lines before})"
+            }
+            ct_login_log_inner
             attr_filter.access_reject
             update outer.session-state {
                 &Module-Failure-Message := &request:Module-Failure-Message
