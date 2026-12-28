@@ -22,6 +22,8 @@ ct-radius runs as two Docker containers built from the same image:
 
 Member passwords need the [ct-pass-store](https://github.com/lub90/ct-pass-store) extension and its backend; guests need the ChurchTools extension in `extension/`. Details: [How the data is loaded](./docs/ct-groups.md#how-the-data-is-loaded).
 
+How the parts work together and why: [architecture](./docs/architecture.md). What is protected and how: [threat model](./docs/threat-model/README.md).
+
 
 ## ✨ Features
 

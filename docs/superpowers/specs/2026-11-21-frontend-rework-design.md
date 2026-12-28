@@ -1,5 +1,8 @@
 # ct-radius extension: ct-pass-store look, role groups, setup wizard (Design)
 
+> **Superseded in part:** the rights table and the re-run of the wizard (`2026-12-25-wizard-rights-design.md`) and saving
+> guests (`2026-12-25-guest-saving-design.md`).
+
 > Status: for approval, 2026-11-21 (builder check done). Branch `feature/frontend-rework` (from `feature/backend-cleanup`).
 > Mockups: `.superpowers/brainstorm/58011-1794811438/content/` (`pages-v1.html`, `print-v1.html`, `pages-v2.html`),
 > local only (not committed).

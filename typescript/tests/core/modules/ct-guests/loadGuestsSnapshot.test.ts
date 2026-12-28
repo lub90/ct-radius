@@ -232,6 +232,24 @@ describe("loadGuestsSnapshot refresh warnings, extra cases", () => {
     expect(msgs.some((m: string) => m.includes("pässword"))).toBe(false);
   });
 
+  it("warns about a username that can't log in, not for an expired guest, and keeps the guest", async () => {
+    const logger = makeLogger();
+    const guest = (id: number, username: string, to = "2099-12-31T00:00:00Z") => ({
+      id,
+      value: JSON.stringify({ username, password: "Secret1!", valid: { from: "2025-01-01T00:00:00Z", to } })
+    });
+    const values = [guest(1, "gast-jörg"), guest(2, "gast a"), guest(3, "gast-b."), guest(4, "gast@c"), guest(5, "alt d", "2025-02-01T00:00:00Z"), guest(6, "gast#40")];
+    const { entries } = await loadGuestsSnapshot(makeClient({ values }), logger, noRules);
+    const msgs = logger.warn.mock.calls.map((c: any[]) => c.join(" "));
+    expect(msgs).toHaveLength(4);
+    expect(msgs[0]).toMatch(/'gast a'.*characters.*cannot log in/);
+    expect(msgs[1]).toMatch(/'gast-b\.'.*dot at the end/);
+    expect(msgs[2]).toMatch(/'gast@c'.*domain/);
+    expect(msgs[3]).toMatch(/'gast#40'.*separates a requested VLAN.*probably cannot log in/);
+    expect(msgs.join()).not.toContain("Secret1!");
+    expect(Object.keys(entries)).toHaveLength(6);
+  });
+
   it("warns about a password of more than 256 characters, without logging it", async () => {
     const logger = makeLogger();
     const guest = (id: number, username: string, length: number) => ({

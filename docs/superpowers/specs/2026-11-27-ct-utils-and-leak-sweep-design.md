@@ -1,5 +1,7 @@
 # ct-radius server on ct-utils v0.1.0, and a sweep for leaking secrets (Design)
 
+> **Superseded in part:** the inventory of secrets is kept in `docs/security/leak-sweep.md`.
+
 > Status: approved approach (owner, 2026-11-27: "A"); design written for review. Branch `feature/backend-cleanup`.
 > Follows the test layers (`2026-11-15-test-layers-design.md`) and the TODO entry "Security" in `TODO.md`.
 
