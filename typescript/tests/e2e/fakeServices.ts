@@ -37,6 +37,13 @@ const EXTENSION_MODULE_ID = 7;
 /** Short, so the run can make the snapshot stale by waiting (the ChurchTools-down scenario). */
 export const SNAPSHOT_MAX_AGE_SECONDS = 10;
 
+/** Valid guests whose names run-eap-tests.sh logs in with, to compare FreeRADIUS with `usernameProblem`. */
+const PROBE_NAMES = [
+  "jörg", "JÖRG2", "a.b", "o'neil", "a%b", "a$b", "a@b.de", "a@b.c.de",
+  "a b", "a#b", "a#40", 'a"b', "a\\b", "a..b", "ab.", "a@b", "a@.b.de", "a@b@c.de", "a@b.de.",
+  "a\u00a0b", "a\u200bb", "a\u0001b", "a\u0085b", "a\tb", "a\u007fb"
+].map((n) => `wlan-${n}`);
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A distinct random value per name and run; only characters ct-radius accepts in passwords. */
@@ -160,7 +167,8 @@ export async function startFakeServices(dirArg: string): Promise<FakeServices> {
   ct.setValues(EXTENSION_MODULE_ID, 71, [
     { id: 711, value: guest(users.guestValid.username, secrets.guestPassword1, -DAY_MS, DAY_MS / 24, GUEST_VLAN) },
     { id: 712, value: guest(users.guestExpired.username, secrets.guestPassword2, -10 * DAY_MS, -DAY_MS, GUEST_VLAN) },
-    { id: 713, value: guest(users.guestVlanNotAllowed.username, secrets.guestPassword3, -DAY_MS, DAY_MS, GUEST_VLAN_NOT_ALLOWED) }
+    { id: 713, value: guest(users.guestVlanNotAllowed.username, secrets.guestPassword3, -DAY_MS, DAY_MS, GUEST_VLAN_NOT_ALLOWED) },
+    ...PROBE_NAMES.map((name, i) => ({ id: 730 + i, value: guest(name, secrets.guestPassword1, -DAY_MS, DAY_MS, GUEST_VLAN) }))
   ]);
   ct.setValues(EXTENSION_MODULE_ID, 72, [{ id: 721, value: JSON.stringify({ usernamePrefix: GUEST_PREFIX }) }]);
 
@@ -211,7 +219,7 @@ export async function startFakeServices(dirArg: string): Promise<FakeServices> {
   writeFileSync(join(dir, "sentinels.json"), JSON.stringify({ secrets, ntHashes }, null, 2) + "\n", { mode: 0o600 });
   writeFileSync(
     join(dir, "seed.json"),
-    JSON.stringify({ users, memberVlan: MEMBER_VLAN, guestVlan: GUEST_VLAN, snapshotMaxAgeSeconds: SNAPSHOT_MAX_AGE_SECONDS }, null, 2) + "\n"
+    JSON.stringify({ users, probeNames: PROBE_NAMES, memberVlan: MEMBER_VLAN, guestVlan: GUEST_VLAN, snapshotMaxAgeSeconds: SNAPSHOT_MAX_AGE_SECONDS }, null, 2) + "\n"
   );
 
   // Control server
