@@ -254,6 +254,11 @@ describe('SetupView: migrating an existing installation', () => {
         await finish(first.wrapper);
         first.wrapper.unmount();
         const before = await first.store.readAccess();
+        // Version 1.0.x also gave the admin group this right.
+        const accessCategory = (await ct.categories(MODULE)).find((c) => c.shorty === 'access')!.id;
+        const editData = (await ct.permissionDefinitions()).get('ctradius:edit custom data')!;
+        await ct.applyPermissions([{ domainType: 'group_role', domainId: 120, operation: 'save', authId: editData, dataId: [accessCategory] }]);
+        expect((await ct.domainPermissions('group_role', 120)).find((r) => r.authId === editData)?.dataId).toContain(accessCategory);
         const { wrapper, store } = await mountWizard(ct);
         await wrapper.find('[data-test=kind-new] input').setValue(true);
         expect(wrapper.find('[data-test=previous-group]').text()).toContain('Technik');
@@ -331,9 +336,11 @@ describe('SetupView: migrating an existing installation', () => {
     });
 
     it.each([
-        ['another group is chosen afterwards: step 7 names it once', false],
-        ['the same group is used in the end: step 7 says nothing', true],
-    ])('a change stopped twice while saving, %s', async (_, sameGroup) => {
+        ['admins', 'another group is chosen afterwards: step 7 names it once', false],
+        ['admins', 'the same group is used in the end: step 7 says nothing', true],
+        ['guestManagers', 'another group is chosen afterwards: step 7 names it once', false],
+        ['guestManagers', 'the same group is used in the end: step 7 says nothing', true],
+    ] as const)('%s: a change stopped twice while saving, %s', async (role, _, sameGroup) => {
         const ct = legacyInstance();
         const first = await mountWizard(ct);
         await toStep7(first.wrapper);
@@ -345,6 +352,9 @@ describe('SetupView: migrating an existing installation', () => {
             answerConfirm({ confirmed: true });
             await settle();
         };
+        const stored = await store.readAccess();
+        if (stored.state !== 'ok') throw new Error(stored.state);
+        if (role === 'guestManagers') await click(wrapper, '[data-test=group-submit]');
         vi.spyOn(store, 'saveAccess').mockRejectedValueOnce(new Error('network')).mockRejectedValueOnce(new Error('network'));
         await wrapper.find('[data-test=kind-new] input').setValue(true);
         await wrapper.find('[data-test=group-name]').setValue('Verworfen');
@@ -352,10 +362,10 @@ describe('SetupView: migrating an existing installation', () => {
         await move();
         if (sameGroup) await move();
         else {
-            await wrapper.find(`[data-test=suggestion-${TECHNIK}] input`).setValue(true);
+            await wrapper.find(`[data-test=suggestion-${stored.value.groups[role].groupId}] input`).setValue(true);
             await click(wrapper, '[data-test=group-submit]');
         }
-        await click(wrapper, '[data-test=group-submit]');
+        if (role === 'admins') await click(wrapper, '[data-test=group-submit]');
         await click(wrapper, '[data-test=api-user-submit]');
         await click(wrapper, '[data-test=settings-submit]');
         await finish(wrapper);

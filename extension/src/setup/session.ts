@@ -11,7 +11,7 @@ export interface CreatedObject {
     id: number;
 }
 
-/** A group a stopped change may have given rights, though another one was chosen afterwards. */
+/** A group that may hold rights after a stopped change: a new one not used afterwards, or an old one not revoked yet. */
 export interface LeftoverGroup {
     id: number;
     name: string;

@@ -17,9 +17,10 @@ group is picked once settings are stored (readable or not), the step does what "
 question naming the groups, then `changeGroup` (grant, save, revoke), with the same way to continue after a failure. The
 state shown is the state changed; if the stored groups differ meanwhile, nothing is granted or revoked. On a
 first setup (no settings yet), or when the other role's group is gone, there is nothing to move with: a previous group keeps
-rights it already has, and a warning says so. Each step starts from groups read after the step before, and
-nothing is written over stored groups that differ from the shown ones. A group that a stopped change may have given
-rights and that isn't used in the end is named in step 7. Another API user: the previous one keeps the read rights on purpose, since
+rights it already has, and a warning says so. When one group is stored for both roles, step 4 only stores the new
+managers group: the old one stays the admin group, whose rights include the managers' ones. Each step starts from groups read after the step before, and
+nothing is written over stored groups that differ from the shown ones. A group that may hold rights after a stopped
+change and isn't used in the end is named in step 7. Another API user: the previous one keeps the read rights on purpose, since
 the server may still use its token; a warning says to switch the server and then revoke them on the access page.
 
 ## Confirming a grant

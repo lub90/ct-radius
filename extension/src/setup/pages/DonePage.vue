@@ -40,7 +40,7 @@ const error = ref<string | null>(null);
 const missing = shallowRef<RightsFinding[]>([]);
 const others = ref(0);
 const conflict = ref(false);
-/** Groups a stopped change in steps 3 or 4 may have given rights, and that aren't used now. */
+/** Groups that may hold rights after a stopped change in steps 3 or 4, and that aren't used now. */
 const leftovers = ref('');
 
 const holderName = (h: RightsFinding['holder']): string => (typeof h === 'string' ? t(`access.check.holders.${h}`) : isolate(h.name));

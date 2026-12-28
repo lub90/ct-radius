@@ -28,7 +28,7 @@ import { isStale, useGroupChangeTexts } from '../useGroupChangeTexts';
 
 type Role = 'admins' | 'guestManagers';
 const props = defineProps<{ role: Role; facts: SetupFacts; context: SetupContext; session: SetupSession; recheck: () => Promise<boolean> }>();
-/** `admins`: step 3's group, kept in the session until `access` is written. `leftover`: may hold rights of a stopped change. */
+/** `admins`: step 3's group, kept in the session until `access` is written. `leftover`: may hold rights after a stopped change. */
 const emit = defineEmits<{ created: [object: CreatedObject]; admins: [groupId: number]; leftover: [group: LeftoverGroup]; done: [] }>();
 const { t } = useI18n();
 const { ct, store } = useServices();
@@ -37,6 +37,8 @@ const { question, failureText } = useGroupChangeTexts();
 let alive = true;
 onBeforeUnmount(() => {
     alive = false;
+    // Left before the old group lost its rights, e.g. for the requirements page.
+    if (remaining.value) emit('leftover', { id: remaining.value.shown[props.role].groupId, name: remaining.value.oldName });
 });
 
 const key = computed(() => (props.role === 'admins' ? 'admins' : 'managers'));
@@ -189,13 +191,18 @@ async function move(plan: Move): Promise<boolean> {
             // Listed as created; the next try finds it there by its name.
             if (e.createdGroupId !== undefined && target.kind === 'new') emit('created', { type: 'group', name: target.name, id: e.createdGroupId });
             if (e.step === 'revoke' && e.newGroupId !== undefined) remaining.value = { ...plan, target: { kind: 'existing', groupId: e.newGroupId }, reused: false };
-            if ((e.step === 'grant' || e.step === 'save') && e.newGroupId !== undefined) emit('leftover', { id: e.newGroupId, name: plan.name });
+            if (!remaining.value && (e.step === 'grant' || e.step === 'save') && e.newGroupId !== undefined) emit('leftover', { id: e.newGroupId, name: plan.name });
+        }
+        // While continuing, the new group is stored already, whichever step fails.
+        if (remaining.value && !isStale(e) && !(e instanceof GroupChangeError && e.step === 'revoke')) {
+            error.value = t('access.change.failedRevoke', { role: t(`access.roles.${props.role}`), old: isolate(oldName) });
+            return false;
         }
         error.value = failureText(props.role, e, oldName);
         // Reloading drops the session, so step 7 couldn't name the new group.
-        if (isStale(e) && e instanceof GroupChangeError && (e.step === 'grant' || e.step === 'save')) error.value += ` ${t('setup.group.mayHoldRights', { name: isolate(plan.name) })}`;
-        // The old group still has its rights, also when continuing stops because `access` changed.
-        if (remaining.value && isStale(e)) error.value += ` ${t('access.change.failedRevoke', { role: t(`access.roles.${props.role}`), old: isolate(oldName) })}`;
+        if (!remaining.value && isStale(e) && e instanceof GroupChangeError && (e.step === 'grant' || e.step === 'save')) error.value += ` ${t('setup.group.mayHoldRights', { name: isolate(plan.name) })}`;
+        // Continuing stopped because `access` changed: both groups may hold rights, and neither may be the stored one.
+        if (remaining.value && isStale(e)) error.value += ` ${t('setup.group.bothMayHoldRights', { name: isolate(plan.name), old: isolate(oldName) })}`;
     }
     return false;
 }
