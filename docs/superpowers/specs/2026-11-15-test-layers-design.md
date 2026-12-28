@@ -1,5 +1,8 @@
 # Test layers for ct-radius (Design)
 
+> **Superseded in part:** the credentials of the contract runs (`2026-11-21-contract-credentials-design.md`). Current state:
+> `docs/testing.md`.
+
 > Status: draft for approval, 2026-11-15. Branch `feature/backend-cleanup`. Follows the review of tests and
 > architecture after the "fewer ChurchTools calls" and "guest fixes" work.
 

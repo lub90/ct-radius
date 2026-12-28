@@ -1,5 +1,8 @@
 # Guest fixes: VLAN rules, VLAN 0, guest form (Short design)
 
+> **Superseded in part:** the VLAN field and the example config (`2026-12-25-guest-vlan-rules-design.md`) and lists
+> without a usable record (`2026-12-25-refresh-robustness-design.md`).
+
 > Status: draft for approval, 2026-11-15. Branch `feature/backend-cleanup`. Found in the review of tests and
 > architecture after the "fewer ChurchTools calls" work.
 

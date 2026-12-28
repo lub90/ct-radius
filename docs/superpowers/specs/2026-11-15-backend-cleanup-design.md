@@ -1,5 +1,9 @@
 # ct-radius: back to the ct-pass-store backend, one call per login (Design)
 
+> **Superseded in part:** what FreeRADIUS caches (`2026-12-25-accept-attributes-design.md`,
+> `2026-12-25-login-limits-design.md`), the secrets file (now `.env`) and the Docker build
+> (`2026-12-05-docker-single-image-design.md`).
+
 > Status: draft for review, 2026-11-15. Branch `feature/backend-cleanup` (from `feature/convertToTypescript`).
 > Companion to ct-pass-store's branch `feature/backend-cleanup` (`../ct-pass-store`), whose
 > `specs/backend-spec.md` is the reference for every backend behavior cited here as "backend spec n.n".
