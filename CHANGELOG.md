@@ -27,6 +27,8 @@ The ct-radius server. The ChurchTools extension has its own changelog: [extensio
   [docs/ct-guests.md](docs/ct-guests.md#the-extension-form) for what each combination of settings means.
 - With `vlansRequired: false`, each refresh logs one line naming the guests without a VLAN (#53).
 - A password longer than 256 characters is refused, the most MSCHAPv2 allows; the refresh log names such a guest (#104).
+- **An `authorize.log` that can't be opened no longer rejects every login** (#76); the start check of `ct-radius-server`
+  reports it.
 - **`build-docker.sh` always installs the current Ubuntu and FreeRADIUS packages** (#60); before, a rebuild could reuse old
   ones from Docker's cache. Rebuild once a month:
   [Updates of Ubuntu and FreeRADIUS](docs/setup.md#updates-of-ubuntu-and-freeradius).

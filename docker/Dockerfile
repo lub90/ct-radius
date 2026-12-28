@@ -136,9 +136,10 @@ WORKDIR /
 # line to the container log (`docker compose logs ct-radius-server`): "ct-radius check: OK ..." or
 # "ct-radius check failed: ...". FreeRADIUS starts either way, so guest logins keep working while member logins wait for
 # the fix. Guest logins do stop when ct-groups has no member list yet and can't load one: without it ct-radius can't tell
-# whether a name belongs to a member (intended).
+# whether a name belongs to a member (intended). A log file the logins can't write is reported there, too. The check runs
+# as the user of the logins (setpriv), because root could read and write everything.
 # -f: foreground. FreeRADIUS logs to /var/log/freeradius/radius.log (the package's radiusd.conf); the compose file
 # bind-mounts that file to radius.log in the container's folder.
-CMD ["/bin/sh", "-c", "node /ct-radius/dist/index.js check --config /ct-radius/config.json --env /ct-radius/.env; exec freeradius -f"]
+CMD ["/bin/sh", "-c", "setpriv --reuid=freerad --regid=freerad --init-groups --no-new-privs node /ct-radius/dist/index.js check --config /ct-radius/config.json --env /ct-radius/.env --log /ct-radius/authorize.log; exec freeradius -f"]
 
 
