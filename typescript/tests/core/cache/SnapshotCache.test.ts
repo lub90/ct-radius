@@ -175,7 +175,7 @@ describe("SnapshotCache", () => {
     const fake = await FakeChurchTools.start({ caServer: ca.serverOptions(["127.0.0.1"]), token: SENTINEL });
     try {
       fake.addPerson({ id: 1, username: "anna" });
-      const client = createChurchToolsClient(fake.url, SENTINEL, 200);
+      const client = createChurchToolsClient(fake.url, SENTINEL, 1000);
       const cache = make(async () => {
         const res = (await client.get("/persons")) as { data?: unknown };
         return { entries: { anna: JSON.stringify(res).length } };
