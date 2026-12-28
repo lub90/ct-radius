@@ -3,7 +3,7 @@
 # eapol_test (PEAP / MSCHAPv2). Never contacts ChurchTools or any backend.
 #
 #   run-eap-tests.sh          38 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
-#   run-eap-tests.sh --real   13 scenarios against the real, freshly built ct-radius (typescript/dist) and local
+#   run-eap-tests.sh --real   14 scenarios against the real, freshly built ct-radius (typescript/dist) and local
 #                             fakes of ChurchTools and the ct-pass-store backend (typescript/tests/e2e/fakeServices.ts),
 #                             then the exec time limit and the secret-in-log guard
 set -u
@@ -644,6 +644,21 @@ for name in "nobody-$RANDOM" 'a#b#c'; do
 done
 finish 13 10 "5 rejects of a name: pause without a ct-radius run"
 
+# 14: a guest can log in exactly when the extension's form accepts the username (usernameProblem). Each name has a guest.
+begin; probes=0; rejected=0; runs="$(grep -c '^start ' "$RUN/exec-times.log")"
+while IFS=$'\t' read -r expect name; do
+  probes=$((probes + 1)); [ "$expect" = FAILURE ] && rejected=$((rejected + 1))
+  login "$name" "$PW_G1" -M "02:00:00:00:0e:$(printf %02x "$probes")"
+  got="$(grep -xE 'SUCCESS|FAILURE' <<<"$OUT" | tail -1)"
+  [ "$got" = "$expect" ] || fail 14 "'$name': usernameProblem says $expect, FreeRADIUS ${got:-nothing}"
+done < <("$NODE" --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  const { usernameProblem } = await import(process.argv[1]);
+  for (const n of JSON.parse(readFileSync(process.argv[2], "utf8")).probeNames) console.log((usernameProblem(n) ? "FAILURE" : "SUCCESS") + "\t" + n);
+' "$REPO/typescript/dist/types/isAllowedString.js" "$RUN/seed.json")
+[ "$probes" -ge 25 ] && [ "$rejected" -ge 14 ] || fail 14 "only $probes names tried, $rejected of them refused by the form"
+finish 14 "$(( $(grep -c '^start ' "$RUN/exec-times.log") - runs ))" "$probes usernames: $((probes - rejected)) get in, the $rejected the form refuses don't"
+
 # 6) Time limit: every ct-radius run under the limit
 starts="$(grep -c '^start ' "$RUN/exec-times.log")"; ends="$(grep -c '^end ' "$RUN/exec-times.log")"
 [ "$ends" -eq "$starts" ] || fail time "$((starts - ends)) ct-radius run(s) did not end"
@@ -681,4 +696,4 @@ for f in "$RUN"/cache/*.sqlite; do
 done
 [ "$hits" -eq 0 ] || exit 1
 echo "No secret found in $(find "$RUN" -type f | wc -l) run files and the FreeRADIUS log; the snapshots are owner-only."
-echo "All 13 real scenarios passed."
+echo "All 14 real scenarios passed."
