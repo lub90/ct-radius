@@ -1,5 +1,6 @@
-# Checks for the ChurchTools extension (extension/): typecheck, unit and view tests, build and build check.
-# Not here, by design: the contract run and any browser run need a ChurchTools instance (docs/testing.md).
+# Checks for the ChurchTools extension (extension/): lint, typecheck, unit and view tests, build and build
+# check. Not here (docs/testing.md): the contract run needs a ChurchTools instance; the browser tests (Playwright, in
+# demo mode, no instance needed) are run by hand.
 name: Extension
 
 on:
@@ -89,6 +90,9 @@ jobs:
       - name: Install dependencies of typescript/ (imported by the extension)
         working-directory: typescript
         run: npm ci
+
+      - name: Lint
+        run: npm run lint
 
       - name: Typecheck
         run: npm run typecheck

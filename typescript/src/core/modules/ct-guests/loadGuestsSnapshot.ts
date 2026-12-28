@@ -5,7 +5,7 @@ import { createCtApi, type CtValue } from "ct-utils";
 import { CtStepError, ctStep } from "../../ctStep.js";
 import type { GuestUser } from "./GuestUser.js";
 import { GuestUserSchema } from "./GuestUser.js";
-import { isAllowedString, MAX_PASSWORD_LENGTH } from "../../../types/isAllowedString.js";
+import { isAllowedString, MAX_PASSWORD_LENGTH, usernameProblem } from "../../../types/isAllowedString.js";
 import { CT_GUESTS } from "./constants.js";
 import { field } from "../../field.js";
 
@@ -86,6 +86,26 @@ function warnAboutPassword(guest: GuestUser, logger: pino.Logger): void {
   } else if (guest.password.length > MAX_PASSWORD_LENGTH) {
     logger.warn(`Guest '${guest.username}' has a password longer than ${MAX_PASSWORD_LENGTH} characters: this guest cannot log in`);
   }
+}
+
+const USERNAME_PROBLEMS = {
+  chars: "characters that don't work in a login (space, \", \\ or a control character)",
+  separator: "a \"#\", which separates a requested VLAN unless config.json says otherwise (vlanSeparator, allowRequestedVlan)",
+  dots: 'two dots in a row or a dot at the end',
+  at: 'an "@" that isn\'t followed by a domain'
+};
+
+/** Warns when FreeRADIUS rejects the username, or ct-radius gets another one: such a login leaves no line that explains it. */
+function warnAboutUsername(guest: GuestUser, logger: pino.Logger): void {
+  if (isExpired(guest)) return;
+  const problem = usernameProblem(guest.username);
+  if (problem === null) return;
+  // Only "#" depends on the configuration
+  const separator = problem.kind === "chars" && problem.chars.join("") === "#";
+  logger.warn(
+    `Guest '${guest.username}' has a username with ${USERNAME_PROBLEMS[separator ? "separator" : problem.kind]}: ` +
+      (separator ? "this guest probably cannot log in" : "this guest cannot log in")
+  );
 }
 
 /** The step named in this loader's errors. */
@@ -177,6 +197,7 @@ export async function loadGuestsSnapshot(
     valueIds[name] = id;
     warnAboutVlanRules(guest, rules, logger);
     warnAboutPassword(guest, logger);
+    warnAboutUsername(guest, logger);
   }
   noteGuestsWithoutVlan(Object.values(entries), rules, logger);
   return { entries, meta: { valueIds } };

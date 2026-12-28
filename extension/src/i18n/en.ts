@@ -57,7 +57,13 @@ const en: Messages<typeof de> = {
         deleteText: 'The access is deleted and cannot be restored.',
         deleteConfirm: 'Delete',
         deleteCancel: 'Cancel',
-        footer: 'A deleted guest can still connect for up to 30 minutes.',
+        footer: 'New guests and changes take up to 15 minutes. A deleted guest or an old password can still connect for up to 30 minutes; a connected device usually stays online for up to 4 hours after that.',
+    },
+    username: {
+        invisible: 'invisible character',
+        chars: 'These characters don’t work when logging in: {chars}',
+        dots: 'Two dots in a row or a dot at the end don’t work when logging in.',
+        at: `An {'@'} must be followed by a domain, for example "name{'@'}example.org". Otherwise the login doesn’t work.`,
     },
     guestForm: {
         titleNew: 'Create guest',
