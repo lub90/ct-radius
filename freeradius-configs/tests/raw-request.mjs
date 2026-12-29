@@ -1,12 +1,13 @@
 // Sends one Access-Request without EAP to 127.0.0.1:1812, which eapol_test can't, and prints the code of the answer
 // (2 accept, 3 reject) or "none" when none arrives. The password is invented; only the kind of request matters.
-//   node raw-request.mjs <shared secret> pap|mschapv2 signed|unsigned     (signed: with a Message-Authenticator)
+//   node raw-request.mjs <shared secret> pap|mschapv2 signed|unsigned|forged [<client address>]
+// signed: with a Message-Authenticator, forged: with a wrong one
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { createSocket } from "node:dgram";
 
-const [secret, method, signing] = process.argv.slice(2);
-if (!secret || !["pap", "mschapv2"].includes(method) || !["signed", "unsigned"].includes(signing)) {
-  console.error("usage: raw-request.mjs <shared secret> pap|mschapv2 signed|unsigned");
+const [secret, method, signing, source = "127.0.0.1"] = process.argv.slice(2);
+if (!secret || !["pap", "mschapv2"].includes(method) || !["signed", "unsigned", "forged"].includes(signing)) {
+  console.error("usage: raw-request.mjs <shared secret> pap|mschapv2 signed|unsigned|forged [<client address>]");
   process.exit(2);
 }
 
@@ -23,12 +24,14 @@ if (method === "pap") {
 } else {
   attributes.push(microsoft(11, randomBytes(16)), microsoft(25, Buffer.concat([Buffer.alloc(2), randomBytes(16), Buffer.alloc(8), randomBytes(24)])));
 }
-if (signing === "signed") attributes.push(attribute(80, Buffer.alloc(16)));
+if (signing !== "unsigned") attributes.push(attribute(80, Buffer.alloc(16)));
 
 const body = Buffer.concat(attributes);
 const packet = Buffer.concat([Buffer.from([1, 1, 0, 0]), authenticator, body]);
 packet.writeUInt16BE(packet.length, 2);
 if (signing === "signed") createHmac("md5", secret).update(packet).digest().copy(packet, packet.length - 16);
+
+if (signing === "forged") randomBytes(16).copy(packet, packet.length - 16);
 
 const socket = createSocket("udp4");
 const done = (result) => {
@@ -38,4 +41,4 @@ const done = (result) => {
 };
 const timer = setTimeout(() => done("none"), 2000);
 socket.on("message", (answer) => done(answer[0]));
-socket.send(packet, 1812, "127.0.0.1");
+socket.bind(0, source, () => socket.send(packet, 1812, "127.0.0.1"));

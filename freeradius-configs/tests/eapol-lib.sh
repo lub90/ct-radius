@@ -10,6 +10,7 @@ OUT=""
 # EAP_OUTER: another outer identity than "anonymous". EAP_NAME: the identity in eapol_test's own P"..." notation, for
 # characters the plain one can't hold (\n); $1 is ignored then.
 # EAP_METHOD, EAP_INNER: another method than PEAP outside and MSCHAPv2 inside the tunnel.
+# EAP_EXTRA: more lines of the network block, e.g. a client certificate.
 login() {
   local conf="$EAP_WORK/peap.$BASHPID.conf"
   (umask 077 && cat > "$conf" <<EOC
@@ -22,6 +23,7 @@ network={
     password="$2"
     phase2="auth=${EAP_INNER:-MSCHAPV2}"
     ca_cert="$EAP_CA"
+    ${EAP_EXTRA:-}
 }
 EOC
   )
