@@ -102,10 +102,10 @@ The owner confirmed all that are not marked "proposed".
 | `extension/form-rules-guide` | The form's rules guide the user; only ChurchTools' rights and the server's `config.json` are binding. |
 | `extension/settings-not-atomic` | Settings are compared before saving, but not atomically. |
 | `tests/public-test-keys` | The test keys in the repository are public, and contract runs trust the pinned ct-pass-store commit. |
-| `docker/update-window` (proposed) | The system packages in the image are as current as its last build; the operator rebuilds it. |
-| `extension/slip-holder` (proposed) | Whoever has a guest's slip or shared text can log in as that guest. |
-| `server/keys-next-to-passphrases` (proposed) | The encrypted keys and `.env` with their passphrases are in the same folder: whoever copies the whole folder has both. |
-| `server/log-retention` (proposed) | The logs hold usernames and login times and grow without limit; the operator rotates and deletes them (see [Rotate the log files](../setup.md#rotate-the-log-files)). |
+| `docker/update-window` | The system packages in the image are as current as its last build; the operator rebuilds it. |
+| `extension/slip-holder` | Whoever has a guest's slip or shared text can log in as that guest. |
+| `server/keys-next-to-passphrases` | The encrypted keys and `.env` with their passphrases are in the same folder: whoever copies the whole folder has both. |
+| `server/log-retention` | The logs hold usernames and login times and grow without limit; the operator rotates and deletes them (see [Rotate the log files](../setup.md#rotate-the-log-files)). |
 
 ## Files
 
