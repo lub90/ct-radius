@@ -17,7 +17,7 @@
 #     the healthcheck output or the manual refreshes' output
 #  12 the start check of ct-radius-server wrote its OK line to the container log
 #  13 the logrotate file that set-permissions.sh installed (here into a folder of the run) rotates both logs with the
-#     real logrotate: old lines in root's copies with the logs' mode, and the next login writes into the emptied logs
+#     real logrotate: old lines in copies with the logs' mode and owner, and the next login writes into the emptied logs
 # The override shortens the healthcheck to a 1 minute limit, checked every 3 s; its command is the shipped one plus
 # --max-age-minutes (the script checks that).
 #
@@ -395,21 +395,28 @@ docker logs "$SERVER_CONTAINER" 2>&1 | grep -qF 'ct-radius check: OK' \
 docker logs "$SERVER_CONTAINER" 2>&1 | grep -qF 'ct-radius check failed' && fail 12 "the start check of ct-radius-server failed"
 echo "OK   12 the start check of ct-radius-server loaded the keys and passphrases"
 # Check 13: the installed rotation with the real logrotate (-f: now, not after a day). In container mode logrotate comes
-#    from the Ubuntu package. The second run compresses the first copies.
+#    from the Ubuntu package, in a small image that Docker keeps in its cache. The second run compresses the first copies.
+LOGROTATE_IMAGE="ct-radius-login-test-logrotate"
+if [ "$ROOT" = container ]; then
+  printf 'FROM ubuntu:24.04\nRUN apt-get update && apt-get install -y --no-install-recommends logrotate\n' \
+    | docker build -t "$LOGROTATE_IMAGE" - > "$WORK/logrotate-image.log" 2>&1 \
+    || { tail -10 "$WORK/logrotate-image.log"; fail 13 "building the image with logrotate failed"; }
+fi
 rotate() {
   if [ "$ROOT" = sudo ]; then sudo logrotate -f -s "$WORK/logrotate.state" "$ROTATION/ct-radius"
   else
-    docker run --rm -v "$WORK:$WORK" ubuntu:24.04 sh -c '{ apt-get update && apt-get install -y logrotate; } > /tmp/apt.log 2>&1 \
-      || { tail -5 /tmp/apt.log; echo "installing logrotate in the test container failed"; exit 1; }
-      logrotate -f -s "$1" "$2"' _ "$WORK/logrotate.state" "$ROTATION/ct-radius"
+    docker run --rm -v "$WORK:$WORK" "$LOGROTATE_IMAGE" logrotate -f -s "$WORK/logrotate.state" "$ROTATION/ct-radius"
   fi > "$WORK/logrotate.log" 2>&1 && [ ! -s "$WORK/logrotate.log" ] || { cat "$WORK/logrotate.log"; fail 13 "logrotate failed"; }
 }
 before="$(root_sh 'cat "$1" | sha256sum' _ "$OP/authorize.log")"
+# FreeRADIUS makes radius.log its own, so compare with the owner before the rotation instead of a fixed one
+owners() { root_sh 'cd "$1" && shift && stat -c "%a %u %g" "$@"' _ "$OP" "$@"; }
+owned="$(owners radius.log authorize.log)"
 rotate
-for log in radius.log authorize.log; do
-  [ "$(root_sh 'stat -c "%a %u %g %s" "$1"' _ "$OP/$log")" = "660 0 $SVC_UID 0" ] || fail 13 "$log was not emptied in place"
-  [ "$(root_sh 'stat -c "%a %u %g" "$1"' _ "$OP/$log.1")" = "660 0 $SVC_UID" ] || fail 13 "$log.1 has another owner or mode"
-done
+[ "$(root_sh 'cat "$1/radius.log" "$1/authorize.log" | wc -c' _ "$OP")" -eq 0 ] || fail 13 "the logs were not emptied"
+got="$(owners radius.log authorize.log)"; [ "$got" = "$owned" ] || fail 13 "the logs' mode or owner changed: $got"
+got="$(owners radius.log.1 authorize.log.1)"; [ "$got" = "$owned" ] || fail 13 "the copies have another mode or owner: $got"
+grep -qvE "^660 [0-9]+ $SVC_UID\$" <<<"$owned" && fail 13 "the logs are not group $SVC_UID's with mode 660: $owned"
 [ "$(root_sh 'cat "$1" | sha256sum' _ "$OP/authorize.log.1")" = "$before" ] || fail 13 "authorize.log.1 is not the old authorize.log"
 root_cat radius.log.1 | grep -qF ' : Auth: Login accepted: device ' || fail 13 "radius.log.1 lacks the old logins"
 login "$(user unknown)" 'Whatever1!'; check_login 13 FAILURE -

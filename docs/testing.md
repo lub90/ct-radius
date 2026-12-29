@@ -86,7 +86,7 @@ Needs Docker with Compose, `eapol_test`, `openssl`, Node 24 and `npm ci` in `typ
 this host must be free (the test puts both services on the host network). The containers are called
 `ct-radius-login-test-server` and `-refresh` (project `ct-radius-login-test`), so an installation on the same host is
 not touched. With password-less `sudo` (CI) the root steps run as `docs/setup.md` says; without it they run in
-containers (`ubuntu:24.04` for `set-permissions.sh`, `docker:cli` for `docker compose`), so a member of the `docker`
+containers (`ubuntu:24.04` for `set-permissions.sh`, `docker:cli` for `docker compose`, a small image with `logrotate`), so a member of the `docker`
 group can run it. `KEEP=1` keeps the folder and the containers after a failure.
 
 The fakes use a throw-away CA, and logins trust public CAs only ([#1](https://github.com/lub90/ct-radius/issues/1)).
