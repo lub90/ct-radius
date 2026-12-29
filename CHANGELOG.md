@@ -35,6 +35,11 @@ The ct-radius server. The ChurchTools extension has its own changelog: [extensio
   [Updates of Ubuntu and FreeRADIUS](docs/setup.md#updates-of-ubuntu-and-freeradius).
 - **`radius.log` has one line per login with the final result** (#59) and the reason of a reject, also for wrong
   passwords, pauses and logins from the cache: [See who logged in](docs/setup.md#see-who-logged-in).
+- **FreeRADIUS accepts only PEAP with MSCHAPv2** (#78): PEAP is offered at once, no other method is available outside its
+  tunnel, and nothing is proxied. Requests without a `Message-Authenticator` get no answer; WiFi logins always have one,
+  but the server test of some controllers doesn't. An existing `clients.conf` needs no change; remove a
+  `require_message_authenticator` or `limit_proxy_state` you may have set there. See
+  [Configure your RADIUS clients](docs/setup.md#configure-your-radius-clients).
 
 ## 1.1.1 (2026-12-25)
 

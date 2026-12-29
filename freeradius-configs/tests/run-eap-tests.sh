@@ -2,7 +2,7 @@
 # Runs FreeRADIUS locally with the real freeradius-configs and checks the login scenarios with
 # eapol_test (PEAP / MSCHAPv2). Never contacts ChurchTools or any backend.
 #
-#   run-eap-tests.sh          38 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
+#   run-eap-tests.sh          41 scenarios against fake-ct-radius.sh (the exec contract and the answer cache)
 #   run-eap-tests.sh --real   14 scenarios against the real, freshly built ct-radius (typescript/dist) and local
 #                             fakes of ChurchTools and the ct-pass-store backend (typescript/tests/e2e/fakeServices.ts),
 #                             then the exec time limit and the secret-in-log guard
@@ -59,9 +59,13 @@ cp "$REPO/freeradius-configs/ct_login_log" "$RADDB/mods-enabled/ct_login_log"
 cp "$REPO/freeradius-configs/ct_login_result" "$RADDB/policy.d/ct_login_result"
 # No waiting time for each reject
 sed -i -E 's/^(\s*reject_delay = )1$/\10/' "$RADDB/radiusd.conf"
-# The same change of radiusd.conf as in docker/Dockerfile
+# The same changes of radiusd.conf as in docker/Dockerfile
 sed -i -E 's/^(\s*max_servers = )[0-9]+$/\18/' "$RADDB/radiusd.conf"
 grep -qE '^\s*max_servers = 8$' "$RADDB/radiusd.conf" || { echo "max_servers was not set"; exit 2; }
+sed -i -E -e 's/^(proxy_requests\s*= )yes$/\1no/' -e '/^\$INCLUDE proxy\.conf$/d' "$RADDB/radiusd.conf"
+grep -qE '^proxy_requests\s*= no$' "$RADDB/radiusd.conf" && ! grep -qE '^\s*\$INCLUDE proxy' "$RADDB/radiusd.conf" || { echo "proxying was not switched off"; exit 2; }
+sed -i -E 's/^(\s*require_message_authenticator = )auto$/\1yes/' "$RADDB/radiusd.conf"
+grep -qE '^\s*require_message_authenticator = yes$' "$RADDB/radiusd.conf" || { echo "require_message_authenticator was not set"; exit 2; }
 cat > "$RADDB/clients.conf" <<'EOC'
 client localhost {
     ipaddr = 127.0.0.1
@@ -228,6 +232,20 @@ if [ "$MODE" = fake ]; then
     [ "$n" -eq "$calls" ] || fail "$nr" "expected calls=$calls, got calls=$n"
     printf 'OK   %2s  %-8s %-7s calls=%s vlan=%s\n' "$nr" "$mode" "$expect" "$n" "$vlan"
   }
+
+  # 41: requests without EAP. Before the first login: with "auto", the package's value, FreeRADIUS asks for a
+  # Message-Authenticator only once a client has sent one. $1 method, $2 "signed" (with a Message-Authenticator) or "unsigned"; prints the code of
+  # the answer (3 = Access-Reject) or "none"
+  raw() { node "$HERE/raw-request.mjs" "$EAP_SECRET" "$1" "$2"; }
+  : > "$CACHE/calls.log"
+  for method in pap mschapv2; do
+    got="$(raw "$method" unsigned)"; [ "$got" = none ] || fail 41 "$method without a Message-Authenticator: expected no answer, got '$got'"
+  done
+  for method in pap mschapv2; do
+    got="$(raw "$method" signed)"; [ "$got" = 3 ] || fail 41 "$method without EAP: expected an Access-Reject (3), got '$got'"
+  done
+  [ -s "$CACHE/calls.log" ] && fail 41 "ct-radius ran for a request without EAP"
+  echo "OK   41  requests without EAP are rejected, those without a Message-Authenticator get no answer"
 
   rm -f "$CACHE/session"
   P1='Test1234!pass'; P2='NewPass5678!x'
@@ -473,6 +491,31 @@ if [ "$MODE" = fake ]; then
   mv "$LOGIN_LOG.kept" "$LOGIN_LOG"
   echo "OK   38  a full disk or an unwritable radius.log rejects nobody and accepts nobody"
 
+  # 39: an outer identity with the package's example realm is answered here like any other, never sent on
+  NR=39
+  for outer in anonymous@example.com anonymous@church.invalid; do
+    EAP_OUTER="$outer" exact "Auth: Login accepted: device 02-00-00-00-24-01, $AP, user 'nora'" SUCCESS nora "$P1" "${DEV[@]}"
+  done
+  exact "Auth: Login accepted: device 02-00-00-00-24-01, $AP, user 'nora@example.com'" SUCCESS nora@example.com "$P1" "${DEV[@]}"
+  echo "OK   39  a realm in the outer or inner name changes nothing"
+
+  # 40: the server offers PEAP at once, and MSCHAPv2 only inside its tunnel. Methods: 25 PEAP, 26 MSCHAPv2 (1, the question for the name, is left out)
+  offered() { sed -nE 's/^EAP: Received EAP-Request id=[0-9]+ method=([0-9]+) .*/\1/p' <<<"$OUT" | grep -vx 1 | sort -un | xargs; }
+  login nora "$P1"; check_login 40 SUCCESS 42
+  [ "$(offered)" = 25 ] || fail 40 "expected only PEAP (25) outside the tunnel, the server offered: $(offered)"
+  for method in MSCHAPV2 MD5 GTC TTLS PWD; do
+    : > "$CACHE/calls.log"
+    EAP_METHOD="$method" login nora "$P1"; check_login 40 FAILURE -
+    [ "$(offered)" = 25 ] || fail 40 "a device that wants $method: expected only PEAP (25), the server offered: $(offered)"
+    [ -s "$CACHE/calls.log" ] && fail 40 "a device that wants $method: ct-radius ran"
+  done
+  for inner in MD5 GTC; do
+    : > "$CACHE/calls.log"
+    EAP_INNER="$inner" login nora "$P1"; check_login 40 FAILURE -
+    [ -s "$CACHE/calls.log" ] && fail 40 "$inner inside the tunnel: ct-radius ran"
+  done
+  echo "OK   40  only PEAP with MSCHAPv2 inside: every other method is refused"
+
   rm -rf "${CACHE:?}/users" "$CACHE/attempts"; mkdir -p "$CACHE/attempts"
   LIMIT_LINES="$(login_lines)"
   PIDS=()
@@ -494,7 +537,7 @@ if [ "$MODE" = fake ]; then
   login_results "$LIMIT_LINES" carol | grep -qxF 'rejected (pause after too many failed logins)' || fail 35 "the pause of the name carol is not named"
   [ "$(login_results "$LIMIT_LINES" erik | sort | uniq -c | awk '{print $1}' | tr '\n' ' ')" = '1 5 ' ] || fail 35 "erik: expected 5 refused by ct-radius and 1 pause"
   echo "OK   35  each of the $(cat "$CACHE"/attempts/* | wc -l) logins of the limit scenarios has one line in radius.log"
-  echo "All 38 scenarios passed."
+  echo "All 41 scenarios passed."
   exit 0
 fi
 

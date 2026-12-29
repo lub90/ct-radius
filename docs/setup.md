@@ -316,6 +316,8 @@ Replace `testing123` with a long random secret for each client (see [Keep secret
 
 If logins from an access point time out, look in `radius.log` (in the container's folder; readable with `sudo`) for `Ignoring request to auth address ... from unknown client <IP> ...`. FreeRADIUS drops requests from addresses it doesn't know without an answer: put that IP into `clients.conf` and restart the server (`sudo docker compose restart ct-radius-server`). Behind NAT or a controller this is often another address than the access point's own.
 
+FreeRADIUS also doesn't answer requests without a `Message-Authenticator`. Every WiFi login has one, but the **test or "is the server alive" function of some controllers** sends a plain request without it; the controller may then report the server as down. Switch that function off or set it to EAP (PEAP). Only if your device can do neither, add `require_message_authenticator = no` to its block in `clients.conf`: requests from it are then easier to forge for someone between the device and the server.
+
 
 
 ## Add credentials

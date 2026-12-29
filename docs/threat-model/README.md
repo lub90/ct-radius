@@ -62,6 +62,8 @@ Paths starting with `tests/` are in `typescript/`; `eap` is `freeradius-configs/
 | Attack | Defense | Test |
 | --- | --- | --- |
 | Log in with a wrong password or an unknown name | rejected; every error and timeout rejects too | `eap`, `eap --real`, `tests/guards/leakSweep.test.ts`, `CtAuthProvider.authorize.test.ts` |
+| Use another login method than PEAP with MSCHAPv2, or have a request sent on to another server | no other method is configured outside or inside the tunnel, proxying is off | `eap` (scenarios 39 to 41), `docker/smoke-test.sh` |
+| Forge a request of an access point or change an answer on the way | shared secret per access point; requests without a `Message-Authenticator` are dropped | `eap` (scenario 41), `docker/smoke-test.sh` |
 | Flood ChurchTools with made-up names | a login never loads ChurchTools for an unknown name | `eap --real` (scenario 5) |
 | Ask for a VLAN one isn't entitled to (`name#30`) | only the default VLAN and those mapped to the person's groups; guests only their own, and only from `allowedVlans` | `CtGroupsModule.authorize.test.ts`, `CtGuestsModule.authorize.test.ts`, `CtGuestsModule.vlanRules.test.ts` |
 | Smuggle attributes into the answer through a password | passwords with other characters than the allowed ones are refused | `tests/types/ChallengeResponse.test.ts`, `tests/guards/leakSweep.test.ts` |
