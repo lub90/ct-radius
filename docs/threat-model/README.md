@@ -77,7 +77,7 @@ Paths starting with `tests/` are in `typescript/`; `eap` is `freeradius-configs/
 | Use `ct-radius-refresh` to get members' passwords | it has no key, no passphrase and no `.env` | `tests/guards/healthcheck.test.ts`, `docker/compose-login-test.sh` |
 | Use a stolen machine client key or decryption key | both must be encrypted, an unencrypted one is refused | `tests/guards/configs.test.ts` |
 | Slip a changed package into a build | lockfiles fix the versions, and builds install exactly those (`npm ci`); the Node image is pinned by digest | `docker/Dockerfile`, `ct-radius.yml`, `extension.yml` (no test of its own) |
-| Use the log rotation to reach the host, from a container or as another local user | the container can write only the two log files, not their names or the rotated copies; the rotation file belongs to root and is installed only after it was shown and confirmed; copies keep the logs' mode | `tests/guards/logRotation.test.ts`, `docker/compose-login-test.sh` |
+| Use the log rotation to reach the host, from a container or as a local user without write access to the folder | the container can write only the two log files, not their names or the rotated copies; the rotation file belongs to root and is installed only after it was shown and confirmed; copies keep the logs' mode. Whoever can write into the folder also controls `docker-compose.yml` and counts as an operator | `tests/guards/logRotation.test.ts`, `docker/compose-login-test.sh` |
 
 ### Extension
 

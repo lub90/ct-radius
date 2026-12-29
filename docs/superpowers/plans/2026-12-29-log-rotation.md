@@ -43,3 +43,9 @@
 
 - [ ] Check 13: rotate with the installed file, then a login writes into the emptied `radius.log`
 - [ ] Docs with the recommended retention and the step for existing installations; commit
+
+### Task 4: findings of the reviews at point B
+
+- [ ] Tests, then fixes: exactly the shown text is installed; default target; `?` and newline in the path; dangling symlink; unreadable file; failed installation keeps the permissions; failed write in generate; host without logrotate
+- [ ] Check 13: group-writable folder, no hole in both logs, own message when logrotate can't be installed
+- [ ] Docs: delete older copies after lowering `rotate`, moved folder, proof of a working rotation, hourly timer

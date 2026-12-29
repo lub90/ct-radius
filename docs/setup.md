@@ -488,16 +488,22 @@ The device and the name behind the access point's address are what the access po
 sudo install -o root -g root -m 644 logrotate.conf /etc/logrotate.d/ct-radius
 ```
 
+After lowering the number, delete the older copies once, because logrotate no longer touches them. In your folder, for 7 days:
+
+```bash
+sudo find . -maxdepth 1 \( -name 'radius.log.*' -o -name 'authorize.log.*' \) -mtime +7 -delete
+```
+
 Backups of the folder keep the logs longer; leave `*.log*` out of them or delete them as early.
 
-**Existing installation:** run `generate-necessary-files.sh` for your folder again (it only adds the missing `logrotate.conf` and keeps your files), then `set-permissions.sh`. If you already have an own `/etc/logrotate.d/ct-radius`, the script doesn't change it and prints the command that replaces it. Remove other rotations of the same files: logrotate refuses a file that is named twice. For a second installation on the same host, install its file under another name.
+**Existing installation:** run `generate-necessary-files.sh` for your folder again (it only adds missing files, here `logrotate.conf`), then `set-permissions.sh`. If you already have an own `/etc/logrotate.d/ct-radius`, the script doesn't change it and prints the command that replaces it. Remove other rotations of the same files: logrotate refuses a file that is named twice. For a second installation on the same host, install its file under another name. After moving the folder, delete `logrotate.conf` and `/etc/logrotate.d/ct-radius` and run both scripts again, because the file names the logs with their full path.
 
-**Check it** the day after, or at once: `sudo systemctl start logrotate.service`, then `systemctl status logrotate.service` must show no error, and `sudo grep ct-radius /var/lib/logrotate/status` (or your folder's name) lists both logs. The first run only notes the date; the first rotated file, `radius.log.1`, appears a day later. On Debian and Ubuntu the logrotate service can't write below `/etc`, `/usr` and `/boot` and doesn't see `/tmp`, so don't put your folder there.
+**Check it after two days:** `radius.log.1` must be in your folder (`sudo ls -l`). The first run only notes the date (a log that is already over 50 MB is rotated at once), and it shows no error even if the folder can't be rotated. If the file is missing, `systemctl status logrotate.service` and `sudo journalctl -u logrotate` may name the reason. On Debian and Ubuntu the logrotate service can't write below `/etc`, `/usr` and `/boot` and doesn't see `/tmp` and `/var/tmp`, so don't put your folder there.
 
 How it works:
 
 - Every day each log is copied to `radius.log.1` and then emptied in place (`copytruncate`), older copies move on and are compressed, and the oldest is deleted. A rotation that renames the file would leave the container writing into the renamed file, because the bind mount points to the file, not to its name. Lines written between the copy and the emptying are lost.
-- Every login attempt adds a line, also one without a valid name, so a log over 50 MB (`maxsize`) is rotated earlier. That only works as often as logrotate runs (once a day by default); let its timer run hourly if someone floods the log. More rotations also mean that the 30 copies cover fewer days.
+- Every login attempt adds a line, also one without a valid name, so a log over 50 MB (`maxsize`) is rotated earlier. That only works as often as logrotate runs (once a day by default); if someone floods the log, let it run hourly: `sudo systemctl edit logrotate.timer`, add the three lines `[Timer]`, `OnCalendar=` and `OnCalendar=hourly`. More rotations also mean that the 30 copies cover fewer days.
 
 Accounting writes no log files (FreeRADIUS answers the access points' Accounting-Requests without storing them).
 
