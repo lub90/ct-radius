@@ -16,6 +16,8 @@
 #  11 no secret value of the run and no NT hash of a password is in radius.log, authorize.log, the container logs,
 #     the healthcheck output or the manual refreshes' output
 #  12 the start check of ct-radius-server wrote its OK line to the container log
+#  13 the logrotate file that set-permissions.sh installed (here into a folder of the run) rotates both logs with the
+#     real logrotate: old lines in root's copies with the logs' mode, and the next login writes into the emptied logs
 # The override shortens the healthcheck to a 1 minute limit, checked every 3 s; its command is the shipped one plus
 # --max-age-minutes (the script checks that).
 #
@@ -133,7 +135,7 @@ jget() { # $1 file, $2 dotted path
 step "generate the container folder"
 printf '%s\n' "$OP" | "$REPO/setup/generate-necessary-files.sh" > "$WORK/generate.log" 2>&1 \
   || { cat "$WORK/generate.log"; echo "generate-necessary-files.sh failed"; exit 1; }
-for f in config.json .env clients.conf docker-compose.yml refresh-now.sh radius.log authorize.log; do
+for f in config.json .env clients.conf docker-compose.yml refresh-now.sh logrotate.conf radius.log authorize.log; do
   [ -f "$OP/$f" ] || { cat "$WORK/generate.log"; echo "generate-necessary-files.sh did not create $f"; exit 1; }
 done
 
@@ -231,14 +233,18 @@ services:
 EOY
 
 # 4) set-permissions.sh, as the operator runs it (it calls sudo itself)
+# "y": install the log rotation, into a folder of this run instead of the host's /etc/logrotate.d
+ROTATION="$WORK/logrotate.d"; mkdir -p "$ROTATION"
 step "set-permissions.sh ($ROOT)"
 if [ "$ROOT" = sudo ]; then
-  printf '%s\n' "$OP" | "$REPO/setup/set-permissions.sh" > "$WORK/permissions.log" 2>&1
+  printf '%s\ny\n' "$OP" | LOGROTATE_DIR="$ROTATION" "$REPO/setup/set-permissions.sh" > "$WORK/permissions.log" 2>&1
 else
   root_sh 'printf "#!/bin/sh\nexec \"\$@\"\n" > /usr/local/bin/sudo && chmod 755 /usr/local/bin/sudo &&
-           printf "%s\n" "$1" | bash "$2"' _ "$OP" "$REPO/setup/set-permissions.sh" > "$WORK/permissions.log" 2>&1
+           printf "%s\ny\n" "$1" | LOGROTATE_DIR="$3" bash "$2"' _ "$OP" "$REPO/setup/set-permissions.sh" "$ROTATION" > "$WORK/permissions.log" 2>&1
 fi || { cat "$WORK/permissions.log"; echo "set-permissions.sh failed"; exit 1; }
 grep -q 'File not found' "$WORK/permissions.log" && { cat "$WORK/permissions.log"; echo "set-permissions.sh missed a file"; exit 1; }
+[ "$(stat -c '%a %u %g' "$ROTATION/ct-radius" 2>/dev/null)" = '644 0 0' ] \
+  || { cat "$WORK/permissions.log"; echo "set-permissions.sh did not install the log rotation"; exit 1; }
 [ -r "$OP/.env" ] && [ "$ROOT" = sudo ] && [ "$(id -u)" != 0 ] && { echo ".env is still readable for $(id -un)"; exit 1; }
 
 # 5) Start
@@ -386,4 +392,30 @@ docker logs "$SERVER_CONTAINER" 2>&1 | grep -qF 'ct-radius check: OK' \
   || fail 12 "no 'ct-radius check: OK' line in the ct-radius-server log"
 docker logs "$SERVER_CONTAINER" 2>&1 | grep -qF 'ct-radius check failed' && fail 12 "the start check of ct-radius-server failed"
 echo "OK   12 the start check of ct-radius-server loaded the keys and passphrases"
-echo "All 12 container checks passed."
+# Check 13: the installed rotation with the real logrotate (-f: now, not after a day). In container mode logrotate comes
+#    from the Ubuntu package. The second run compresses the first copies.
+rotate() {
+  if [ "$ROOT" = sudo ]; then sudo logrotate -f -s "$WORK/logrotate.state" "$ROTATION/ct-radius"
+  else
+    docker run --rm -v "$WORK:$WORK" ubuntu:24.04 sh -c '{ apt-get update && apt-get install -y logrotate; } > /dev/null 2>&1 \
+      && logrotate -f -s "$1" "$2"' _ "$WORK/logrotate.state" "$ROTATION/ct-radius"
+  fi > "$WORK/logrotate.log" 2>&1 && [ ! -s "$WORK/logrotate.log" ] || { cat "$WORK/logrotate.log"; fail 13 "logrotate failed"; }
+}
+before="$(root_sh 'cat "$1" | sha256sum' _ "$OP/authorize.log")"
+rotate
+for log in radius.log authorize.log; do
+  [ "$(root_sh 'stat -c "%a %u %g %s" "$1"' _ "$OP/$log")" = "660 0 $SVC_UID 0" ] || fail 13 "$log was not emptied in place"
+  [ "$(root_sh 'stat -c "%a %u %g" "$1"' _ "$OP/$log.1")" = "660 0 $SVC_UID" ] || fail 13 "$log.1 has another owner or mode"
+done
+[ "$(root_sh 'cat "$1" | sha256sum' _ "$OP/authorize.log.1")" = "$before" ] || fail 13 "authorize.log.1 is not the old authorize.log"
+root_cat radius.log.1 | grep -qF ' : Auth: Login accepted: device ' || fail 13 "radius.log.1 lacks the old logins"
+login "$(user unknown)" 'Whatever1!'; check_login 13 FAILURE -
+OUT=""
+[ "$(root_cat radius.log | grep -cF ' : Auth: Login rejected (refused by ct-radius, see authorize.log): ')" -eq 1 ] \
+  || fail 13 "the login after the rotation is not in radius.log"
+[ -n "$(root_cat authorize.log)" ] || fail 13 "ct-radius did not write into the emptied authorize.log"
+[ "$(root_sh 'head -c 1 "$1" | od -An -tx1 | tr -d " "' _ "$OP/radius.log")" != 00 ] || fail 13 "radius.log has a hole after the rotation"
+rotate
+root_sh 'gzip -dc "$1"' _ "$OP/radius.log.2.gz" | grep -qF ' : Auth: Login accepted: device ' || fail 13 "radius.log.2.gz lacks the old logins"
+echo "OK   13 the installed log rotation keeps the old lines and logins go on into the emptied logs"
+echo "All 13 container checks passed."

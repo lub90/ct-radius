@@ -153,7 +153,25 @@ esac
     expect(fs.readdirSync(etc)).toEqual([]);
     expect(installs()).toEqual([]);
     expect(out).toContain("⚠️ Log rotation not installed");
-    expect(out).toContain(`sudo install -o root -g root -m 644 "${folder}/logrotate.conf" "${target}"`);
+    expect(out).toContain(`sudo install -o root -g root -m 644 ${folder}/logrotate.conf ${target}`);
+  });
+
+  it("prints a command that can be pasted for any folder name", () => {
+    const odd = path.join(dir, "a b$HOME");
+    fs.renameSync(folder, odd);
+    const r = run("set-permissions.sh", ".\nn\n", {
+      PATH: `${path.join(dir, "bin")}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+      LOGROTATE_DIR: odd // stands for the folder in the command: the script's own answer is "."
+    }, odd);
+    expect(r.stdout).toContain(`-m 644 ./logrotate.conf ${dir}/a\\ b\\$HOME/ct-radius`);
+  });
+
+  it("installs no file with control characters, which could hide lines from the operator", () => {
+    fs.writeFileSync(path.join(folder, "logrotate.conf"), `${CONF}\x1b[8mprerotate\x1b[0m\n`);
+    const out = setPermissions("y\n");
+    expect(installs()).toEqual([]);
+    expect(out).toMatch(/⚠️.*control characters/);
+    expect(out).not.toContain("\x1b");
   });
 
   it("asks nothing when the same file is installed already", () => {

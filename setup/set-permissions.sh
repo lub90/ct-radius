@@ -29,8 +29,8 @@ LOGROTATE_DIR="${LOGROTATE_DIR:-/etc/logrotate.d}"
 install_log_rotation() {
   local conf="$TARGET_DIR/logrotate.conf"
   local target="$LOGROTATE_DIR/ct-radius"
-  local command="sudo install -o root -g root -m 644 \"$conf\" \"$target\""
-  local content answer=""
+  local command content answer=""
+  command="sudo install -o root -g root -m 644 $(printf '%q %q' "$conf" "$target")"
 
   if [ ! -f "$conf" ]; then
     echo "⚠️ File not found: $conf. Without it the log files grow without limit: run generate-necessary-files.sh again for this folder (it keeps your files), then this script."
@@ -52,6 +52,10 @@ install_log_rotation() {
   fi
 
   content="$(cat "$conf")" || return
+  if [[ "${content//[$'\n\t']/}" == *[[:cntrl:]]* ]]; then # e.g. escape sequences that hide lines on the terminal
+    echo "⚠️ Log rotation not installed: $conf contains control characters. Check it, or delete it and run generate-necessary-files.sh again."
+    return
+  fi
   echo "🔄 The log files grow without limit until logrotate rotates them. This file does it:"
   echo ""
   printf '%s\n' "$content"
