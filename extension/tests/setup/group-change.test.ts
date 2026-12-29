@@ -3,6 +3,7 @@ import { CtForbiddenError, MemoryKv, RevokedMoreError, type CtApi, type Permissi
 import type { Access } from '@/model/schemas';
 import { checkRights, loadRightsInput } from '@/setup/check-rights';
 import { AccessChangedError, changeGroup, GroupChangeError, InvalidTargetError } from '@/setup/group-change';
+import { changesFor } from '@/setup/rights';
 import { ConflictError, RadiusStore } from '@/store/repository';
 import { ACCESS, ADMINS, IDS, MANAGERS, OPERATOR, OTHER, auth, granted, instance, notOk } from './rights-fixture';
 
@@ -234,6 +235,25 @@ describe('changeGroup', () => {
         const result = await changeGroup(ct, store, 'admins', { kind: 'existing', groupId: created }, IDS, SHOWN);
         expect(result.access.groups.admins.groupId).toBe(created);
         expect(await checkWith(ct, result.access)).toEqual([]);
+    });
+
+    it.each(['admins', 'guestManagers'] as const)('one group with both roles, %s moves: the group keeps exactly what its other role needs', async (role) => {
+        const ct = instance();
+        const store = new RadiusStore(new MemoryKv({ settings: [], access: [], guests: [] }));
+        const groups = { admins: { groupId: ADMINS }, guestManagers: { groupId: ADMINS } };
+        const before = await store.saveAccess({ groups }, null);
+        const ids = { ...IDS, managersGroupId: ADMINS };
+        for (const holder of ['admins', 'guestManagers'] as const) await ct.applyPermissions(changesFor(holder, { kind: 'group', roleIds: [100, 101] }, ids));
+        expect((await checkWith(ct, before)).filter((f) => f.holder !== 'apiUser')).toEqual([]);
+
+        const result = await changeGroup(ct, store, role, { kind: 'existing', groupId: OTHER }, ids, { shown: groups });
+        expect(result.access.groups).toEqual({ ...groups, [role]: { groupId: OTHER } });
+        // Read directly, not through the rights check: what the remaining role needs, and nothing else.
+        const other = role === 'admins' ? 'guestManagers' : 'admins';
+        const needed = changesFor(other, { kind: 'group', roleIds: [100] }, { ...IDS, managersGroupId: role === 'admins' ? ADMINS : OTHER });
+        const sorted = (rights: { authId: number; dataId?: number[] | null }[]) =>
+            rights.map((r) => `${r.authId}:${[...(r.dataId ?? [])].sort().join()}`).sort();
+        for (const roleId of [100, 101]) expect(sorted(await ct.domainPermissions('group_role', roleId))).toEqual(sorted(needed));
     });
 
     it('refuses the same group and the other role’s group before writing anything', async () => {

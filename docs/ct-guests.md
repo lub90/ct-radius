@@ -50,11 +50,11 @@ The operator opens the extension and the wizard starts by itself (later: Einstel
 4. **WLAN-Verwalter-Gruppe**: a new group or an existing one (offered: groups with `create custom data` on `guests`).
 5. **ct-radius-API-Nutzer**: pick the person whose token the ct-radius server uses.
 6. **Gäste & VLANs & Zettel**: the settings; with settings from an earlier version they are prefilled. With the example `config.json`, enter VLANs 40 and 50 here and turn "VLAN ist Pflicht" on: both places have to match (see [the extension form](#the-extension-form)).
-7. **Fertig**: asks once per recipient (both groups and the API user), naming it with ID, member count and every right it gets. After you have confirmed all of them it grants the rights below (only grants, nothing is ever revoked), runs the rights check and writes the settings with the new schema last.
+7. **Fertig**: asks once per recipient (both groups and the API user), naming it with ID, member count and every right it gets. After you have confirmed all of them it grants the rights below (this step only grants, it never revokes), runs the rights check and writes the settings with the new schema last.
 
 ![Wizard, step 2](../extension/docs/images/setup-categories-desktop.png)
 
-**Running it again** shows steps 3 to 5 with the stored groups and person already chosen; confirm or change them. Confirming changes nothing. A group you replace here keeps its rights; to take them away, use "Gruppe ändern" on the access page instead, which moves them. An API user you replace keeps reading `settings` and `guests` until you click "Recht entziehen" on the access page. What then remains with that person, `view` and view category, shows no data; remove it in ChurchTools.
+**Running it again** shows steps 3 to 5 with the stored groups and person already chosen; confirm or change them. Confirming changes nothing. Another group in step 3 or 4 does the same as "Gruppe ändern" on the access page: the wizard asks, then the new group gets the rights and the replaced one loses them, right in that step. Only on a first setup, while no settings are stored (or when the other role's group no longer exists) does a replaced group keep the rights it already has; the wizard then says so. An API user you replace keeps reading `settings` and `guests`, because the server may still use its token: switch the server to the new token, then click "Recht entziehen" on the access page. What then remains with that person, `view` and view category, shows no data; remove it in ChurchTools.
 
 **Rights the wizard grants** (module `ctradius`; `settings`, `access`, `guests` are the three categories):
 

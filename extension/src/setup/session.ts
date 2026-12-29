@@ -11,6 +11,12 @@ export interface CreatedObject {
     id: number;
 }
 
+/** A group that may hold rights after a stopped change: a new one not used afterwards, or an old one not revoked yet. */
+export interface LeftoverGroup {
+    id: number;
+    name: string;
+}
+
 /** The settings of step 6, written by step 7 (with `schema`, last). */
 export type SettingsInput = Omit<Settings, 'schema' | 'revision'>;
 
@@ -26,6 +32,8 @@ export interface SettingsDraft {
 export interface SetupSession {
     /** Everything the setup created, listed below the page; a retry reuses a group from here by its name. */
     created: CreatedObject[];
+    /** Named in step 7, except the groups that are stored by then. */
+    leftovers: LeftoverGroup[];
     /** Steps 3 to 5 confirmed in this run: each is shown once per run, prefilled with what is stored. */
     confirmed: { admins?: boolean; managers?: boolean; apiUser?: boolean };
     /** Step 3's group until step 4 writes `access` with both groups. */
@@ -34,7 +42,7 @@ export interface SetupSession {
     settings?: SettingsDraft;
 }
 
-export const newSession = (): SetupSession => ({ created: [], confirmed: {} });
+export const newSession = (): SetupSession => ({ created: [], leftovers: [], confirmed: {} });
 
 export const findCreated = (session: SetupSession, type: CreatedObject['type'], name: string): CreatedObject | undefined =>
     session.created.find((object) => object.type === type && object.name === name);
