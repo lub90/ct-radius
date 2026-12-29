@@ -1,0 +1,197 @@
+// The shipped log rotation (#90): generate-necessary-files.sh writes logrotate.conf for the operator's folder, and
+// set-permissions.sh installs it on the host after a question. Runs the real scripts with a fake `sudo` on PATH; the
+// rotation itself runs with the real logrotate in docker/compose-login-test.sh.
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+
+const setupDir = path.resolve(__dirname, "..", "..", "..", "setup");
+
+let dir: string;
+beforeEach(() => {
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ct-rotation-")));
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+function run(script: string, input: string, env: Record<string, string> = {}, cwd = dir) {
+  return spawnSync("bash", [path.join(setupDir, script)], {
+    input,
+    cwd,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir, ...env }
+  });
+}
+
+/** The lines of a logrotate file without comments and empty lines, trimmed. */
+function directives(file: string): string[] {
+  return fs
+    .readFileSync(file, "utf8")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "" && !l.startsWith("#"));
+}
+
+describe("generate-necessary-files.sh: logrotate.conf", () => {
+  /** Runs the script inside the new folder `name` with the answer ".", or with `answer` from the folder above. */
+  function generate(name: string, answer?: string) {
+    const folder = path.join(dir, name);
+    fs.mkdirSync(folder, { recursive: true });
+    const r = run("generate-necessary-files.sh", `${answer ?? "."}\n`, {}, answer === undefined ? folder : dir);
+    expect(r.status, r.stderr).toBe(0);
+    return { folder, conf: path.join(folder, "logrotate.conf"), out: r.stdout };
+  }
+
+  it("names both logs of the folder and keeps them for 30 days", () => {
+    const { folder, conf } = generate("ct-radius");
+    expect(directives(conf)).toEqual([
+      `"${folder}/radius.log" "${folder}/authorize.log" {`,
+      "su root root",
+      "daily",
+      "maxsize 50M",
+      "rotate 30",
+      "ifempty",
+      "nodateext",
+      "missingok",
+      "copytruncate",
+      "compress",
+      "delaycompress",
+      "}"
+    ]);
+    expect(fs.readFileSync(conf, "utf8")).not.toContain("/path/to/your/folder");
+  });
+
+  it.each(["with space", "a&b"])("keeps the folder name '%s' as it is", (name) => {
+    const { folder, conf } = generate(name);
+    expect(directives(conf)[0]).toBe(`"${folder}/radius.log" "${folder}/authorize.log" {`);
+  });
+
+  it.each(["absolute", "relative"])("writes the absolute path for an %s answer", (kind) => {
+    const { folder, conf } = generate("ct-radius", kind === "absolute" ? path.join(dir, "ct-radius") : "ct-radius");
+    expect(directives(conf)[0]).toBe(`"${folder}/radius.log" "${folder}/authorize.log" {`);
+  });
+
+  it("doesn't overwrite the operator's logrotate.conf", () => {
+    fs.mkdirSync(path.join(dir, "ct-radius"));
+    fs.writeFileSync(path.join(dir, "ct-radius", "logrotate.conf"), "mine\n");
+    const { conf, out } = generate("ct-radius");
+    expect(fs.readFileSync(conf, "utf8")).toBe("mine\n");
+    expect(out).toContain("Already exists: ./logrotate.conf");
+  });
+
+  it.each(["a[1]", "a{b", "a}b", "a*b", "a'b", 'a"b', "a\\b"])("warns and writes no file for the folder name '%s'", (name) => {
+    const { folder, conf, out } = generate(name);
+    expect(fs.existsSync(conf)).toBe(false);
+    expect(out).toMatch(/⚠️.*logrotate\.conf not created/);
+    expect(fs.existsSync(path.join(folder, "docker-compose.yml"))).toBe(true); // the rest is still created
+  });
+});
+
+describe("set-permissions.sh: installing logrotate.conf", () => {
+  const CONF = "# rotation of the test\n\"/x/radius.log\" {\n  daily\n}\n";
+  let folder: string;
+  let etc: string;
+  let target: string;
+
+  beforeEach(() => {
+    folder = path.join(dir, "folder");
+    etc = path.join(dir, "logrotate.d");
+    target = path.join(etc, "ct-radius");
+    fs.mkdirSync(folder);
+    fs.mkdirSync(etc);
+    fs.writeFileSync(path.join(folder, "logrotate.conf"), CONF);
+    // Records each call. chown and install's owner need root: the first is skipped, the second dropped.
+    const bin = path.join(dir, "bin");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(
+      path.join(bin, "sudo"),
+      `#!/bin/bash
+printf '%s\\n' "$*" >> "${dir}/sudo.log"
+case "$1" in
+  chown) exit 0 ;;
+  install) [ -e "${dir}/install-fails" ] && exit 1
+    args=(); while [ $# -gt 0 ]; do case "$1" in -o | -g) shift 2 ;; *) args+=("$1"); shift ;; esac; done
+    exec "\${args[@]}" ;;
+  *) exec "$@" ;;
+esac
+`,
+      { mode: 0o755 }
+    );
+  });
+
+  function setPermissions(answer: string) {
+    const r = run("set-permissions.sh", `${folder}\n${answer}`, {
+      PATH: `${path.join(dir, "bin")}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+      LOGROTATE_DIR: etc
+    });
+    expect(r.status, r.stderr).toBe(0);
+    return r.stdout;
+  }
+  const installs = () =>
+    fs.existsSync(path.join(dir, "sudo.log"))
+      ? fs.readFileSync(path.join(dir, "sudo.log"), "utf8").split("\n").filter((l) => l.startsWith("install "))
+      : [];
+
+  it.each(["y", "Y", "yes"])("shows the file and installs it for root after '%s'", (answer) => {
+    const out = setPermissions(`${answer}\n`);
+    expect(out).toContain(CONF);
+    expect(fs.readFileSync(target, "utf8")).toBe(CONF);
+    expect(fs.statSync(target).mode & 0o777).toBe(0o644);
+    expect(installs()).toHaveLength(1);
+    expect(installs()[0]).toContain("-o root -g root -m 644");
+    expect(out).toContain(`✅ Log rotation installed: ${target}`);
+  });
+
+  it.each([
+    ["n", "n\n"],
+    ["an empty line", "\n"],
+    ["anything else", "yikes\n"],
+    ["the end of the input", ""]
+  ])("installs nothing after %s, and says how to do it later", (_name, answer) => {
+    const out = setPermissions(answer);
+    expect(fs.readdirSync(etc)).toEqual([]);
+    expect(installs()).toEqual([]);
+    expect(out).toContain("⚠️ Log rotation not installed");
+    expect(out).toContain(`sudo install -o root -g root -m 644 "${folder}/logrotate.conf" "${target}"`);
+  });
+
+  it("asks nothing when the same file is installed already", () => {
+    fs.writeFileSync(target, CONF);
+    const out = setPermissions("y\n");
+    expect(installs()).toEqual([]);
+    expect(out).toContain(`Log rotation is already installed: ${target}`);
+    expect(out).not.toContain(CONF);
+  });
+
+  it("never overwrites another file of that name", () => {
+    fs.writeFileSync(target, "mine\n");
+    const out = setPermissions("y\n");
+    expect(fs.readFileSync(target, "utf8")).toBe("mine\n");
+    expect(installs()).toEqual([]);
+    expect(out).toMatch(/⚠️.*differs/);
+  });
+
+  it("names the missing logrotate.conf of an older folder", () => {
+    fs.rmSync(path.join(folder, "logrotate.conf"));
+    const out = setPermissions("y\n");
+    expect(installs()).toEqual([]);
+    expect(out).toContain(`⚠️ File not found: ${folder}/logrotate.conf`);
+    expect(out).toContain("generate-necessary-files.sh");
+  });
+
+  it("says so when the host has no logrotate", () => {
+    fs.rmdirSync(etc);
+    const out = setPermissions("y\n");
+    expect(installs()).toEqual([]);
+    expect(out).toContain(`⚠️ ${etc} not found`);
+  });
+
+  it("reports a failed installation instead of a success", () => {
+    fs.writeFileSync(path.join(dir, "install-fails"), "");
+    const out = setPermissions("y\n");
+    expect(installs()).toHaveLength(1);
+    expect(out).not.toContain("✅ Log rotation installed");
+    expect(out).toContain("⚠️ Log rotation not installed");
+  });
+});

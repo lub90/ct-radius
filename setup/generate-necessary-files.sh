@@ -27,6 +27,29 @@ copy_if_missing() {
 
 
 
+# logrotate.conf names the logs with the folder's absolute path. Characters with a meaning in a logrotate file can't be
+# used there, so such a folder gets no file.
+create_logrotate_conf() {
+  local src="$1"
+  local dest="$2"
+  local folder template
+  if [ -f "$dest" ]; then
+    echo "ℹ️  Already exists: $dest"
+    return
+  fi
+  folder="$(CDPATH='' cd -- "$(dirname "$dest")" && pwd)"
+  if [[ "$folder" == *[[:cntrl:]\"\'\\*?{}]* || "$folder" == *[\[\]]* ]]; then
+    echo "⚠️ logrotate.conf not created: logrotate can't handle a character in the folder's path $folder. The logs will grow without limit; use another folder."
+    return
+  fi
+  template="$(cat "$src")" || return
+  printf '%s\n' "${template//\/path\/to\/your\/folder/"$folder"}" > "$dest"
+  echo "✅ Created: $dest"
+}
+
+
+
+
 # List of log files to create
 LOG_FILES=(
   "radius.log"
@@ -70,6 +93,7 @@ copy_if_missing "$SCRIPT_DIR/env.example" "$TARGET_DIR/.env" private
 copy_if_missing "$SCRIPT_DIR/clients.conf" "$TARGET_DIR/clients.conf" private
 copy_if_missing "$SCRIPT_DIR/docker-compose.yml" "$TARGET_DIR/docker-compose.yml"
 copy_if_missing "$SCRIPT_DIR/refresh-now.sh" "$TARGET_DIR/refresh-now.sh"
+create_logrotate_conf "$SCRIPT_DIR/logrotate.conf" "$TARGET_DIR/logrotate.conf"
 
 
 
@@ -79,4 +103,4 @@ echo "- Edit the config.json, .env (a hidden file: ls -a) and clients.conf to su
 echo "- Add the server.key, server.pem, ca.pem for the server's certificate to $TARGET_DIR."
 echo "- Add the decryption.pem for the encryption of the secondary password to $TARGET_DIR."
 echo "- Create machine-client.pem in $TARGET_DIR with the keygen command and register it in ct-pass-store (see docs/setup.md)."
-echo "- Run set-permissions.sh afterwards to finish the file setup."
+echo "- Run set-permissions.sh afterwards to finish the file setup and to install the log rotation (logrotate.conf)."
