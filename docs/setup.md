@@ -318,7 +318,7 @@ If logins from an access point time out, look in `radius.log` (in the container'
 
 FreeRADIUS also doesn't answer login requests without a `Message-Authenticator`, and `radius.log` doesn't show them. Every WiFi login has one, but the **test or "is the server alive" function of some controllers** sends a plain request without it; the controller may then report the server as down. Switch that function off, or set it to EAP (PEAP) or Status-Server. Only if your device can do neither, add `require_message_authenticator = no` to its block in `clients.conf`: requests from it are then easier to forge for someone between the device and the server.
 
-An existing `clients.conf` needs no change, unless it sets `require_message_authenticator` or `limit_proxy_state` itself: such a line overrides the safe default, so remove it.
+An existing `clients.conf` needs no change, unless it sets `require_message_authenticator` itself: that line overrides the safe default, so remove it unless your device needs the exception above. A `limit_proxy_state` line is no longer needed either.
 
 
 

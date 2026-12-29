@@ -255,6 +255,8 @@ if [ "$MODE" = fake ]; then
   # Rejected because no module takes them, not because of a wrong password
   [ "$(grep -c 'No Auth-Type found' "$CACHE/server.log")" -eq 2 ] || fail 41 "a request without EAP was handed to a password check"
   got="$(raw pap unsigned 127.0.0.2)"; [ "$got" = 3 ] || fail 41 "a client with require_message_authenticator = no: expected an answer (3), got '$got'"
+  # The server test docs/setup.md recommends for controllers
+  got="$(raw status signed)"; [ "$got" = 2 ] || fail 41 "Status-Server: expected an Access-Accept (2), got '$got'"
   [ -s "$CACHE/calls.log" ] && fail 41 "ct-radius ran for a request without EAP"
   echo "OK   41  requests without EAP are rejected; with a missing or wrong Message-Authenticator they get no answer"
 
