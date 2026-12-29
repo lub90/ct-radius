@@ -12,7 +12,7 @@
  */
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { CtForbiddenError, CtHttpError, instanceBaseUrl } from 'ct-utils';
+import { AlreadyChangedError, CtForbiddenError, CtHttpError, instanceBaseUrl, RevokedMoreError, RevokeUnverifiedError } from 'ct-utils';
 import { Banner, PageHeader, Pill, StatusLine, isolate, useConfirm } from 'ct-extension-utils';
 import { useServices } from '@/app/services';
 import { useAppStateHandle } from '@/app/useAppState';
@@ -20,7 +20,7 @@ import type { Access } from '@/model/schemas';
 import { checkRights, loadRightsInput, type RightsFinding } from '@/setup/check-rights';
 import type { GroupRole } from '@/setup/group-change';
 import { loadRecipients, missingRights, sameAccess } from '@/setup/grants';
-import { AlreadyChangedError, repairChanges, RevokedMoreError, revokeOne, RevokeUnverifiedError } from '@/setup/repair';
+import { repairChanges, revokeOne } from '@/setup/repair';
 import type { RightIds } from '@/setup/rights';
 import { useGrantConfirm } from '@/setup/useGrantConfirm';
 import type { Read } from '@/store/repository';

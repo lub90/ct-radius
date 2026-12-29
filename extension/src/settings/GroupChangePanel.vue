@@ -11,12 +11,11 @@
  */
 import { computed, reactive, ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { CtForbiddenError, CtHttpError } from 'ct-utils';
+import { CtForbiddenError, CtHttpError, type GroupChoice } from 'ct-utils';
 import { ChoiceCard, Field, isolate, useConfirm } from 'ct-extension-utils';
 import { useServices } from '@/app/services';
 import type { Access } from '@/model/schemas';
 import { changeGroup, GroupChangeError, type GroupRole } from '@/setup/group-change';
-import type { GroupChoice } from '@/setup/provision/groups';
 import type { RightIds } from '@/setup/rights';
 import { isStale, useGroupChangeTexts } from '@/setup/useGroupChangeTexts';
 

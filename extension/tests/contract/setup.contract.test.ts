@@ -321,7 +321,7 @@ async function tempGroup(kind: keyof typeof GROUP_NAMES) {
     const result = await ensureGroup(ct, { kind: 'new', name: GROUP_NAMES[kind] }, [], (groupId) => {
         cleanup.add(`temporary group ${kind} (${groupId}) deleted with its roles' rights`, () => removeGroup(ct, groupId));
     });
-    expect(result.createdBySetup).toBe(true);
+    expect(result.created).toBe(true);
     expect(result.roleIds.length).toBeGreaterThan(0);
     groups[kind] = { groupId: result.groupId, roleIds: result.roleIds };
     return result;

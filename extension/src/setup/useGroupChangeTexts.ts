@@ -1,9 +1,8 @@
+import { GroupWithoutRolesError, RevokedMoreError } from 'ct-utils';
 import { useI18n } from 'vue-i18n';
 import { isolate, type useConfirm } from 'ct-extension-utils';
 import { ConflictError } from '@/store/repository';
 import { AccessChangedError, GroupChangeError, InvalidTargetError, type GroupRole } from './group-change';
-import { GroupWithoutRolesError } from './provision/groups';
-import { RevokedMoreError } from './repair';
 
 export interface NamedGroup {
     id: number;

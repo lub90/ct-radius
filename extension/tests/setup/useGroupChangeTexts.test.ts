@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createAppI18n } from '@/i18n';
 import { AccessChangedError, GroupChangeError, InvalidTargetError, type GroupChangeStep } from '@/setup/group-change';
 import { GroupWithoutRolesError } from '@/setup/provision/groups';
-import { RevokedMoreError } from '@/setup/repair';
+import { RevokedMoreError } from 'ct-utils';
 import { isStale, useGroupChangeTexts } from '@/setup/useGroupChangeTexts';
 import { ConflictError } from '@/store/repository';
 

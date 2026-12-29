@@ -1,8 +1,7 @@
 // Adapted from ct-pass-store extension/src/setup/provision/categories.ts (three categories, shorty = name, no marker)
-import type { CtApi, OriginEntry, PermissionChange } from 'ct-utils';
+import { withRightsRetry, type CtApi, type OriginEntry, type PermissionChange } from 'ct-utils';
 import { EXTENSION_KEY } from '@/config';
 import { authIdOf, CATEGORY_NAMES, dataIdsOf, rowsFor, type CategoryName, type RightIds } from '../rights';
-import { withRightsRetry } from './retry';
 
 /** O1 did not become effective: the operator can't read or write the categories. Names the rights. */
 export class OperatorRightsNotEffectiveError extends Error {

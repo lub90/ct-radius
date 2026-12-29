@@ -1,5 +1,5 @@
 // Adapted from ct-pass-store extension/src/setup/rights.ts
-import type { PermissionCatalog, PermissionChange } from 'ct-utils';
+import { mergeGrants, type PermissionCatalog, type PermissionChange } from 'ct-utils';
 
 /**
  * The rights the extension grants, as data (spec section 5). The wizard grants them, the rights check compares real
@@ -117,14 +117,12 @@ export function changesFor(holder: RightHolder, target: GrantTarget, ids: RightI
     if (domains.length === 0) throw new Error(`The group of ${holder} has no role to grant its rights to`);
     for (const { domainId } of domains) if (!validId(domainId)) throw new Error(`Not a person or role ID: ${String(domainId)}`);
 
-    const merged = new Map<number, number[] | undefined>();
-    for (const row of rowsFor(holder)) {
-        const authId = authIdOf(row, ids.catalog);
-        const data = dataIdsOf(row, ids);
-        const before = merged.get(authId);
-        merged.set(authId, data === undefined ? before : [...new Set([...(before ?? []), ...data])]);
-    }
-    return domains.flatMap(({ domainType, domainId }) =>
-        [...merged].map(([authId, dataId]): PermissionChange => ({ domainType, domainId, operation: 'save', authId, ...(dataId === undefined ? {} : { dataId }) })),
+    return mergeGrants(
+        domains.flatMap((domain) =>
+            rowsFor(holder).map((row): PermissionChange => {
+                const dataId = dataIdsOf(row, ids);
+                return { ...domain, operation: 'save', authId: authIdOf(row, ids.catalog), ...(dataId === undefined ? {} : { dataId }) };
+            }),
+        ),
     );
 }

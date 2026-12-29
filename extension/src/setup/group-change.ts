@@ -13,26 +13,16 @@
  * roles' rights first and only sends what they still hold, one ID per call (`safeRevoke`, ruling R11). Every run gets
  * the groups the person confirmed (`shown`, both roles, from before the change) and stops when `access` holds others.
  */
-import { CtHttpError, type CtApi, type DomainRight, type PermissionChange } from 'ct-utils';
+import { AlreadyChangedError, applyAllPermissions, groupRoleIds, safeRevoke, withRightsRetry, type CtApi, type DomainRight, type GroupChoice, type PermissionChange } from 'ct-utils';
 import type { Access } from '@/model/schemas';
 import type { RadiusStore } from '@/store/repository';
-import { ensureGroup, TEAM_GROUP_TYPE, type GroupChoice } from './provision/groups';
-import { withRightsRetry } from './provision/retry';
-import { AlreadyChangedError, safeRevoke } from './repair';
+import { ensureGroup, TEAM_GROUP_TYPE } from './provision/groups';
 import { authIdOf, changesFor, dataIdsOf, FORMER_RIGHTS, type RightIds } from './rights';
 
 export type GroupRole = 'admins' | 'guestManagers';
 export type GroupChangeStep = 'prepare' | 'group' | 'grant' | 'save' | 'revoke';
 
-/** ChurchTools' limit for one `POST /permissions/bulk`. */
-const MAX_BULK = 100;
 const VIEW_GROUP = { module: 'churchgroup', key: 'view group' } as const;
-
-function chunked<T>(list: readonly T[], size = MAX_BULK): T[][] {
-    const out: T[][] = [];
-    for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
-    return out;
-}
 
 /** The chosen group can't take the role: it is the role's group already, or the other role's group. */
 export class InvalidTargetError extends Error {
@@ -88,18 +78,6 @@ export interface GroupChangeResult {
     access: Access;
     /** Rights (`"ctradius:key"`) of the table the old group still has through "all categories": reported, never revoked here. */
     keptForAll: string[];
-}
-
-const gone = (e: unknown) => e instanceof CtHttpError && e.status === 404;
-
-/** The roles of a group; `[]` for one that is gone. */
-async function rolesOf(ct: CtApi, groupId: number): Promise<number[]> {
-    try {
-        return (await ct.groupRoles(groupId)).map((r) => r.id);
-    } catch (e) {
-        if (gone(e)) return [];
-        throw e;
-    }
 }
 
 /** The table's rows of `role` on these roles (none for no roles); `managersGroupId` is the one A4 points to. */
@@ -198,10 +176,6 @@ async function verifyGrant(ct: CtApi, grant: PermissionChange[]): Promise<void> 
     );
 }
 
-async function apply(ct: CtApi, changes: PermissionChange[]): Promise<void> {
-    for (const part of chunked(changes)) await withRightsRetry(() => ct.applyPermissions(part));
-}
-
 /**
  * The revoke, one change at a time (ruling R11): a flag is deleted as a whole (it has no selection to lose); a
  * selection loses one ID per call through `safeRevoke`, which reads before and after and grants back anything else
@@ -251,7 +225,7 @@ export async function changeGroup(
         if (otherGroupId !== options.shown[other].groupId || (stored !== from && stored !== chosen)) throw new AccessChangedError();
         if (chosen === otherGroupId) throw new InvalidTargetError('other');
         if (chosen === from) throw new InvalidTargetError('same');
-        const adminRoleIds = role === 'guestManagers' ? await rolesOf(ct, access.groups.admins.groupId) : [];
+        const adminRoleIds = role === 'guestManagers' ? await groupRoleIds(ct, access.groups.admins.groupId) : [];
 
         step = 'group';
         const target = await ensureGroup(ct, choice, options.members ?? [], (id) => (createdGroupId = id));
@@ -264,7 +238,7 @@ export async function changeGroup(
         step = 'grant';
         const managersAfter = role === 'guestManagers' ? target.groupId : otherGroupId;
         const grant = [...rowsOf(role, target.roleIds, ids, managersAfter), ...(role === 'guestManagers' ? a4(adminRoleIds, ids, target.groupId) : [])];
-        await apply(ct, grant);
+        await applyAllPermissions(ct, grant);
         await verifyGrant(ct, grant);
 
         step = 'save';
@@ -275,7 +249,7 @@ export async function changeGroup(
         }
 
         step = 'revoke';
-        const oldRoleIds = await rolesOf(ct, from);
+        const oldRoleIds = await groupRoleIds(ct, from);
         const managersBefore = role === 'guestManagers' ? from : otherGroupId;
         let table = [...rowsOf(role, oldRoleIds, ids, managersBefore), ...formerRowsOf(role, oldRoleIds, ids), ...(role === 'guestManagers' ? a4(adminRoleIds, ids, from) : [])];
         // An old group that is also the other role's group keeps what that role needs there.

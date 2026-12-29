@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CtForbiddenError, MemoryKv, type CtApi, type PermissionChange } from 'ct-utils';
+import { CtForbiddenError, MemoryKv, RevokedMoreError, type CtApi, type PermissionChange } from 'ct-utils';
 import type { Access } from '@/model/schemas';
 import { checkRights, loadRightsInput } from '@/setup/check-rights';
 import { AccessChangedError, changeGroup, GroupChangeError, InvalidTargetError } from '@/setup/group-change';
-import { RevokedMoreError } from '@/setup/repair';
 import { changesFor } from '@/setup/rights';
 import { ConflictError, RadiusStore } from '@/store/repository';
 import { ACCESS, ADMINS, IDS, MANAGERS, OPERATOR, OTHER, auth, granted, instance, notOk } from './rights-fixture';
@@ -89,6 +88,19 @@ describe('changeGroup', () => {
         expect((error.cause as RevokedMoreError).restored).toBe(true);
         expect((await ct.domainPermissions('group_role', 100)).find((r) => r.authId === del)?.dataId).toContain(1);
         expect((await accessOf(store)).groups.admins.groupId).toBe(OTHER);
+    });
+
+    it('a 403 on the grant is tried again', async () => {
+        vi.useFakeTimers();
+        try {
+            const { ct, store, applySpy } = await setup();
+            applySpy.mockRejectedValueOnce(new CtForbiddenError());
+            const run = changeGroup(ct, store, 'admins', { kind: 'existing', groupId: OTHER }, IDS, SHOWN).catch((e: unknown) => e);
+            await vi.runAllTimersAsync();
+            expect(await run).toMatchObject({ access: { groups: { admins: { groupId: OTHER } } } });
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('a 403 on a revoke retries only the delete: an over-removal answered with 403 is still read back and granted back', async () => {
