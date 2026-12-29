@@ -77,6 +77,7 @@ Paths starting with `tests/` are in `typescript/`; `eap` is `freeradius-configs/
 | Use `ct-radius-refresh` to get members' passwords | it has no key, no passphrase and no `.env` | `tests/guards/healthcheck.test.ts`, `docker/compose-login-test.sh` |
 | Use a stolen machine client key or decryption key | both must be encrypted, an unencrypted one is refused | `tests/guards/configs.test.ts` |
 | Slip a changed package into a build | lockfiles fix the versions, and builds install exactly those (`npm ci`); the Node image is pinned by digest | `docker/Dockerfile`, `ct-radius.yml`, `extension.yml` (no test of its own) |
+| Use the log rotation to reach the host, from a container or as another local user | the container can write only the two log files, not their names or the rotated copies; the rotation file belongs to root and is installed only after it was shown and confirmed; copies keep the logs' mode | `tests/guards/logRotation.test.ts`, `docker/compose-login-test.sh` |
 
 ### Extension
 
@@ -106,6 +107,7 @@ The owner confirmed all that are not marked "proposed".
 | `extension/slip-holder` | Whoever has a guest's slip or shared text can log in as that guest. |
 | `server/keys-next-to-passphrases` | The encrypted keys and `.env` with their passphrases are in the same folder: whoever copies the whole folder has both. |
 | `server/log-retention` | The logs hold usernames and login times and grow without limit; the operator rotates and deletes them (see [Rotate the log files](../setup.md#rotate-the-log-files)). |
+| `server/log-flood` (proposed) | Many logins, or a server container that was taken over, can make the logs very large between two rotations: that fills the disk or delays the host's log rotation. |
 
 ## Files
 

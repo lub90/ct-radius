@@ -357,7 +357,9 @@ cd setup
 # 📂 Enter the path where the files are located: <your container's folder>
 ```
 
-The script calls `sudo` for `chown` and `chmod`. Afterwards your own user can read `.env`, `clients.conf` and the logs only with `sudo`.
+At the end it shows the log rotation and asks whether to install it: answer `y` (see [Rotate the log files](#rotate-the-log-files)).
+
+The script calls `sudo` for `chown` and `chmod`, and to install the log rotation. Afterwards your own user can read `.env`, `clients.conf` and the logs only with `sudo`.
 
 
 
@@ -478,22 +480,26 @@ The device and the name behind the access point's address are what the access po
 
 ### Rotate the log files
 
-`radius.log` (FreeRADIUS, with one line per login) and `authorize.log` (ct-radius) in the container's folder are bind-mounted single files and grow without limit. Rotate them on the host with `logrotate`, using `copytruncate`: a rotation that renames the file would leave the container writing into the renamed file, because the bind mount points to the file, not to its name. For example `/etc/logrotate.d/ct-radius` (with your folder's path):
+`radius.log` (FreeRADIUS, with one line per login) and `authorize.log` (ct-radius) grow without limit until `logrotate` on the host rotates them. `generate-necessary-files.sh` creates `logrotate.conf` for your folder, and `set-permissions.sh` shows it and asks whether to install it as `/etc/logrotate.d/ct-radius`. Answer `y`.
 
-```
-/path/to/your/folder/radius.log /path/to/your/folder/authorize.log {
-    daily
-    maxsize 50M
-    rotate 30
-    compress
-    delaycompress
-    missingok
-    notifempty
-    copytruncate
-}
+**Recommended: keep the logs for 30 days**, as the file does (`rotate 30`). The logs name persons, their devices and login times, so keep them only as long as you need them to look into problems, and follow the data protection rules of your church; 7 or 14 days are fine too. To change it, edit the number after `rotate` in your folder's `logrotate.conf` and install the file again:
+
+```bash
+sudo install -o root -g root -m 644 logrotate.conf /etc/logrotate.d/ct-radius
 ```
 
-`copytruncate` copies the file and then empties it in place; lines written between the copy and the truncation are lost. Every login attempt adds a line, also one without a valid name, so keep `maxsize`; it only works as often as logrotate runs (once a day by default), so let its timer run hourly if someone floods the log. Accounting writes no log files (FreeRADIUS answers the access points' Accounting-Requests without storing them).
+Backups of the folder keep the logs longer; leave `*.log*` out of them or delete them as early.
+
+**Existing installation:** run `generate-necessary-files.sh` for your folder again (it only adds the missing `logrotate.conf` and keeps your files), then `set-permissions.sh`. If you already have an own `/etc/logrotate.d/ct-radius`, the script doesn't change it and prints the command that replaces it. Remove other rotations of the same files: logrotate refuses a file that is named twice. For a second installation on the same host, install its file under another name.
+
+**Check it** the day after, or at once: `sudo systemctl start logrotate.service`, then `systemctl status logrotate.service` must show no error, and `sudo grep ct-radius /var/lib/logrotate/status` (or your folder's name) lists both logs. The first run only notes the date; the first rotated file, `radius.log.1`, appears a day later. On Debian and Ubuntu the logrotate service can't write below `/etc`, `/usr` and `/boot` and doesn't see `/tmp`, so don't put your folder there.
+
+How it works:
+
+- Every day each log is copied to `radius.log.1` and then emptied in place (`copytruncate`), older copies move on and are compressed, and the oldest is deleted. A rotation that renames the file would leave the container writing into the renamed file, because the bind mount points to the file, not to its name. Lines written between the copy and the emptying are lost.
+- Every login attempt adds a line, also one without a valid name, so a log over 50 MB (`maxsize`) is rotated earlier. That only works as often as logrotate runs (once a day by default); let its timer run hourly if someone floods the log. More rotations also mean that the 30 copies cover fewer days.
+
+Accounting writes no log files (FreeRADIUS answers the access points' Accounting-Requests without storing them).
 
 
 

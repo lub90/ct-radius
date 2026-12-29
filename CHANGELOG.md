@@ -35,6 +35,9 @@ The ct-radius server. The ChurchTools extension has its own changelog: [extensio
   [Updates of Ubuntu and FreeRADIUS](docs/setup.md#updates-of-ubuntu-and-freeradius).
 - **`radius.log` has one line per login with the final result** (#59) and the reason of a reject, also for wrong
   passwords, pauses and logins from the cache: [See who logged in](docs/setup.md#see-who-logged-in).
+- **The log rotation is shipped** (#90): `generate-necessary-files.sh` creates `logrotate.conf` (30 days), and
+  `set-permissions.sh` installs it on the host after a question. For an existing installation run both scripts again:
+  [Rotate the log files](docs/setup.md#rotate-the-log-files).
 
 ## 1.1.1 (2026-12-25)
 

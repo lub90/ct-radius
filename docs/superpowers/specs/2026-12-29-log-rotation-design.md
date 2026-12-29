@@ -36,6 +36,7 @@ showed an example for logrotate, so nothing rotated unless the operator wrote th
   - Another file there (own settings, or a second installation): never overwritten; prints the command.
   - No `logrotate.conf` in the folder, or no `/etc/logrotate.d` on the host: says what is missing.
   - `LOGROTATE_DIR` names another target folder, for the tests.
+  - A file with control characters is refused: they could hide lines from the operator who confirms it.
   - A failed installation is reported and doesn't undo or hide the permissions set before.
 
 ## Limits
@@ -44,4 +45,5 @@ showed an example for logrotate, so nothing rotated unless the operator wrote th
 - Lines written between the copy and the truncation are lost.
 - Whoever can write into the folder controls `docker-compose.yml`, which runs as root anyway. `su root root` gives them
   nothing new; logrotate also refuses a log that is a symlink.
+- The host's logrotate service can't write below `/etc`, `/usr` and `/boot` and doesn't see `/tmp`; docs/setup.md says so.
 - The accepted risk `server/log-retention` keeps its text; the owner decides about a new wording.
