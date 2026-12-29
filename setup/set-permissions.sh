@@ -21,7 +21,9 @@ READONLY_FILES=(
   "machine-client.pem"
 )
 
-# Where logrotate on this host reads its files (another folder: for the tests)
+# logrotate on this host and the folder it reads (other paths: for the tests). A normal user may not have /usr/sbin in
+# PATH, so the program is looked for there too.
+LOGROTATE="${LOGROTATE:-/usr/sbin/logrotate}"
 LOGROTATE_DIR="${LOGROTATE_DIR:-/etc/logrotate.d}"
 
 # Installs the folder's logrotate.conf on the host, as root's file (logrotate ignores others). It runs as root there, so
@@ -36,8 +38,8 @@ install_log_rotation() {
     echo "⚠️ File not found: $conf. Without it the log files grow without limit: run generate-necessary-files.sh again for this folder (it keeps your files), then this script."
     return
   fi
-  if [ ! -d "$LOGROTATE_DIR" ]; then
-    echo "⚠️ $LOGROTATE_DIR not found: install logrotate on this host, then run this script again. Until then the log files grow without limit."
+  if [ ! -d "$LOGROTATE_DIR" ] || { [ ! -x "$LOGROTATE" ] && ! command -v logrotate > /dev/null; }; then
+    echo "⚠️ This host has no logrotate (or no folder $LOGROTATE_DIR): install it (e.g. sudo apt install logrotate), then run this script again. Until then the log files grow without limit."
     return
   fi
   if cmp -s "$conf" "$target"; then
@@ -51,19 +53,24 @@ install_log_rotation() {
     return
   fi
 
-  content="$(cat "$conf")" || return
+  if [ ! -r "$conf" ]; then
+    echo "⚠️ Log rotation not installed: $conf can't be read by you."
+    return
+  fi
+  content="$(cat "$conf"; echo x)" # the x keeps empty lines at the end
+  content="${content%x}"
   if [[ "${content//[$'\n\t']/}" == *[[:cntrl:]]* ]]; then # e.g. escape sequences that hide lines on the terminal
     echo "⚠️ Log rotation not installed: $conf contains control characters. Check it, or delete it and run generate-necessary-files.sh again."
     return
   fi
   echo "🔄 The log files grow without limit until logrotate rotates them. This file does it:"
   echo ""
-  printf '%s\n' "$content"
+  printf '%s' "$content"
   echo ""
   read -rp "Install it as $target? [y/N] " answer
   case "$answer" in
     y | Y | yes | Yes | YES)
-      if printf '%s\n' "$content" | sudo install -o root -g root -m 644 /dev/stdin "$target"; then
+      if printf '%s' "$content" | sudo install -o root -g root -m 644 /dev/stdin "$target"; then
         echo "✅ Log rotation installed: $target"
         return
       fi

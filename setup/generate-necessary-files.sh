@@ -43,8 +43,11 @@ create_logrotate_conf() {
     return
   fi
   template="$(cat "$src")" || return
-  printf '%s\n' "${template//\/path\/to\/your\/folder/"$folder"}" > "$dest"
-  echo "✅ Created: $dest"
+  if printf '%s\n' "${template//\/path\/to\/your\/folder/"$folder"}" > "$dest"; then
+    echo "✅ Created: $dest"
+  else
+    echo "⚠️ $dest could not be written. Run this script again as a user who can write there (e.g. with sudo)."
+  fi
 }
 
 

@@ -31,7 +31,7 @@
 # Without it (or with CT_LOGIN_TEST_ROOT=container) the root steps run in containers instead: set-permissions.sh in
 # ubuntu:24.04 with a sudo that just runs the command, `docker compose` in docker:cli with the Docker socket.
 #
-# Needs: docker (with compose), eapol_test (package eapoltest), openssl, Node 24 and `npm ci` in typescript/.
+# Needs: docker (with compose), eapol_test (package eapoltest), openssl, logrotate (with sudo), Node 24 and `npm ci` in typescript/.
 # Usage: docker/compose-login-test.sh [--no-build]     KEEP=1 keeps the folder and the containers on failure.
 set -uo pipefail
 
@@ -59,11 +59,13 @@ if ss -Hlun 2>/dev/null | grep -qE '[:.](1812|1813)\b'; then
 fi
 
 if [ "${CT_LOGIN_TEST_ROOT:-}" = container ] || ! sudo -n true 2>/dev/null; then ROOT=container; else ROOT=sudo; fi
+if [ "$ROOT" = sudo ] && [ ! -x /usr/sbin/logrotate ]; then echo "logrotate not found on this host"; exit 2; fi
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/ct-radius-login-test.XXXXXX")"
 RUN="$WORK/fakes"   # the fakes' files (yours)
 OP="$WORK/ct-radius" # the operator's container folder
 mkdir -p "$RUN" "$OP"
+chmod 775 "$OP"      # writable by a group other than root, as Ubuntu creates a user's folders (matters for logrotate)
 FAKES_PID=""
 
 # Runs a shell snippet as root. The repository is mounted read-only, the work folder read-write, both at their paths.
@@ -240,7 +242,7 @@ if [ "$ROOT" = sudo ]; then
   printf '%s\ny\n' "$OP" | LOGROTATE_DIR="$ROTATION" "$REPO/setup/set-permissions.sh" > "$WORK/permissions.log" 2>&1
 else
   root_sh 'printf "#!/bin/sh\nexec \"\$@\"\n" > /usr/local/bin/sudo && chmod 755 /usr/local/bin/sudo &&
-           printf "%s\ny\n" "$1" | LOGROTATE_DIR="$3" bash "$2"' _ "$OP" "$REPO/setup/set-permissions.sh" "$ROTATION" > "$WORK/permissions.log" 2>&1
+           printf "%s\ny\n" "$1" | LOGROTATE=/bin/true LOGROTATE_DIR="$3" bash "$2"' _ "$OP" "$REPO/setup/set-permissions.sh" "$ROTATION" > "$WORK/permissions.log" 2>&1
 fi || { cat "$WORK/permissions.log"; echo "set-permissions.sh failed"; exit 1; }
 grep -q 'File not found' "$WORK/permissions.log" && { cat "$WORK/permissions.log"; echo "set-permissions.sh missed a file"; exit 1; }
 [ "$(stat -c '%a %u %g' "$ROTATION/ct-radius" 2>/dev/null)" = '644 0 0' ] \
@@ -397,8 +399,9 @@ echo "OK   12 the start check of ct-radius-server loaded the keys and passphrase
 rotate() {
   if [ "$ROOT" = sudo ]; then sudo logrotate -f -s "$WORK/logrotate.state" "$ROTATION/ct-radius"
   else
-    docker run --rm -v "$WORK:$WORK" ubuntu:24.04 sh -c '{ apt-get update && apt-get install -y logrotate; } > /dev/null 2>&1 \
-      && logrotate -f -s "$1" "$2"' _ "$WORK/logrotate.state" "$ROTATION/ct-radius"
+    docker run --rm -v "$WORK:$WORK" ubuntu:24.04 sh -c '{ apt-get update && apt-get install -y logrotate; } > /tmp/apt.log 2>&1 \
+      || { tail -5 /tmp/apt.log; echo "installing logrotate in the test container failed"; exit 1; }
+      logrotate -f -s "$1" "$2"' _ "$WORK/logrotate.state" "$ROTATION/ct-radius"
   fi > "$WORK/logrotate.log" 2>&1 && [ ! -s "$WORK/logrotate.log" ] || { cat "$WORK/logrotate.log"; fail 13 "logrotate failed"; }
 }
 before="$(root_sh 'cat "$1" | sha256sum' _ "$OP/authorize.log")"
@@ -413,8 +416,10 @@ login "$(user unknown)" 'Whatever1!'; check_login 13 FAILURE -
 OUT=""
 [ "$(root_cat radius.log | grep -cF ' : Auth: Login rejected (refused by ct-radius, see authorize.log): ')" -eq 1 ] \
   || fail 13 "the login after the rotation is not in radius.log"
-[ -n "$(root_cat authorize.log)" ] || fail 13 "ct-radius did not write into the emptied authorize.log"
-[ "$(root_sh 'head -c 1 "$1" | od -An -tx1 | tr -d " "' _ "$OP/radius.log")" != 00 ] || fail 13 "radius.log has a hole after the rotation"
+root_cat authorize.log | grep -q . || fail 13 "ct-radius did not write into the emptied authorize.log"
+for log in radius.log authorize.log; do
+  [ "$(root_sh 'head -c 1 "$1" | od -An -tx1 | tr -d " "' _ "$OP/$log")" != 00 ] || fail 13 "$log has a hole after the rotation"
+done
 rotate
 root_sh 'gzip -dc "$1"' _ "$OP/radius.log.2.gz" | grep -qF ' : Auth: Login accepted: device ' || fail 13 "radius.log.2.gz lacks the old logins"
 echo "OK   13 the installed log rotation keeps the old lines and logins go on into the emptied logs"

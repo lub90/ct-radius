@@ -80,11 +80,21 @@ describe("generate-necessary-files.sh: logrotate.conf", () => {
     expect(out).toContain("Already exists: ./logrotate.conf");
   });
 
-  it.each(["a[1]", "a{b", "a}b", "a*b", "a'b", 'a"b', "a\\b"])("warns and writes no file for the folder name '%s'", (name) => {
+  it.each(["a[1]", "a{b", "a}b", "a*b", "a?b", "a\nb", "a'b", 'a"b', "a\\b"])("warns and writes no file for the folder name '%s'", (name) => {
     const { folder, conf, out } = generate(name);
     expect(fs.existsSync(conf)).toBe(false);
     expect(out).toMatch(/⚠️.*logrotate\.conf not created/);
     expect(fs.existsSync(path.join(folder, "docker-compose.yml"))).toBe(true); // the rest is still created
+  });
+});
+
+describe("generate-necessary-files.sh: a folder it can't write to", () => {
+  it("doesn't report logrotate.conf as created", () => {
+    // a dangling link into a missing folder: writing fails for every user, also for root
+    fs.symlinkSync(path.join(dir, "missing", "file"), path.join(dir, "logrotate.conf"));
+    const r = run("generate-necessary-files.sh", ".\n");
+    expect(r.stdout).not.toMatch(/✅.*logrotate\.conf/);
+    expect(r.stdout).toContain("⚠️ ./logrotate.conf could not be written");
   });
 });
 
@@ -111,6 +121,7 @@ printf '%s\\n' "$*" >> "${dir}/sudo.log"
 case "$1" in
   chown) exit 0 ;;
   install) [ -e "${dir}/install-fails" ] && exit 1
+    [ -e "${dir}/swap" ] && echo swapped > "${dir}/folder/logrotate.conf"
     args=(); while [ $# -gt 0 ]; do case "$1" in -o | -g) shift 2 ;; *) args+=("$1"); shift ;; esac; done
     exec "\${args[@]}" ;;
   *) exec "$@" ;;
@@ -120,10 +131,12 @@ esac
     );
   });
 
-  function setPermissions(answer: string) {
+  function setPermissions(answer: string, env: Record<string, string> = {}) {
     const r = run("set-permissions.sh", `${folder}\n${answer}`, {
       PATH: `${path.join(dir, "bin")}:${process.env.PATH ?? "/usr/bin:/bin"}`,
-      LOGROTATE_DIR: etc
+      LOGROTATE_DIR: etc,
+      LOGROTATE: "/bin/true", // the host of the tests may have none
+      ...env
     });
     expect(r.status, r.stderr).toBe(0);
     return r.stdout;
@@ -141,6 +154,25 @@ esac
     expect(installs()).toHaveLength(1);
     expect(installs()[0]).toContain("-o root -g root -m 644");
     expect(out).toContain(`✅ Log rotation installed: ${target}`);
+  });
+
+  it("installs exactly the shown text, also when the file is changed after the question", () => {
+    fs.writeFileSync(path.join(dir, "swap"), "");
+    setPermissions("y\n");
+    expect(fs.readFileSync(path.join(folder, "logrotate.conf"), "utf8")).toBe("swapped\n");
+    expect(fs.readFileSync(target, "utf8")).toBe(CONF);
+  });
+
+  it("installs an empty line at the end too, so the next run finds the same file", () => {
+    fs.writeFileSync(path.join(folder, "logrotate.conf"), `${CONF}\n`);
+    setPermissions("y\n");
+    expect(setPermissions("")).toContain("Log rotation is already installed");
+  });
+
+  it("uses /etc/logrotate.d by default", () => {
+    const out = setPermissions("n\n", { LOGROTATE_DIR: "" });
+    expect(out).toContain("/etc/logrotate.d");
+    expect(installs()).toEqual([]);
   });
 
   it.each([
@@ -161,6 +193,7 @@ esac
     fs.renameSync(folder, odd);
     const r = run("set-permissions.sh", ".\nn\n", {
       PATH: `${path.join(dir, "bin")}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+      LOGROTATE: "/bin/true",
       LOGROTATE_DIR: odd // stands for the folder in the command: the script's own answer is "."
     }, odd);
     expect(r.stdout).toContain(`-m 644 ./logrotate.conf ${dir}/a\\ b\\$HOME/ct-radius`);
@@ -190,6 +223,18 @@ esac
     expect(out).toMatch(/⚠️.*differs/);
   });
 
+  it("never installs over a link, also one that leads nowhere", () => {
+    fs.symlinkSync(path.join(dir, "missing"), target);
+    expect(setPermissions("y\n")).toMatch(/⚠️.*differs/);
+    expect(installs()).toEqual([]);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("says so when logrotate.conf can't be read", () => {
+    fs.chmodSync(path.join(folder, "logrotate.conf"), 0o000);
+    expect(setPermissions("y\n")).toMatch(/⚠️ Log rotation not installed: .* can't be read/);
+    expect(installs()).toEqual([]);
+  });
+
   it("names the missing logrotate.conf of an older folder", () => {
     fs.rmSync(path.join(folder, "logrotate.conf"));
     const out = setPermissions("y\n");
@@ -198,16 +243,26 @@ esac
     expect(out).toContain("generate-necessary-files.sh");
   });
 
-  it("says so when the host has no logrotate", () => {
-    fs.rmdirSync(etc);
-    const out = setPermissions("y\n");
+  it.each(["the program", "its folder"])("installs nothing when the host lacks %s of logrotate", (missing) => {
+    if (missing === "its folder") fs.rmdirSync(etc);
+    // the fakes and what the script needs, but no logrotate
+    const bin = path.join(dir, "bin");
+    for (const tool of ["bash", "getent", "cut", "cat", "cmp", "chmod"]) {
+      const real = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+      fs.symlinkSync(real, path.join(bin, tool));
+    }
+    const out = setPermissions("y\n", missing === "the program" ? { PATH: bin, LOGROTATE: path.join(dir, "none") } : {});
     expect(installs()).toEqual([]);
-    expect(out).toContain(`⚠️ ${etc} not found`);
+    expect(out).toContain("⚠️ This host has no logrotate");
   });
 
   it("reports a failed installation instead of a success", () => {
     fs.writeFileSync(path.join(dir, "install-fails"), "");
+    const log = path.join(folder, "radius.log");
+    fs.writeFileSync(log, "", { mode: 0o600 });
     const out = setPermissions("y\n");
+    expect(fs.statSync(log).mode & 0o777).toBe(0o660); // the permissions set before stay
+    expect(out).toContain("Permissions successfully updated");
     expect(installs()).toHaveLength(1);
     expect(out).not.toContain("✅ Log rotation installed");
     expect(out).toContain("⚠️ Log rotation not installed");
