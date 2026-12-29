@@ -93,6 +93,8 @@ describe("generate-necessary-files.sh: a folder it can't write to", () => {
     // a dangling link into a missing folder: writing fails for every user, also for root
     fs.symlinkSync(path.join(dir, "missing", "file"), path.join(dir, "logrotate.conf"));
     const r = run("generate-necessary-files.sh", ".\n");
+    expect(r.status, r.stderr).toBe(0);
+    expect(fs.existsSync(path.join(dir, "radius.log"))).toBe(true);
     expect(r.stdout).not.toMatch(/✅.*logrotate\.conf/);
     expect(r.stdout).toContain("⚠️ ./logrotate.conf could not be written");
   });
@@ -196,6 +198,7 @@ esac
       LOGROTATE: "/bin/true",
       LOGROTATE_DIR: odd // stands for the folder in the command: the script's own answer is "."
     }, odd);
+    expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(`-m 644 ./logrotate.conf ${dir}/a\\ b\\$HOME/ct-radius`);
   });
 
@@ -243,15 +246,32 @@ esac
     expect(out).toContain("generate-necessary-files.sh");
   });
 
-  it.each(["the program", "its folder"])("installs nothing when the host lacks %s of logrotate", (missing) => {
-    if (missing === "its folder") fs.rmdirSync(etc);
-    // the fakes and what the script needs, but no logrotate
+  /** A PATH with the fakes and what the script needs, but no logrotate. */
+  function pathWithoutLogrotate(): string {
     const bin = path.join(dir, "bin");
     for (const tool of ["bash", "getent", "cut", "cat", "cmp", "chmod"]) {
       const real = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
       fs.symlinkSync(real, path.join(bin, tool));
     }
-    const out = setPermissions("y\n", missing === "the program" ? { PATH: bin, LOGROTATE: path.join(dir, "none") } : {});
+    return bin;
+  }
+
+  it("finds logrotate at its usual path although it isn't in PATH", () => {
+    expect(setPermissions("n\n", { PATH: pathWithoutLogrotate(), LOGROTATE: "/bin/true" })).toContain(CONF);
+    expect(fs.readFileSync(path.join(setupDir, "set-permissions.sh"), "utf8")).toContain(
+      'LOGROTATE="${LOGROTATE:-/usr/sbin/logrotate}"'
+    );
+  });
+
+  it("finds logrotate in PATH when it isn't at its usual path", () => {
+    const bin = pathWithoutLogrotate();
+    fs.symlinkSync("/bin/true", path.join(bin, "logrotate"));
+    expect(setPermissions("n\n", { PATH: bin, LOGROTATE: path.join(dir, "none") })).toContain(CONF);
+  });
+
+  it.each(["the program", "its folder"])("installs nothing when the host lacks %s of logrotate", (missing) => {
+    if (missing === "its folder") fs.rmdirSync(etc);
+    const out = setPermissions("y\n", missing === "the program" ? { PATH: pathWithoutLogrotate(), LOGROTATE: path.join(dir, "none") } : {});
     expect(installs()).toEqual([]);
     expect(out).toContain("⚠️ This host has no logrotate");
   });
