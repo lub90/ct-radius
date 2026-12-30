@@ -41,7 +41,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 
 WORKDIR /app
 
-# ct-utils is a git dependency (github:lub90/ct-utils#v0.1.1, resolved over https in the lockfile): npm clones it
+# ct-utils is a git dependency (see package.json; resolved over https in the lockfile): npm clones it
 # and builds it on install, so git and the CA certificates are needed here. Only this stage gets git: the runtime
 # stage receives the finished node_modules below and never runs npm, so it needs neither git nor network access.
 RUN apt-get update --error-on=any && apt-get install -y --no-install-recommends git \
