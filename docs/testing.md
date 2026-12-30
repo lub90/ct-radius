@@ -89,7 +89,7 @@ not touched. With password-less `sudo` (CI) the root steps run as `docs/setup.md
 containers (`ubuntu:24.04` for `set-permissions.sh`, `docker:cli` for `docker compose`), so a member of the `docker`
 group can run it. `KEEP=1` keeps the folder and the containers after a failure.
 
-The fakes use a throw-away CA, and logins trust public CAs only ([#1](https://github.com/lub90/ct-radius/issues/1)).
+The fakes use a throw-away CA, and logins trust public CAs only ([#1](https://github.com/wirsindcgks/ct-radius/issues/1)).
 A test-only `docker-compose.override.yml` therefore mounts that CA and an `inner-tunnel` whose exec lines differ from
 the shipped one only by `NODE_EXTRA_CA_CERTS` (the script checks that). It also shortens the healthcheck of
 `ct-radius-refresh` (limit 1 minute instead of 45, a check every 3 s, no start period); its command is the shipped one

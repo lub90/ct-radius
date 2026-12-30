@@ -9,7 +9,7 @@
   ct-radius relies on the [ct-pass-store extension](https://github.com/lub90/ct-pass-store) for managing secondary passwords, and gets the encrypted passwords from the ct-pass-store backend. If you are not already using it, install the extension and its backend. Further information and installation instructions can be found in the [ct-pass-store README](https://github.com/lub90/ct-pass-store/blob/main/README.md).
 
 - 🔒 **Must-haves for ChurchTools and the backend**
-  - **Publicly trusted TLS certificates** (e.g. Let's Encrypt) for ChurchTools (`CT_SERVER_URL`) and the ct-pass-store backend. A certificate from your own CA is not supported: the refresh may work, but every login that needs the backend fails with "unable to verify the first certificate" ([issue #1](https://github.com/lub90/ct-radius/issues/1)).
+  - **Publicly trusted TLS certificates** (e.g. Let's Encrypt) for ChurchTools (`CT_SERVER_URL`) and the ct-pass-store backend. A certificate from your own CA is not supported: the refresh may work, but every login that needs the backend fails with "unable to verify the first certificate" ([issue #1](https://github.com/wirsindcgks/ct-radius/issues/1)).
   - **Clocks in sync** (NTP) on the ct-radius host and the backend host. The backend only accepts tokens whose timestamps are within about 30 seconds of its own clock.
   - **The exact backend URL**: `backendUrl` in ct-radius' `config.json` must be exactly the `backendUrl` set in ct-pass-store's settings (a trailing slash is removed automatically).
 
@@ -161,12 +161,12 @@ Since 2026-12 `ct-radius-refresh` has a Docker healthcheck (see [Is the refresh 
 
 ## Download the latest release
 
-The project is already set up so that configuration can be done on a file basis. To get started, you must first clone or download the entire repository of ct-radius ([https://github.com/lub90/ct-radius](https://github.com/lub90/ct-radius)) to your host machine. The latest stable version is available on the **main** branch.
+The project is already set up so that configuration can be done on a file basis. To get started, you must first clone or download the entire repository of ct-radius ([https://github.com/wirsindcgks/ct-radius](https://github.com/wirsindcgks/ct-radius)) to your host machine. The latest stable version is available on the **main** branch.
 
 To clone the repository, run:
 
 ```bash
-git clone https://github.com/lub90/ct-radius.git
+git clone https://github.com/wirsindcgks/ct-radius.git
 cd ct-radius
 ```
 
@@ -336,7 +336,7 @@ CT_GROUPS_MACHINE_CLIENT_KEY_PWD="password-for-your-machine-client-key-created-b
 
 Explanation of each variable:
 - **CT_RADIUS_PRIVATE_SERVER_KEY_PWD** → Password protecting your server's private key (`server.key`; the placeholder's name is historical).  
-- **CT_SERVER_URL** → URL of your ChurchTools instance. Its TLS certificate must be publicly trusted; a certificate from your own CA is not supported ([issue #1](https://github.com/lub90/ct-radius/issues/1)).  
+- **CT_SERVER_URL** → URL of your ChurchTools instance. Its TLS certificate must be publicly trusted; a certificate from your own CA is not supported ([issue #1](https://github.com/wirsindcgks/ct-radius/issues/1)).  
 - **CT_API_TOKEN** → [Login token](https://forum.church.tools/topic/9496/wie-kann-ich-einen-login-token-erstellen) of your previously created ct-radius user in ChurchTools.  
 - **CT_GROUPS_PRIVATE_DECRYPTION_KEY_PWD** → Password for the `decryption.pem` file from ct-pass-store, used to decrypt secondary passwords.  
 - **CT_GROUPS_MACHINE_CLIENT_KEY_PWD** → Passphrase of the `machine-client.pem` file created by `keygen`, used to sign requests to the ct-pass-store backend.
@@ -451,7 +451,7 @@ To run the check by hand (prints one line per module):
 sudo docker compose exec -u 65998:65998 ct-radius-refresh node /ct-radius/dist/index.js health --config /ct-radius/config.json
 ```
 
-Docker only reports the status; it doesn't restart the service or notify anyone. A monitoring tool that reads Docker's health status (for example Uptime Kuma, Portainer or a `docker inspect` script) can alert you; notifications by ct-radius itself are planned ([issue #4](https://github.com/lub90/ct-radius/issues/4)).
+Docker only reports the status; it doesn't restart the service or notify anyone. A monitoring tool that reads Docker's health status (for example Uptime Kuma, Portainer or a `docker inspect` script) can alert you; notifications by ct-radius itself are planned ([issue #4](https://github.com/wirsindcgks/ct-radius/issues/4)).
 
 ### See who logged in
 

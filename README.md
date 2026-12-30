@@ -61,7 +61,7 @@ We welcome contributions of all kinds!
 If you’ve discovered a bug, have an idea for improvement, or already prepared a fix, feel free to get involved.  
 
 You can reach out and share your feedback or code either through:  
-- [GitHub issues](https://github.com/lub90/ct-radius/issues)  
+- [GitHub issues](https://github.com/wirsindcgks/ct-radius/issues)  
 - [ChurchTools Forum](https://forum.church.tools/user/lubl)  
 
 Together we can make this project stronger.
@@ -73,17 +73,17 @@ Run `bash scripts/install-hooks.sh` once after cloning. It enables a pre-commit 
 
 ## 🗺️ Roadmap and open work
 
-Planned features and known open work are tracked as [GitHub issues](https://github.com/lub90/ct-radius/issues), for example:
+Planned features and known open work are tracked as [GitHub issues](https://github.com/wirsindcgks/ct-radius/issues), for example:
 
-- certificates from your own CA for ChurchTools and the ct-pass-store backend ([#1](https://github.com/lub90/ct-radius/issues/1)),
-- a refresh button in the extension ([#3](https://github.com/lub90/ct-radius/issues/3)),
-- notifications when the refresh fails ([#4](https://github.com/lub90/ct-radius/issues/4)).
+- certificates from your own CA for ChurchTools and the ct-pass-store backend ([#1](https://github.com/wirsindcgks/ct-radius/issues/1)),
+- a refresh button in the extension ([#3](https://github.com/wirsindcgks/ct-radius/issues/3)),
+- notifications when the refresh fails ([#4](https://github.com/wirsindcgks/ct-radius/issues/4)).
 
 Ideas under consideration:
 
 - **Rich policy rules beyond groups:** VLAN assignment and access decisions based also on other ChurchTools attributes like user status or location.
 
-All open work, including tests on real hardware and the release, is tracked as [GitHub issues](https://github.com/lub90/ct-radius/issues).
+All open work, including tests on real hardware and the release, is tracked as [GitHub issues](https://github.com/wirsindcgks/ct-radius/issues).
 
 
 ## 📜 License
