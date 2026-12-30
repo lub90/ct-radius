@@ -106,7 +106,7 @@ The owner confirmed all that are not marked "proposed".
 | `extension/slip-holder` | Whoever has a guest's slip or shared text can log in as that guest. |
 | `server/keys-next-to-passphrases` | The encrypted keys and `.env` with their passphrases are in the same folder: whoever copies the whole folder has both. |
 | `server/log-retention` | The logs hold usernames and login times and grow without limit; the operator rotates and deletes them (see [Rotate the log files](../setup.md#rotate-the-log-files)). |
-| `system/old-repository-address` (proposed) | Older documentation names the repositories' previous GitHub address. GitHub redirects it only as long as nobody creates a repository of the same name there; the previous account stays with the maintainer, who doesn't reuse the names. |
+| `system/old-repository-address` | Older documentation names the repositories' previous GitHub address. GitHub redirects it only as long as nobody creates a repository of the same name there; the previous account stays with the maintainer, who doesn't reuse the names. |
 
 ## Files
 
