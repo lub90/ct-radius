@@ -183,8 +183,10 @@ describe("FakeBackend", () => {
       await expect(client().getEncryptedPwd(7), `${slug} plain json`).rejects.toBeInstanceOf(BackendError);
       fake.forceRaw({ status: 404, type: CT_GROUPS.PROBLEM_TYPE_BASE + slug });
       await expect(client().getEncryptedPwd(7), `${slug} no content type`).rejects.toBeInstanceOf(BackendError);
-      fake.forceRaw({ status: 404, type: CT_GROUPS.PROBLEM_TYPE_BASE + slug, contentType: "application/problem+json" });
-      expect(await client().getEncryptedPwd(7), `${slug} real shape`).toBeUndefined();
+      for (const base of CT_GROUPS.PROBLEM_TYPE_BASES) {
+        fake.forceRaw({ status: 404, type: base + slug, contentType: "application/problem+json" });
+        expect(await client().getEncryptedPwd(7), `${slug} real shape, ${base}`).toBeUndefined();
+      }
     }
     // a plain 404 with no body type
     fake.forceRaw({ status: 404, contentType: "application/problem+json" });

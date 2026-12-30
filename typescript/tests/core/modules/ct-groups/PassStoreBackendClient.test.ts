@@ -80,15 +80,20 @@ describe("PassStoreBackendClient", () => {
     await expect(make().getEncryptedPwd(1)).rejects.toMatchObject({ status: 401, problemSlug: "invalid-token" });
   });
 
-  it("the same path under another owner is an error", async () => {
-    const type = "https://github.com/someone-else/ct-pass-store/blob/main/backend/docs/problems.md#entry-not-found";
+  it.each([
+    ["the same path under another owner", "https://github.com/someone-else/ct-pass-store/blob/main/backend/docs/problems.md#entry-not-found"],
+    ["a known address in the middle", `https://evil.example/?x=${BASE}entry-not-found`],
+  ])("%s is an unexpected problem type", async (_name, type) => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ type, title: "t", status: 404 }), {
         status: 404,
         headers: { "Content-Type": "application/problem+json" },
       })
     );
-    await expect(make().getEncryptedPwd(1)).rejects.toThrow("unexpected problem type");
+    await expect(make().getEncryptedPwd(1)).rejects.toMatchObject({
+      message: expect.stringContaining("unexpected problem type"),
+      problemSlug: undefined,
+    });
   });
 
   it("not-found route is an error", async () => {
