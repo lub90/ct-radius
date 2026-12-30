@@ -62,6 +62,35 @@ describe("PassStoreBackendClient", () => {
     await expect(make().getEncryptedPwd(1)).resolves.toBeUndefined();
   });
 
+  // Literal addresses: backends in use send the old one, so neither may disappear unnoticed.
+  it.each([
+    ["the repository's address", "https://github.com/wirsindcgks/ct-pass-store/blob/main/backend/docs/problems.md#"],
+    ["the address before the move", "https://github.com/lub90/ct-pass-store/blob/main/backend/docs/problems.md#"],
+  ])("reads problem types with %s", async (_name, base) => {
+    const answer = (slug: string, status: number) =>
+      new Response(JSON.stringify({ type: base + slug, title: "t", status }), {
+        status,
+        headers: { "Content-Type": "application/problem+json" },
+      });
+    fetchMock.mockResolvedValueOnce(answer("entry-not-found", 404));
+    await expect(make().getEncryptedPwd(1)).resolves.toBeUndefined();
+    fetchMock.mockResolvedValueOnce(answer("person-not-found", 404));
+    await expect(make().getEncryptedPwd(1)).resolves.toBeUndefined();
+    fetchMock.mockResolvedValueOnce(answer("invalid-token", 401));
+    await expect(make().getEncryptedPwd(1)).rejects.toMatchObject({ status: 401, problemSlug: "invalid-token" });
+  });
+
+  it("the same path under another owner is an error", async () => {
+    const type = "https://github.com/someone-else/ct-pass-store/blob/main/backend/docs/problems.md#entry-not-found";
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ type, title: "t", status: 404 }), {
+        status: 404,
+        headers: { "Content-Type": "application/problem+json" },
+      })
+    );
+    await expect(make().getEncryptedPwd(1)).rejects.toThrow("unexpected problem type");
+  });
+
   it("not-found route is an error", async () => {
     fetchMock.mockResolvedValue(problem("not-found", 404, "Not found"));
     const err = await make().getEncryptedPwd(1).catch((e) => e);

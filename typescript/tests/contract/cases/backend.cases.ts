@@ -27,7 +27,7 @@ async function rawRefusal(t: BackendTarget, token: string, slug: string): Promis
   expect(res.status).toBe(401);
   expect(res.headers.get("content-type") ?? "").toMatch(/^application\/problem\+json/);
   const body = (await res.json()) as { type?: string; secondaryPwd?: unknown };
-  expect(body.type).toBe(CT_GROUPS.PROBLEM_TYPE_BASE + slug);
+  expect(CT_GROUPS.PROBLEM_TYPE_BASES.map((base) => base + slug)).toContain(body.type);
   expect(body.secondaryPwd).toBeUndefined();
 }
 
