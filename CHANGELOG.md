@@ -10,6 +10,8 @@ The ct-radius server. The ChurchTools extension has its own changelog: [extensio
   changes in ChurchTools also reach devices that stay connected. The new optional setting `sessionTimeoutSeconds`
   changes the time (`0`: no limit). A guest's session and cached answer end with the end date. Check that your access
   points follow the attribute: [Session length](docs/setup.md#session-length).
+- The repositories of ct-radius and ct-pass-store have a new address; GitHub redirects the old ones. ct-radius
+  reads the ct-pass-store backend's error types with the old and the new address, so any backend version works (#127).
 - **Limits of failed logins** (#51): after 5 failed logins of a device with a username, or 20 of a username over all
   devices, FreeRADIUS pauses it for 5 minutes; devices that logged in within the last 24 hours aren't affected by the
   second limit. See [Limits of failed logins](docs/setup.md#limits-of-failed-logins).

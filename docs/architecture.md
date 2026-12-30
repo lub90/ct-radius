@@ -167,4 +167,4 @@ Each of these looks like something to improve. The reason why it is so:
   ChurchTools allows. The form's rules only guide; ChurchTools' rights and the server's `config.json` decide.
 - **The extension revokes nothing by itself.** The rights check reports, the operator decides.
 - **Notifications are left to Docker's health status** for now
-  ([#4](https://github.com/lub90/ct-radius/issues/4)).
+  ([#4](https://github.com/wirsindcgks/ct-radius/issues/4)).

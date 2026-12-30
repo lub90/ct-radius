@@ -6,7 +6,7 @@
 
 By running a modified FreeRADIUS server inside a Docker container, the project enables WPA Enterprise authentication for both WiFi and LAN networks using each person’s own ChurchTools login. Instead of sharing a single password across the entire community, every member can log in with their personal account, making access more secure and traceable. VLANs can be automatically assigned based on ChurchTools groups, so ministries, staff, musicians, or guest users can be separated into different network segments without manual configuration.
 
-At its core, ct-radius integrates with the [ct-pass-store extension](https://github.com/lub90/ct-pass-store), which allows users to manage secondary passwords specifically for third‑party systems like RADIUS (ct-radius fetches them from the ct-pass-store backend as a registered machine client), ensuring that their main ChurchTools credentials remain safe while still enabling seamless network access.
+At its core, ct-radius integrates with the [ct-pass-store extension](https://github.com/wirsindcgks/ct-pass-store), which allows users to manage secondary passwords specifically for third‑party systems like RADIUS (ct-radius fetches them from the ct-pass-store backend as a registered machine client), ensuring that their main ChurchTools credentials remain safe while still enabling seamless network access.
 
 Configuration of ct-radius is designed to be flexible and high‑level, so administrators can tailor the system to their community’s needs without diving into complex technical details. Through a simple JSON configuration file, you can define which groups from ChurchTools should have WiFi access, which VLANs (if any) they should be assigned to, or set defaults for users without explicit assignments. This means you can easily adapt ct-radius to different organizational structures: for example, assigning staff to a secure VLAN, volunteers to a limited VLAN, and guests to an internet‑only VLAN. In short, the configuration options give you the freedom to align your network access policies with the way your church community is organized.
 
@@ -20,14 +20,14 @@ ct-radius runs as two Docker containers built from the same image:
 - **`ct-radius-server`** runs FreeRADIUS. For each login FreeRADIUS starts a small Node program that looks the username up in the lists loaded from ChurchTools, gets the person's encrypted secondary password from the ct-pass-store backend (or the guest's password from the guest list), and answers with the password and the VLAN.
 - **`ct-radius-refresh`** loads the usernames, group assignments and guests from ChurchTools every 15 minutes into a shared cache volume. A Docker healthcheck shows when the lists are too old, and `refresh-now.sh` loads them at once.
 
-Member passwords need the [ct-pass-store](https://github.com/lub90/ct-pass-store) extension and its backend; guests need the ChurchTools extension in `extension/`. Details: [How the data is loaded](./docs/ct-groups.md#how-the-data-is-loaded).
+Member passwords need the [ct-pass-store](https://github.com/wirsindcgks/ct-pass-store) extension and its backend; guests need the ChurchTools extension in `extension/`. Details: [How the data is loaded](./docs/ct-groups.md#how-the-data-is-loaded).
 
 How the parts work together and why: [architecture](./docs/architecture.md). What is protected and how: [threat model](./docs/threat-model/README.md).
 
 
 ## ✨ Features
 
-- 🔐 **Personal WiFi/LAN credentials with ChurchTools login:** Each user authenticates with their own ChurchTools account, not a shared password. Through the [ct-pass-store extension](https://github.com/lub90/ct-pass-store), users create and manage a dedicated secondary password for third‑party systems like RADIUS - keeping their main ChurchTools password safe while enabling secure network access.
+- 🔐 **Personal WiFi/LAN credentials with ChurchTools login:** Each user authenticates with their own ChurchTools account, not a shared password. Through the [ct-pass-store extension](https://github.com/wirsindcgks/ct-pass-store), users create and manage a dedicated secondary password for third‑party systems like RADIUS - keeping their main ChurchTools password safe while enabling secure network access.
 
 - 👥 **Deep ChurchTools integration:** Changes to roles, groups, or users (additions, removals, updates) take effect after a short delay (see [how long changes take](./docs/ct-groups.md#how-long-changes-take)). Once ct-radius is set up, access is automatically granted or revoked based on the user’s current ChurchTools groups - no manual syncing required.
 
@@ -61,7 +61,7 @@ We welcome contributions of all kinds!
 If you’ve discovered a bug, have an idea for improvement, or already prepared a fix, feel free to get involved.  
 
 You can reach out and share your feedback or code either through:  
-- [GitHub issues](https://github.com/lub90/ct-radius/issues)  
+- [GitHub issues](https://github.com/wirsindcgks/ct-radius/issues)  
 - [ChurchTools Forum](https://forum.church.tools/user/lubl)  
 
 Together we can make this project stronger.
@@ -73,17 +73,17 @@ Run `bash scripts/install-hooks.sh` once after cloning. It enables a pre-commit 
 
 ## 🗺️ Roadmap and open work
 
-Planned features and known open work are tracked as [GitHub issues](https://github.com/lub90/ct-radius/issues), for example:
+Planned features and known open work are tracked as [GitHub issues](https://github.com/wirsindcgks/ct-radius/issues), for example:
 
-- certificates from your own CA for ChurchTools and the ct-pass-store backend ([#1](https://github.com/lub90/ct-radius/issues/1)),
-- a refresh button in the extension ([#3](https://github.com/lub90/ct-radius/issues/3)),
-- notifications when the refresh fails ([#4](https://github.com/lub90/ct-radius/issues/4)).
+- certificates from your own CA for ChurchTools and the ct-pass-store backend ([#1](https://github.com/wirsindcgks/ct-radius/issues/1)),
+- a refresh button in the extension ([#3](https://github.com/wirsindcgks/ct-radius/issues/3)),
+- notifications when the refresh fails ([#4](https://github.com/wirsindcgks/ct-radius/issues/4)).
 
 Ideas under consideration:
 
 - **Rich policy rules beyond groups:** VLAN assignment and access decisions based also on other ChurchTools attributes like user status or location.
 
-All open work, including tests on real hardware and the release, is tracked as [GitHub issues](https://github.com/lub90/ct-radius/issues).
+All open work, including tests on real hardware and the release, is tracked as [GitHub issues](https://github.com/wirsindcgks/ct-radius/issues).
 
 
 ## 📜 License

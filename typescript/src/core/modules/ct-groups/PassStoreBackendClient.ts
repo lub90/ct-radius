@@ -99,7 +99,8 @@ export class PassStoreBackendClient {
     }
 
     const type = typeof problem?.type === "string" ? problem.type : undefined;
-    const slug = type?.startsWith(CT_GROUPS.PROBLEM_TYPE_BASE) ? type.slice(CT_GROUPS.PROBLEM_TYPE_BASE.length) : undefined;
+    const base = CT_GROUPS.PROBLEM_TYPE_BASES.find((b) => type?.startsWith(b));
+    const slug = base === undefined ? undefined : type?.slice(base.length);
 
     if (response.status === 404 && slug && NOT_FOUND_SLUGS.has(slug)) {
       this.logger.info(`Backend reports ${slug} for person ${personId}`);

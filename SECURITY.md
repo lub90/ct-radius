@@ -10,7 +10,7 @@
 ## Reporting a vulnerability
 
 Please do not open a public issue. Report it privately: "Report a vulnerability" on the repository's
-[Security tab](https://github.com/lub90/ct-radius/security).
+[Security tab](https://github.com/wirsindcgks/ct-radius/security).
 
 Include the affected version, the steps to reproduce it and what an attacker could do. Leave out real
 passwords, keys and personal data.

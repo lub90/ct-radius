@@ -106,7 +106,7 @@ The ct-radius ChurchTools account must be able to read the configured groups and
 
 -  **credentials.usernameFieldName**: The ChurchTools person field that stores the username used for authentication. Most ChurchTools installations use `cmsUserId`. As such, you can leave this unchanged.
 
--  **credentials.pathToPrivateDecryptionKey**: Path to the private key used to decrypt secondary passwords stored by the [ct-pass-store extension](https://github.com/lub90/ct-pass-store). For the container environment, this variable doesn't need to be changed.
+-  **credentials.pathToPrivateDecryptionKey**: Path to the private key used to decrypt secondary passwords stored by the [ct-pass-store extension](https://github.com/wirsindcgks/ct-pass-store). For the container environment, this variable doesn't need to be changed.
 
 -  **credentials.backendUrl**: `https://` URL of your ct-pass-store backend, e.g. `https://pass.example.org`. It must be exactly the `backendUrl` set in ct-pass-store's settings. A trailing slash is removed automatically; query, fragment and credentials in the URL are not allowed. Required.
 
