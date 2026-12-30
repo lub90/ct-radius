@@ -31,12 +31,12 @@ function repoWith(resolved) {
   mkdirSync(join(root, 'typescript'));
   mkdirSync(join(root, 'extension'));
   writeFileSync(join(root, 'typescript', 'package-lock.json'), lockfile(resolved));
-  writeFileSync(join(root, 'extension', 'package-lock.json'), lockfile('git+https://github.com/lub90/ct-utils.git#' + SHA));
+  writeFileSync(join(root, 'extension', 'package-lock.json'), lockfile('git+https://github.com/example-org/ct-utils.git#' + SHA));
   return root;
 }
 
 test('lockfiles resolve ct-utils over https: git+ssh fails and names the package', () => {
-  const root = repoWith('git+ssh://git@github.com/lub90/ct-utils.git#' + SHA);
+  const root = repoWith('git+ssh://git@github.com/example-org/ct-utils.git#' + SHA);
   try {
     const r = run(root);
     assert.equal(r.status, 1);
@@ -48,7 +48,7 @@ test('lockfiles resolve ct-utils over https: git+ssh fails and names the package
 });
 
 test('lockfiles resolve ct-utils over https: git+https passes', () => {
-  const root = repoWith('git+https://github.com/lub90/ct-utils.git#' + SHA);
+  const root = repoWith('git+https://github.com/example-org/ct-utils.git#' + SHA);
   try {
     assert.equal(run(root).status, 0);
   } finally {
