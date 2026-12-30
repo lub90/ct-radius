@@ -23,3 +23,4 @@ approval") are from the time of writing; all of these specs are built.
 | [Login limits](2026-12-25-login-limits-design.md) | |
 | [Refresh robustness](2026-12-25-refresh-robustness-design.md) | |
 | [Wizard rights](2026-12-25-wizard-rights-design.md) | |
+| [Log rotation](2026-12-29-log-rotation-design.md) | |
