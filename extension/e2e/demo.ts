@@ -2,7 +2,7 @@
  * Helpers for the browser tests: they run against the demo mode of `npm run dev` only (invented data of
  * `src/dev/demo-data.ts`, in-memory fake ChurchTools). Every test gets a fresh browser context, so a fresh demo state.
  */
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 export type Role = 'admin' | 'manager' | 'operator' | 'operator-setup';
 
@@ -29,5 +29,11 @@ export async function expectNoHorizontalScroll(page: Page, where: string): Promi
     expect(scrollWidth, `${where}: scrollWidth ${scrollWidth} > innerWidth ${innerWidth}`).toBeLessThanOrEqual(innerWidth);
 }
 
-/** The area navigation: the sidebar on a desktop, the dropdown on a phone (whichever is visible). */
-export const areaNav = (page: Page) => page.locator('nav[aria-label=Bereiche], select[aria-label=Bereiche]').locator('visible=true');
+/** The area navigation: the sidebar on a desktop; on a phone it opens with the menu button first. */
+export async function openAreaNav(page: Page): Promise<Locator> {
+    const nav = page.locator('nav[aria-label=Bereiche]');
+    const menu = page.locator('button.ceu-frame__menu');
+    if (await menu.isVisible()) await menu.click();
+    await expect(nav).toBeVisible();
+    return nav;
+}

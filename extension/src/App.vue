@@ -36,10 +36,6 @@ const view = computed(() => routeView(app.state.value, route.path, route.meta.re
 /** In `setup-needed` the operator gets the setup page whatever the path. */
 const setupPage = computed(() => router.resolve('/settings/setup').matched[0]?.components?.default);
 const showSetup = computed(() => app.state.value === 'setup-needed' && view.value === 'page');
-
-function navigate(to: string): void {
-    void router.push(to);
-}
 </script>
 
 <template>
@@ -48,7 +44,6 @@ function navigate(to: string): void {
         :nav="nav"
         :nav-label="t('nav.label')"
         :current="current"
-        @navigate="navigate"
     >
         <component
             :is="setupPage"
