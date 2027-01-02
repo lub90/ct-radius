@@ -5,8 +5,8 @@
 **After the update, the operator opens Einstellungen, then "Zugriff", once** and revokes the right that admins no longer
 have; see [docs/ct-guests.md](../docs/ct-guests.md#the-access-page).
 
-- New look, closer to ChurchTools and the Infoscreen Designer (`ct-extension-utils` 0.2.0): cards on a grey ground,
-  clearer buttons, the green of ChurchTools for "Anlegen" and "Speichern". On a phone a menu button opens the areas.
+- New look, closer to ChurchTools and the Infoscreen Designer (`ct-extension-utils` 0.2.2): cards on a grey ground,
+  clearer buttons, the green of the "Dienstplan" app for "Anlegen" and "Speichern". On a phone a menu button opens the areas.
 - Dark mode: cards, fields and dialogs have a dark ground instead of a white one.
 - Admins read the `access` category but no longer edit it; the pages never let them change it (#52).
 - The wizard and "Reparieren" ask before they grant anything, naming each group or person with ID, member count and
