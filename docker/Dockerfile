@@ -114,6 +114,13 @@ COPY ./freeradius-configs/ct_login_result /etc/freeradius/3.0/policy.d/ct_login_
 # At most 8 requests at a time (the package: 32), as each login can run ct-radius. More wait in FreeRADIUS' queue.
 RUN sed -i -E 's/^(\s*max_servers = )[0-9]+$/\18/' /etc/freeradius/3.0/radiusd.conf \
     && grep -qE '^\s*max_servers = 8$' /etc/freeradius/3.0/radiusd.conf
+# ct-radius answers every request itself: no proxying, and the package's example realms and servers are not loaded
+RUN sed -i -E -e 's/^(proxy_requests\s*= )yes$/\1no/' -e '/^\$INCLUDE proxy\.conf$/d' /etc/freeradius/3.0/radiusd.conf \
+    && grep -qE '^proxy_requests\s*= no$' /etc/freeradius/3.0/radiusd.conf && ! grep -qE '^\s*\$INCLUDE proxy' /etc/freeradius/3.0/radiusd.conf
+# Requests without a Message-Authenticator get no answer (the package: only once a client has sent one). WiFi logins always
+# have one, the EAP standard asks for it.
+RUN sed -i -E 's/^(\s*require_message_authenticator = )auto$/\1yes/' /etc/freeradius/3.0/radiusd.conf \
+    && grep -qE '^\s*require_message_authenticator = yes$' /etc/freeradius/3.0/radiusd.conf
 # Copy the inner tunnel settings, where the node js script is invoked
 COPY ./freeradius-configs/inner-tunnel /etc/freeradius/3.0/sites-available/inner-tunnel
 # Remove the allowed clients, we mount the clients file in the compose file

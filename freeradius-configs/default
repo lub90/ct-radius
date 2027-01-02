@@ -28,18 +28,17 @@ server default {
         # Preprocess attributes (e.g. hints, huntgroups)
         preprocess
 
-        # CHAP and MSCHAP detection
-        # Ct-Radius: chap not used because insecure
+        # CtRADIUS: Not used — passwords are checked only inside the PEAP tunnel (inner-tunnel)
         # chap
-        mschap
+        # mschap
 
         # CtRADIUS: Not used — digest authentication is disabled
         # digest
 
-        # Handle realm suffixes (e.g. user@example.com)
-        suffix
+        # CtRADIUS: Not used — no realms, nothing is proxied (docker/Dockerfile switches proxying off)
+        # suffix
 
-        # Handle EAP authentication (e.g. PEAP, TTLS)
+        # Handle EAP authentication (PEAP only, see mods-enabled/eap)
         eap {
             ok = return
         }
@@ -66,9 +65,6 @@ server default {
         #Auth-Type CHAP {
         #    chap
         #}
-        Auth-Type MS-CHAP {
-            mschap
-        }
 
         # Allow EAP authentication
         eap
@@ -143,17 +139,5 @@ server default {
             # remove_reply_message_if_eap
             # attr_filter.access_challenge.post-auth
         }
-    }
-
-    # Proxying stages (not used in CtRADIUS setup)
-    pre-proxy {
-        # files
-        # attr_filter.pre-proxy
-        # pre_proxy_log
-    }
-
-    post-proxy {
-        # attr_filter.post-proxy
-        eap
     }
 }

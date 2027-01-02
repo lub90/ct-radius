@@ -139,6 +139,7 @@ in `typescript/`.
 | --- | --- |
 | No log, error or console output of ct-radius holds a password, token, key or passphrase. (A username is logged, whatever was typed into that field.) | `tests/guards/leakSweep.test.ts`, `run-eap-tests.sh --real` |
 | Any doubt rejects: an error, a timeout or an unclear answer never lets someone in. | `CtAuthProvider.authorize.test.ts`, `tests/authenticateUser.test.ts`, `tests/guards/leakSweep.test.ts`, `run-eap-tests.sh --real` |
+| Only PEAP with MSCHAPv2 inside gets in; FreeRADIUS proxies nothing and drops login requests without a `Message-Authenticator`, unless the operator allows them for a client in `clients.conf`. | `tests/guards/eapMethods.test.ts`, `run-eap-tests.sh` (scenarios 39 to 42), `docker/smoke-test.sh` |
 | A login never loads ChurchTools for a name that isn't in the list. | `run-eap-tests.sh --real` (scenario 5) |
 | `ct-radius-refresh` gets the ChurchTools URL and token and no other secret. | `tests/guards/healthcheck.test.ts`, `docker/compose-login-test.sh` |
 | Secrets come from the environment; `config.json` with one is refused. The machine client key and the decryption key must be encrypted. | `tests/guards/leakSweep.test.ts`, `CtGroupsModule.constructor.test.ts`, `tests/guards/configs.test.ts` |

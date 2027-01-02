@@ -1,6 +1,7 @@
+# Outside the tunnel (sites-enabled/default): only PEAP
 eap {
-    # Default EAP type used when no specific type is requested
-    default_eap_type = mschapv2
+    # The server offers this type first; there is no other one here
+    default_eap_type = peap
 
     # Session timeout for EAP tracking
     timer_expire = 60
@@ -72,11 +73,18 @@ eap {
 
         virtual_server = "inner-tunnel"
     }
+}
 
-    # EAP-MSCHAPv2 (used inside PEAP tunnel)
+# Inside the PEAP tunnel (inner-tunnel): only MSCHAPv2. An instance of its own, so that no device can use it outside.
+eap inner-eap {
+    default_eap_type = mschapv2
+    timer_expire = 60
+    ignore_unknown_eap_types = no
+    cisco_accounting_username_bug = no
+    max_sessions = ${max_requests}
+
     mschapv2 {
         # send_error = no (optional)
         # identity = "FreeRADIUS" (optional)
     }
-
 }

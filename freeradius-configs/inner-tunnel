@@ -25,14 +25,11 @@ server inner-tunnel {
         # chap
         mschap
 
-        # Handle realm stripping and prevent proxying
-        suffix
-        update control {
-            &Proxy-To-Realm := LOCAL
-        }
+        # CtRADIUS: Not used — no realms, nothing is proxied (docker/Dockerfile switches proxying off)
+        # suffix
 
         # Handle EAP-MSCHAPv2 authentication
-        eap {
+        inner-eap {
             ok = return
         }
 
@@ -221,7 +218,7 @@ server inner-tunnel {
                 }
             }
         }
-        eap
+        inner-eap
     }
 
     # Track simultaneous logins
@@ -246,11 +243,5 @@ server inner-tunnel {
                 &Module-Failure-Message := &request:Module-Failure-Message
             }
         }
-    }
-
-    # Optional proxy stages (not used)
-    pre-proxy {}
-    post-proxy {
-        eap
     }
 }
